@@ -2550,7 +2550,7 @@ async function supportPublicRoute(request, env, path) {
     }, 201);
   }
 
-  const match = path.match(/^\\/api\\/support\\/tickets\\/([^/]+)(?:\\/(reply))?$/);
+  const match = path.match(/^\/api\/support\/tickets\/([^/]+)(?:\/(reply))?$/);
   if (!match) return error('Support route not found', 404);
   const ticketId = match[1];
   const body = request.method === 'POST' ? await readBody(request) : {};
@@ -2610,9 +2610,9 @@ async function adminSupportRoute(request, env, path) {
     return json({ success:true, tickets:result.results || [], counts:counts || {open:0,waiting_customer:0,resolved:0} });
   }
 
-  const detail = path.match(/^\\/api\\/admin\\/support\\/tickets\\/([^/]+)$/);
-  const reply = path.match(/^\\/api\\/admin\\/support\\/tickets\\/([^/]+)\\/reply$/);
-  const statusMatch = path.match(/^\\/api\\/admin\\/support\\/tickets\\/([^/]+)\\/status$/);
+  const detail = path.match(/^\/api\/admin\/support\/tickets\/([^/]+)$/);
+  const reply = path.match(/^\/api\/admin\/support\/tickets\/([^/]+)\/reply$/);
+  const statusMatch = path.match(/^\/api\/admin\/support\/tickets\/([^/]+)\/status$/);
   if (detail && request.method === 'GET') {
     const ticket = await env.DB.prepare(`SELECT id,reference,customer_name,customer_email,category,subject,status,created_at,updated_at,last_message_at
       FROM support_tickets WHERE id=? LIMIT 1`).bind(detail[1]).first();
