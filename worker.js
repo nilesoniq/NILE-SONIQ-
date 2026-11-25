@@ -2468,6 +2468,183 @@ async function removeCopyrightContent(env, user, body) {
   }
 }
 
+
+/* =========================================================
+   NILESONIQ SUPPORT CENTRE
+   Public ticket creation and token-protected customer replies.
+   Administrator access is checked against the existing admins table.
+========================================================= */
+async function ensureSupportSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS support_tickets (
+    id TEXT PRIMARY KEY,
+    reference TEXT NOT NULL UNIQUE,
+    access_token_hash TEXT NOT NULL,
+    user_id TEXT,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_message_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS support_messages (
+    id TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL,
+    author_type TEXT NOT NULL CHECK(author_type IN ('customer','admin')),
+    author_name TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_support_tickets_updated ON support_tickets(last_message_at DESC)`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_support_messages_ticket ON support_messages(ticket_id, created_at)`).run();
+}
+
+async function supportTokenHash(token) {
+  const bytes = new TextEncoder().encode(String(token || ''));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function supportCleanText(value, maxLength) {
+  return String(value || '').replace(/\u0000/g, '').trim().slice(0, maxLength);
+}
+
+async function supportPublicRoute(request, env, path) {
+  await ensureSupportSchema(env);
+  const user = await currentUser(request, env);
+
+  if (request.method === 'POST' && path === '/api/support/tickets') {
+    const body = await readBody(request);
+    const name = supportCleanText(body.name, 100);
+    const email = supportCleanText(body.email, 254).toLowerCase();
+    const category = supportCleanText(body.category, 60);
+    const subject = supportCleanText(body.subject, 140);
+    const message = supportCleanText(body.message, 5000);
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !category || !subject || message.length < 10) {
+      return error('Please enter your name, a valid email, a category, a subject and a message of at least 10 characters.', 422);
+    }
+    const allowedCategories = new Set(['Login and account access','Payments and subscriptions','Artist dashboard','Song uploads and music','Copyright and reports','Other']);
+    if (!allowedCategories.has(category)) return error('Choose a valid support category.', 422);
+
+    const id = crypto.randomUUID();
+    const reference = `NSQ-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${crypto.randomUUID().replace(/-/g,'').slice(0,8).toUpperCase()}`;
+    const accessToken = crypto.randomUUID() + crypto.randomUUID().replace(/-/g,'');
+    const tokenHash = await supportTokenHash(accessToken);
+    const accountEmail = user?.email ? String(user.email).toLowerCase() : email;
+    const customerName = name;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO support_tickets
+        (id,reference,access_token_hash,user_id,customer_name,customer_email,category,subject,status)
+        VALUES(?,?,?,?,?,?,?,?,'open')`)
+        .bind(id,reference,tokenHash,user?.id || null,customerName,accountEmail,category,subject),
+      env.DB.prepare(`INSERT INTO support_messages(id,ticket_id,author_type,author_name,message)
+        VALUES(?,?,'customer',?,?)`).bind(crypto.randomUUID(),id,customerName,message)
+    ]);
+    return json({
+      success: true,
+      ticket: { id, reference, subject, status: 'open', created_at: new Date().toISOString() },
+      access_token: accessToken,
+      message: 'Your support request has been received. Keep your ticket reference and private access code to check replies.'
+    }, 201);
+  }
+
+  const match = path.match(/^\\/api\\/support\\/tickets\\/([^/]+)(?:\\/(reply))?$/);
+  if (!match) return error('Support route not found', 404);
+  const ticketId = match[1];
+  const body = request.method === 'POST' ? await readBody(request) : {};
+  const token = request.method === 'GET'
+    ? new URL(request.url).searchParams.get('token')
+    : body.access_token;
+  if (!token || String(token).length > 200) return error('Your private ticket access code is required.', 401);
+  const hash = await supportTokenHash(token);
+  const ticket = await env.DB.prepare(`SELECT id,reference,customer_name,category,subject,status,created_at,updated_at,last_message_at
+    FROM support_tickets WHERE (id=? OR reference=?) AND access_token_hash=? LIMIT 1`).bind(ticketId,ticketId,hash).first();
+  if (!ticket) return error('Ticket not found. Check the reference and private access code.', 404);
+  const actualTicketId = ticket.id;
+
+  if (request.method === 'GET' && !match[2]) {
+    const messages = await env.DB.prepare(`SELECT author_type,author_name,message,created_at
+      FROM support_messages WHERE ticket_id=? ORDER BY datetime(created_at), rowid`).bind(actualTicketId).all();
+    return json({ success: true, ticket, messages: messages.results || [] });
+  }
+
+  if (request.method === 'POST' && match[2] === 'reply') {
+    const message = supportCleanText(body.message, 5000);
+    if (message.length < 2) return error('Please enter a reply of at least 2 characters.', 422);
+    if (ticket.status === 'resolved') {
+      await env.DB.prepare(`UPDATE support_tickets SET status='open' WHERE id=?`).bind(actualTicketId).run();
+    }
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO support_messages(id,ticket_id,author_type,author_name,message)
+        VALUES(?,?,'customer',?,?)`).bind(crypto.randomUUID(),actualTicketId,ticket.customer_name,message),
+      env.DB.prepare(`UPDATE support_tickets SET status='open',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(actualTicketId)
+    ]);
+    return json({ success: true, message: 'Your reply has been added.' });
+  }
+  return error('Method not allowed', 405);
+}
+
+async function adminSupportRoute(request, env, path) {
+  const user = await currentUser(request, env);
+  if (!user) return error('Authentication required', 401);
+  const admin = await getAdmin(env, user);
+  if (!admin) return error('Admin access required', 403);
+  await ensureSupportSchema(env);
+
+  if (request.method === 'GET' && path === '/api/admin/support/tickets') {
+    const url = new URL(request.url);
+    const status = supportCleanText(url.searchParams.get('status'), 30).toLowerCase();
+    const allowed = new Set(['open','waiting_customer','resolved']);
+    const result = status && allowed.has(status)
+      ? await env.DB.prepare(`SELECT id,reference,customer_name,customer_email,category,subject,status,created_at,updated_at,last_message_at
+          FROM support_tickets WHERE status=? ORDER BY datetime(last_message_at) DESC LIMIT 300`).bind(status).all()
+      : await env.DB.prepare(`SELECT id,reference,customer_name,customer_email,category,subject,status,created_at,updated_at,last_message_at
+          FROM support_tickets ORDER BY datetime(last_message_at) DESC LIMIT 300`).all();
+    const counts = await env.DB.prepare(`SELECT
+      SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) AS open,
+      SUM(CASE WHEN status='waiting_customer' THEN 1 ELSE 0 END) AS waiting_customer,
+      SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END) AS resolved
+      FROM support_tickets`).first();
+    return json({ success:true, tickets:result.results || [], counts:counts || {open:0,waiting_customer:0,resolved:0} });
+  }
+
+  const detail = path.match(/^\\/api\\/admin\\/support\\/tickets\\/([^/]+)$/);
+  const reply = path.match(/^\\/api\\/admin\\/support\\/tickets\\/([^/]+)\\/reply$/);
+  const statusMatch = path.match(/^\\/api\\/admin\\/support\\/tickets\\/([^/]+)\\/status$/);
+  if (detail && request.method === 'GET') {
+    const ticket = await env.DB.prepare(`SELECT id,reference,customer_name,customer_email,category,subject,status,created_at,updated_at,last_message_at
+      FROM support_tickets WHERE id=? LIMIT 1`).bind(detail[1]).first();
+    if (!ticket) return error('Support ticket not found.',404);
+    const messages = await env.DB.prepare(`SELECT author_type,author_name,message,created_at
+      FROM support_messages WHERE ticket_id=? ORDER BY datetime(created_at), rowid`).bind(detail[1]).all();
+    return json({ success:true, ticket, messages:messages.results || [] });
+  }
+  if (reply && request.method === 'POST') {
+    const body = await readBody(request);
+    const message = supportCleanText(body.message, 5000);
+    if (message.length < 2) return error('Enter a reply of at least 2 characters.',422);
+    const ticket = await env.DB.prepare(`SELECT id FROM support_tickets WHERE id=?`).bind(reply[1]).first();
+    if (!ticket) return error('Support ticket not found.',404);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO support_messages(id,ticket_id,author_type,author_name,message)
+        VALUES(?,?,'admin',?,?)`).bind(crypto.randomUUID(),reply[1],String(admin.email || 'NileSoniQ Support').slice(0,120),message),
+      env.DB.prepare(`UPDATE support_tickets SET status='waiting_customer',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(reply[1])
+    ]);
+    return json({ success:true, message:'Reply sent to the ticket.' });
+  }
+  if (statusMatch && (request.method === 'POST' || request.method === 'PATCH')) {
+    const body = await readBody(request);
+    const status = String(body.status || '').toLowerCase();
+    if (!['open','waiting_customer','resolved'].includes(status)) return error('Choose a valid ticket status.',422);
+    const result = await env.DB.prepare(`UPDATE support_tickets SET status=?,updated_at=datetime('now') WHERE id=?`).bind(status,statusMatch[1]).run();
+    if (!Number(result?.meta?.changes || 0)) return error('Support ticket not found.',404);
+    return json({ success:true, status });
+  }
+  return error('Support route not found',404);
+}
+
 async function adminRoute(request, env, path) {
   const user = await currentUser(request, env);
 
@@ -6028,6 +6205,10 @@ export default {
         response = await labelSignupRoute(request, env);
       } else if (path.startsWith("/api/label/")) {
         response = await labelRoute(request, env, path);
+      } else if (path === "/api/support/tickets" || path.startsWith("/api/support/tickets/")) {
+        response = await supportPublicRoute(request, env, path);
+      } else if (path === "/api/admin/support/tickets" || path.startsWith("/api/admin/support/tickets/")) {
+        response = await adminSupportRoute(request, env, path);
       } else if (path.startsWith("/api/auth/")) {
         response = await authRoute(request, env, path);
       } else if (path.startsWith("/api/db/")) {
