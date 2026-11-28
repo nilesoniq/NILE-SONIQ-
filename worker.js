@@ -258,6 +258,28 @@ async function adminReferralRoute(request, env, path) {
   if (request.method === 'GET' && path === '/api/admin/referrals') {
     await ensureLabelSchema(env);
     await ensureAdminWallet(env,admin.id);
+    // Reconcile previously confirmed assisted upgrades. Active subscriptions are
+    // only created by the verified payment callback; the event key makes this
+    // safe to run on every dashboard load without paying twice.
+    const assistedPayments = await env.DB.prepare(`
+      SELECT id, artist_id, amount, initiated_by_admin_id
+      FROM premium_subscriptions
+      WHERE lower(status)='active' AND initiated_by_admin_id=?
+        AND artist_id IS NOT NULL AND amount IN (5000,10000,20000,30000)
+      ORDER BY datetime(COALESCE(paid_at,created_at))
+    `).bind(admin.id).all();
+    for (const assistedPayment of (assistedPayments.results || [])) {
+      await creditAdminCommission(env, {
+        eventKey: `package-payment:${assistedPayment.id}`,
+        adminId: admin.id,
+        artistId: assistedPayment.artist_id,
+        sourceType: 'artist_package',
+        sourceId: assistedPayment.id,
+        gross: Number(assistedPayment.amount),
+        rate: ADMIN_PACKAGE_COMMISSION_RATE,
+        note: '20% of confirmed assisted artist package upgrade'
+      });
+    }
     const wallet = await env.DB.prepare(`SELECT balance FROM admin_wallets WHERE admin_id=?`).bind(admin.id).first();
     const totals = await env.DB.prepare(`SELECT COUNT(*) artists FROM artists WHERE referring_admin_id=?`).bind(admin.id).first();
     const earningsTotal = await env.DB.prepare(`SELECT COALESCE(SUM(amount),0) earnings FROM admin_referral_commissions WHERE admin_id=? AND status='posted'`).bind(admin.id).first();
@@ -4793,7 +4815,23 @@ async function applyPremiumPaymentStatus(
   if (!payment) return { matched: false, reason: "unknown_reference" };
   if (String(payment.status || "").toLowerCase() !== "pending") {
     // Webhook retries must never activate twice or extend the subscription twice.
+    // They may safely repair a missing commission for a confirmed assisted upgrade.
     if (String(payment.status || "").toLowerCase() === "active") {
+      const commissionAdminId = String(payment.initiated_by_admin_id || payment.referring_admin_id || '').trim();
+      if (commissionAdminId && payment.artist_id) {
+        await creditAdminCommission(env, {
+          eventKey: `package-payment:${payment.id}`,
+          adminId: commissionAdminId,
+          artistId: payment.artist_id,
+          sourceType: 'artist_package',
+          sourceId: payment.id,
+          gross: Number(payment.amount),
+          rate: ADMIN_PACKAGE_COMMISSION_RATE,
+          note: payment.initiated_by_admin_id
+            ? '20% of confirmed assisted artist package upgrade'
+            : '20% of confirmed paid artist package transaction'
+        });
+      }
       await syncArtistPremiumEntitlement(env, payment.user_id, payment.artist_id || null);
     }
     return { matched: true, changed: false, reason: "already_processed" };
@@ -4923,8 +4961,21 @@ async function applyPremiumPaymentStatus(
             AND changes() > 0
         `).bind(amount, feeSupplied ? feeValue : 0)
       ]);
-      const packageReferrer = String(payment.referring_admin_id || '').trim();
-      if (packageReferrer) await creditAdminCommission(env,{eventKey:`package-payment:${payment.id}`,adminId:packageReferrer,artistId,sourceType:'artist_package',sourceId:payment.id,gross:expectedAmount,rate:ADMIN_PACKAGE_COMMISSION_RATE,note:'20% of confirmed paid artist package transaction'});
+      // An admin who initiated an assisted upgrade receives that upgrade's
+      // package commission; otherwise credit the original referral owner.
+      const packageCommissionAdmin = String(payment.initiated_by_admin_id || payment.referring_admin_id || '').trim();
+      if (packageCommissionAdmin) await creditAdminCommission(env,{
+        eventKey:`package-payment:${payment.id}`,
+        adminId:packageCommissionAdmin,
+        artistId,
+        sourceType:'artist_package',
+        sourceId:payment.id,
+        gross:expectedAmount,
+        rate:ADMIN_PACKAGE_COMMISSION_RATE,
+        note:payment.initiated_by_admin_id
+          ? '20% of confirmed assisted artist package upgrade'
+          : '20% of confirmed paid artist package transaction'
+      });
     }
     // The artist entitlement mirrors the verified subscription expiry. Re-sync
     // even on a concurrent duplicate callback; activation itself remains idempotent.
