@@ -1825,6 +1825,24 @@ footer{
 .news-card .news-excerpt{color:#aaa;line-height:1.6;font-size:14px;}
 .news-card .news-read{margin-top:auto;color:var(--orange);font-size:13px;font-weight:800;}
 .news-editor textarea{min-height:240px;resize:vertical;}
+/* Homepage latest-news cards */
+#homeNewsSection{padding-top:34px;padding-bottom:38px;}
+.home-news-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.home-news-card{min-width:0;background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;transition:border-color .2s,transform .2s;}
+.home-news-card:hover{border-color:rgba(255,106,0,.55);transform:translateY(-2px);}
+.home-news-card a{display:flex;flex-direction:column;height:100%;color:inherit;text-decoration:none;}
+.home-news-card img{width:100%;height:175px;object-fit:cover;background:#222;}
+.home-news-image-placeholder{height:175px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#242424,#111);color:var(--orange);font-size:30px;font-weight:900;}
+.home-news-card-content{display:flex;flex:1;flex-direction:column;gap:8px;padding:15px;}
+.home-news-date{color:#888;font-size:12px;}
+.home-news-card h3{font-size:17px;line-height:1.35;}
+.home-news-excerpt{color:#aaa;font-size:13px;line-height:1.6;}
+.home-news-read{margin-top:auto;padding-top:8px;color:var(--orange);font-size:13px;font-weight:800;}
+.home-news-empty{grid-column:1/-1;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:22px;text-align:center;color:#aaa;}
+@media(max-width:760px){.home-news-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.home-news-card img,.home-news-image-placeholder{height:140px}.home-news-card-content{padding:12px}.home-news-card h3{font-size:15px}}
+@media(max-width:520px){.home-news-grid{grid-template-columns:1fr}.home-news-card{display:block}.home-news-card a{display:grid;grid-template-columns:108px minmax(0,1fr);min-height:120px}.home-news-card img,.home-news-image-placeholder{grid-column:1;grid-row:1;width:108px;height:100%;min-height:120px}.home-news-card-content{grid-column:2;grid-row:1;padding:10px;gap:5px}.home-news-card h3{font-size:14px}.home-news-excerpt{font-size:12px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.home-news-read{font-size:12px;padding-top:2px}}
+
+
 /* NILESONIQ_COMPACT_AUTH */
 @media(max-width:600px){
   #authModal{padding:6px;align-items:flex-start;}
@@ -2189,6 +2207,13 @@ footer{
 .support-admin-detail{min-width:0;}
 .support-empty{padding:18px;text-align:center;color:#888;border:1px dashed #333;border-radius:10px;font-size:13px;}
 .support-access-code{font-family:monospace;overflow-wrap:anywhere;color:#ffb27d;}
+.support-chat-modal{width:min(620px,100%);}
+.support-chat-thread{min-height:230px;max-height:min(48dvh,480px);margin:14px 0;}
+.support-chat-compose{display:grid;gap:9px;}
+.support-chat-compose textarea{width:100%;min-height:78px;resize:vertical;background:#101010;color:#fff;border:1px solid #333;border-radius:11px;padding:12px;outline:none;}
+.support-chat-compose textarea:focus{border-color:var(--orange);}
+.support-chat-compose button{width:100%;}
+.support-chat-footnote{font-size:11px;color:#777;margin-top:9px;text-align:center;}
 @media(max-width:650px){.support-modal-box{padding:15px}.support-admin-layout{grid-template-columns:1fr}.support-ticket-list{max-height:220px}.support-thread{max-height:250px}}
 
 </style>
@@ -2451,6 +2476,19 @@ class="song-grid">
 </section>
 
 
+
+<section id="homeNewsSection" class="section" aria-label="Latest NileSoniQ news">
+  <div class="section-heading">
+    <div>
+      <h2>Latest News</h2>
+      <p>Announcements, artist stories and updates from NileSoniQ.</p>
+    </div>
+    <button type="button" class="btn btn-dark" onclick="showPage('news')">View all news</button>
+  </div>
+  <div id="homeNewsContainer" class="home-news-grid" aria-live="polite">
+    <div class="home-news-empty">Loading the latest NileSoniQ news…</div>
+  </div>
+</section>
 
 <section class="ad-space" id="homeAdSpace2" data-ad-space="2"><div><strong>ADVERTISEMENT</strong>Space reserved for ads</div></section>
 
@@ -3180,7 +3218,7 @@ Banner Ads
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
     <div>
       <h2 style="margin-bottom:4px;">Customer Support Inbox</h2>
-      <p style="color:#999;font-size:12px;">Review customer requests and reply to tickets.</p>
+      <p style="color:#999;font-size:12px;">Read customer chats and older support tickets, then reply directly.</p>
     </div>
     <button class="btn btn-orange" type="button" onclick="loadAdminSupportTickets()">Refresh</button>
   </div>
@@ -3192,9 +3230,9 @@ Banner Ads
   <div class="support-admin-layout">
     <div>
       <div class="field">
-        <label for="adminSupportFilter">Filter tickets</label>
+        <label for="adminSupportFilter">Filter conversations</label>
         <select id="adminSupportFilter" onchange="loadAdminSupportTickets()">
-          <option value="">All tickets</option>
+          <option value="">All conversations</option>
           <option value="open">Open</option>
           <option value="waiting_customer">Waiting for customer</option>
           <option value="resolved">Resolved</option>
@@ -3203,7 +3241,7 @@ Banner Ads
       <div id="adminSupportTicketList" class="support-ticket-list"><div class="support-empty">Loading support requests…</div></div>
     </div>
     <div id="adminSupportDetail" class="support-admin-detail">
-      <div class="support-empty">Select a support request to read the conversation.</div>
+      <div class="support-empty">Select a conversation to read and reply.</div>
     </div>
   </div>
   <div id="adminSupportMessage" class="message"></div>
@@ -3678,90 +3716,23 @@ Admin
 </div>
 </footer>
 
-<!-- NILESONIQ SUPPORT CENTRE -->
+<!-- NILESONIQ SUPPORT CHAT -->
 <div id="supportModal" class="modal" aria-hidden="true">
-  <div class="modal-box support-modal-box">
+  <div class="modal-box support-modal-box support-chat-modal">
     <div class="modal-header">
-      <div>
-        <h2 style="margin:0;">NileSoniQ Support Centre</h2>
-        <p style="color:#999;font-size:12px;margin-top:4px;">We're here to help with your account and NileSoniQ experience.</p>
-      </div>
-      <button class="close-btn" type="button" onclick="closeSupportCentre()" aria-label="Close support centre">×</button>
+      <div><h2 style="margin:0;">NileSoniQ Support</h2>
+        <p style="color:#999;font-size:12px;margin-top:4px;">Send us a message and our team will reply here.</p></div>
+      <button class="close-btn" type="button" onclick="closeSupportCentre()" aria-label="Close support">×</button>
     </div>
-    <div class="support-tabs">
-      <button id="supportNewTab" class="active" type="button" onclick="showSupportView('new')">New support request</button>
-      <button id="supportTrackTab" type="button" onclick="showSupportView('track')">Check my ticket</button>
-    </div>
-    <div id="supportNewView">
-      <p class="support-intro">Tell us what is happening. You do not need to log in to contact support.</p>
-      <div id="supportCreateMessage" class="message"></div>
-      <form id="supportCreateForm" onsubmit="submitSupportTicket(event)">
-        <div class="form-grid">
-          <div class="field">
-            <label for="supportName">Your name</label>
-            <input id="supportName" maxlength="100" required placeholder="Your name">
-          </div>
-          <div class="field">
-            <label for="supportEmail">Email address</label>
-            <input id="supportEmail" type="email" maxlength="254" required placeholder="you@example.com">
-          </div>
-          <div class="field">
-            <label for="supportCategory">What do you need help with?</label>
-            <select id="supportCategory" required>
-              <option value="Login and account access">Login and account access</option>
-              <option value="Payments and subscriptions">Payments and subscriptions</option>
-              <option value="Artist dashboard">Artist dashboard</option>
-              <option value="Song uploads and music">Song uploads and music</option>
-              <option value="Copyright and reports">Copyright and reports</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="supportSubject">Subject</label>
-            <input id="supportSubject" maxlength="140" required placeholder="Briefly describe the problem">
-          </div>
-        </div>
-        <div class="field">
-          <label for="supportMessage">Describe the problem</label>
-          <textarea id="supportMessage" maxlength="5000" minlength="10" required placeholder="Explain what happened and what you were trying to do. Please do not include your password or OTP code."></textarea>
-        </div>
-        <div class="support-note">For your safety, never send your password, mobile-money PIN, or one-time verification code to anyone, including support.</div>
-        <button class="btn btn-orange" id="supportSubmitButton" type="submit" style="width:100%;">Send support request</button>
-      </form>
-      <div id="supportCreatedResult" class="hidden">
-        <div class="support-note">Your request has been received. Save both details below. The private access code is shown only once.</div>
-        <p style="font-size:13px;margin:10px 0 4px;">Ticket reference</p>
-        <strong id="supportCreatedReference" class="support-access-code"></strong>
-        <p style="font-size:13px;margin:12px 0 4px;">Private access code</p>
-        <strong id="supportCreatedToken" class="support-access-code"></strong>
-        <button class="btn btn-dark" type="button" onclick="copySupportCredentials()" style="width:100%;margin-top:12px;">Copy ticket details</button>
-        <button class="btn btn-orange" type="button" onclick="showSupportView('track');prefillSupportTicket()" style="width:100%;margin-top:8px;">View my ticket</button>
-      </div>
-    </div>
-    <div id="supportTrackView" class="hidden">
-      <p class="support-intro">Enter your ticket reference and private access code to read replies or send more information.</p>
-      <div id="supportTrackMessage" class="message"></div>
-      <div class="form-grid">
-        <div class="field">
-          <label for="supportTicketReference">Ticket reference</label>
-          <input id="supportTicketReference" maxlength="80" placeholder="NSQ-YYYYMMDD-XXXXXXXX">
-        </div>
-        <div class="field">
-          <label for="supportAccessToken">Private access code</label>
-          <input id="supportAccessToken" maxlength="120" placeholder="Your private access code">
-        </div>
-      </div>
-      <button class="btn btn-orange" type="button" onclick="loadCustomerSupportTicket()" style="width:100%;">Check ticket</button>
-      <div id="supportCustomerTicket" class="hidden">
-        <div class="support-ticket-meta" id="supportCustomerTicketMeta"></div>
-        <div id="supportCustomerThread" class="support-thread"></div>
-        <div class="field">
-          <label for="supportCustomerReply">Your reply</label>
-          <textarea id="supportCustomerReply" maxlength="5000" placeholder="Write a reply..."></textarea>
-        </div>
-        <button class="btn btn-orange" type="button" onclick="sendCustomerSupportReply()" style="width:100%;">Send reply</button>
-      </div>
-    </div>
+    <p class="support-intro">Write your message below. You can close this window and return later using the same browser.</p>
+    <div class="support-note">For your safety, never send your password, mobile-money PIN, or one-time verification code.</div>
+    <div id="supportChatMessage" class="message" role="status"></div>
+    <div id="supportCustomerThread" class="support-thread support-chat-thread" aria-live="polite"><div class="support-empty">Loading your conversation…</div></div>
+    <form id="supportChatForm" onsubmit="sendSupportChatMessage(event)" class="support-chat-compose">
+      <textarea id="supportChatInput" maxlength="5000" rows="3" required placeholder="Type your message…"></textarea>
+      <button class="btn btn-orange" id="supportChatSend" type="submit">Send message</button>
+    </form>
+    <p class="support-chat-footnote">Replies appear in this conversation. Keep using the same browser to return to your chat.</p>
   </div>
 </div>
 
@@ -5082,6 +5053,7 @@ function updateAdminTabs(){
 }
 
 async function showAdminTab(tab){
+  if(adminSupportPollTimer){clearInterval(adminSupportPollTimer);adminSupportPollTimer=null;}
 
   const analyticsPanel = document.getElementById("adminAnalyticsPanel");
   const songsPanel = document.getElementById("adminSongsPanel");
@@ -5199,6 +5171,9 @@ async function showAdminTab(tab){
     if(supportPanel) supportPanel.classList.remove("hidden");
     if(supportTab) supportTab.classList.add("active");
     await loadAdminSupportTickets();
+    adminSupportPollTimer=setInterval(()=>{
+      if(supportPanel&&!supportPanel.classList.contains("hidden")&&document.getElementById("adminPage")?.classList.contains("active"))loadAdminSupportTickets();
+    },15000);
   }
 
   if(tab === "admins"){
@@ -10452,16 +10427,34 @@ function newsSlugify(value){
 function renderNewsArticles(articles){
   window.__nileNewsRegistry=window.__nileNewsRegistry||{};
   (articles || []).forEach(article=>{ window.__nileNewsRegistry[String(article.slug)]=article; });
+
   const container=document.getElementById("newsPageContainer");
-  if(!container) return;
-  if(!articles || !articles.length){
-    container.innerHTML=`<div class="dashboard-card" style="grid-column:1 / -1;line-height:1.7;text-align:center;"><h2 style="margin-top:0;">The NileSoniq Newsroom</h2><p>Original music stories, artist features, release updates, interviews, and Ugandan music news will appear here.</p></div>`;
-    return;
+  const homepageContainer=document.getElementById("homeNewsContainer");
+  const items=Array.isArray(articles)?articles:[];
+
+  if(container){
+    if(!items.length){
+      container.innerHTML=`<div class="dashboard-card" style="grid-column:1 / -1;line-height:1.7;text-align:center;"><h2 style="margin-top:0;">The NileSoniq Newsroom</h2><p>Original music stories, artist features, release updates, interviews, and Ugandan music news will appear here.</p></div>`;
+    }else{
+      container.innerHTML=items.map(article=>{
+        const image=article.image_url ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(article.title || "NileSoniq News")}" loading="lazy" style="width:100%;height:190px;object-fit:cover;border-radius:12px;margin-bottom:2px;">` : "";
+        return `<article class="dashboard-card news-card"><a href="/news/${encodeURIComponent(article.slug)}" onclick="openNewsArticle('${escapeAttribute(article.slug)}');return false;" style="color:inherit;text-decoration:none;">${image}<div class="news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="news-excerpt">${escapeHtml(article.excerpt || "")}</div><div class="news-read">Read article →</div></a></article>`;
+      }).join("");
+    }
   }
-  container.innerHTML=articles.map(article=>{
-    const image=article.image_url ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(article.title || "NileSoniq News")}" loading="lazy" style="width:100%;height:190px;object-fit:cover;border-radius:12px;margin-bottom:2px;">` : "";
-    return `<article class="dashboard-card news-card"><a href="/news/${encodeURIComponent(article.slug)}" onclick="openNewsArticle('${escapeAttribute(article.slug)}');return false;" style="color:inherit;text-decoration:none;">${image}<div class="news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="news-excerpt">${escapeHtml(article.excerpt || "")}</div><div class="news-read">Read article →</div></a></article>`;
-  }).join("");
+
+  if(homepageContainer){
+    if(!items.length){
+      homepageContainer.innerHTML=`<div class="home-news-empty">No news has been published yet. Check back soon for NileSoniQ updates.</div>`;
+    }else{
+      homepageContainer.innerHTML=items.slice(0,3).map(article=>{
+        const image=article.image_url
+          ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(article.title || "NileSoniQ News")}" loading="lazy">`
+          : `<div class="home-news-image-placeholder" aria-hidden="true">N</div>`;
+        return `<article class="home-news-card"><a href="/news/${encodeURIComponent(article.slug)}" onclick="openNewsArticle('${escapeAttribute(article.slug)}');return false;">${image}<div class="home-news-card-content"><div class="home-news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="home-news-excerpt">${escapeHtml(article.excerpt || "Read the latest update from NileSoniQ.")}</div><div class="home-news-read">Read article →</div></div></a></article>`;
+      }).join("");
+    }
+  }
 }
 
 async function loadNews(){
@@ -10517,6 +10510,8 @@ async function loadNews(){
         <h3>News is not available yet</h3>
         <p style="margin-top:8px;">${escapeHtml(error.message || "Could not load News.")}</p>
       </div>`;
+    const homepageContainer=document.getElementById("homeNewsContainer");
+    if(homepageContainer) homepageContainer.innerHTML='<div class="home-news-empty">News could not be loaded right now. Please try again later.</div>';
   }
 }
 
@@ -11767,48 +11762,12 @@ function showDMCA(){
 
 
 
-/* =========================================================
-   NILESONIQ SUPPORT CENTRE — customer ticket flow
-========================================================= */
-let lastCreatedSupportTicket = null;
-let activeCustomerSupportTicket = null;
-let activeAdminSupportTicket = null;
-
-function openSupportCentre(){
-  const modal=document.getElementById("supportModal");
-  if(!modal)return;
-  document.getElementById("supportCreateForm")?.classList.remove("hidden");
-  document.getElementById("supportCreatedResult")?.classList.add("hidden");
-  document.getElementById("supportCreateForm")?.reset();
-  const createMessage=document.getElementById("supportCreateMessage");if(createMessage)createMessage.style.display="none";
-  lastCreatedSupportTicket=null;
-  modal.classList.add("show");
-  modal.setAttribute("aria-hidden","false");
-  showSupportView("new");
-  if(currentUser){
-    const email=document.getElementById("supportEmail");
-    if(email&&!email.value)email.value=currentUser.email||"";
-    const name=document.getElementById("supportName");
-    if(name&&!name.value)name.value=currentArtist?.name||currentLabel?.name||currentUser.email||"";
-  }
-}
-function closeSupportCentre(){
-  const modal=document.getElementById("supportModal");
-  if(modal){modal.classList.remove("show");modal.setAttribute("aria-hidden","true");}
-}
-function showSupportView(view){
-  const isTrack=view==="track";
-  document.getElementById("supportNewView")?.classList.toggle("hidden",isTrack);
-  document.getElementById("supportTrackView")?.classList.toggle("hidden",!isTrack);
-  document.getElementById("supportNewTab")?.classList.toggle("active",!isTrack);
-  document.getElementById("supportTrackTab")?.classList.toggle("active",isTrack);
-}
+/* NILESONIQ SUPPORT CHAT — customer and admin inbox */
+let supportChatToken=null,supportChatPollTimer=null,supportChatLoading=false,adminSupportPollTimer=null;
+let activeAdminSupportTicket=null,activeAdminSupportChat=null;
 function supportShowMessage(id,message,type="error"){
-  const el=document.getElementById(id);
-  if(!el)return;
-  el.textContent=message;
-  el.className="message "+type;
-  el.style.display="block";
+  const el=document.getElementById(id);if(!el)return;
+  el.textContent=message;el.className="message "+type;el.style.display="block";
 }
 async function supportRequest(url,options={}){
   const response=await fetch(url,{credentials:"include",cache:"no-store",...options,headers:{"Accept":"application/json",...(options.headers||{})}});
@@ -11816,43 +11775,59 @@ async function supportRequest(url,options={}){
   if(!response.ok||data.success===false)throw new Error(data.error||data.message||`Support request failed (${response.status})`);
   return data;
 }
-async function submitSupportTicket(event){
+function getSupportChatToken(){
+  if(supportChatToken)return supportChatToken;
+  const key="nilesoniq_support_chat_token_v1";
+  let token=localStorage.getItem(key);
+  if(!/^[a-f0-9]{64}$/i.test(token||"")){
+    if(!window.crypto?.getRandomValues)throw new Error("Your browser cannot securely open support chat. Please update your browser.");
+    const bytes=new Uint8Array(32);window.crypto.getRandomValues(bytes);
+    token=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+    localStorage.setItem(key,token);
+  }
+  supportChatToken=token.toLowerCase();return supportChatToken;
+}
+function supportChatHeaders(){return {"Authorization":"Bearer "+getSupportChatToken()};}
+function openSupportCentre(){
+  const modal=document.getElementById("supportModal");if(!modal)return;
+  modal.classList.add("show");modal.setAttribute("aria-hidden","false");
+  const msg=document.getElementById("supportChatMessage");if(msg)msg.style.display="none";
+  loadCustomerSupportChat();
+  if(supportChatPollTimer)clearInterval(supportChatPollTimer);
+  supportChatPollTimer=setInterval(()=>{if(document.getElementById("supportModal")?.classList.contains("show"))loadCustomerSupportChat(true);},12000);
+}
+function closeSupportCentre(){
+  const modal=document.getElementById("supportModal");
+  if(modal){modal.classList.remove("show");modal.setAttribute("aria-hidden","true");}
+  if(supportChatPollTimer){clearInterval(supportChatPollTimer);supportChatPollTimer=null;}
+}
+async function loadCustomerSupportChat(silent=false){
+  if(supportChatLoading)return;supportChatLoading=true;
+  const thread=document.getElementById("supportCustomerThread");
+  try{
+    const data=await supportRequest("/api/support/chat",{method:"GET",headers:supportChatHeaders()});
+    renderSupportMessages(thread,data.messages||[]);
+    if(!data.messages?.length&&thread)thread.innerHTML='<div class="support-empty">No messages yet. Send us a message and our team will reply here.</div>';
+    const msg=document.getElementById("supportChatMessage");if(msg&&!silent)msg.style.display="none";
+  }catch(error){
+    if(thread)thread.innerHTML='<div class="support-empty">Your chat could not be loaded. Please try again.</div>';
+    if(!silent)supportShowMessage("supportChatMessage",error.message||"Could not load support chat.");
+  }finally{supportChatLoading=false;}
+}
+async function sendSupportChatMessage(event){
   event?.preventDefault();
-  const button=document.getElementById("supportSubmitButton");
-  const payload={
-    name:document.getElementById("supportName").value.trim(),
-    email:document.getElementById("supportEmail").value.trim(),
-    category:document.getElementById("supportCategory").value,
-    subject:document.getElementById("supportSubject").value.trim(),
-    message:document.getElementById("supportMessage").value.trim()
-  };
+  const input=document.getElementById("supportChatInput"),button=document.getElementById("supportChatSend");
+  const message=input?.value.trim()||"";
+  if(message.length<2){supportShowMessage("supportChatMessage","Please type a message before sending.");return;}
   if(button){button.disabled=true;button.textContent="Sending…";}
   try{
-    const result=await supportRequest("/api/support/tickets",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    lastCreatedSupportTicket={id:result.ticket.id,reference:result.ticket.reference,access_token:result.access_token};
-    document.getElementById("supportCreatedReference").textContent=result.ticket.reference;
-    document.getElementById("supportCreatedToken").textContent=result.access_token;
-    document.getElementById("supportCreateForm").classList.add("hidden");
-    document.getElementById("supportCreatedResult").classList.remove("hidden");
-    const msg=document.getElementById("supportCreateMessage");if(msg)msg.style.display="none";
-  }catch(error){supportShowMessage("supportCreateMessage",error.message||"Could not send your request.");}
-  finally{if(button){button.disabled=false;button.textContent="Send support request";}}
-}
-function copySupportCredentials(){
-  if(!lastCreatedSupportTicket)return;
-  const text=`NileSoniQ Support Ticket\nReference: ${lastCreatedSupportTicket.reference}\nPrivate access code: ${lastCreatedSupportTicket.access_token}`;
-  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>supportShowMessage("supportCreateMessage","Ticket details copied. Keep them somewhere safe.","success")).catch(()=>alert(text));}
-  else alert(text);
-}
-function prefillSupportTicket(){
-  if(!lastCreatedSupportTicket)return;
-  document.getElementById("supportTicketReference").value=lastCreatedSupportTicket.reference;
-  document.getElementById("supportAccessToken").value=lastCreatedSupportTicket.access_token;
-  loadCustomerSupportTicket();
+    await supportRequest("/api/support/chat",{method:"POST",headers:{"Content-Type":"application/json",...supportChatHeaders()},body:JSON.stringify({message})});
+    input.value="";await loadCustomerSupportChat();
+  }catch(error){supportShowMessage("supportChatMessage",error.message||"Could not send your message.");}
+  finally{if(button){button.disabled=false;button.textContent="Send message";}}
 }
 function renderSupportMessages(container,messages){
-  if(!container)return;
-  const rows=Array.isArray(messages)?messages:[];
+  if(!container)return;const rows=Array.isArray(messages)?messages:[];
   container.innerHTML=rows.length?rows.map(item=>{
     const who=item.author_type==="admin"?"NileSoniQ Support":(item.author_name||"You");
     const time=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString():"";
@@ -11860,65 +11835,66 @@ function renderSupportMessages(container,messages){
   }).join(""):'<div class="support-empty">No messages yet.</div>';
   container.scrollTop=container.scrollHeight;
 }
-async function loadCustomerSupportTicket(){
-  const reference=document.getElementById("supportTicketReference").value.trim();
-  const token=document.getElementById("supportAccessToken").value.trim();
-  if(!reference||!token){supportShowMessage("supportTrackMessage","Enter your ticket reference and private access code.");return;}
-  try{
-    const data=await supportRequest(`/api/support/tickets/${encodeURIComponent(reference)}?token=${encodeURIComponent(token)}`);
-    activeCustomerSupportTicket={reference:data.ticket.reference,access_token:token};
-    document.getElementById("supportCustomerTicket").classList.remove("hidden");
-    document.getElementById("supportCustomerTicketMeta").innerHTML=`<strong>${escapeHtml(data.ticket.reference)}</strong><span>${escapeHtml(data.ticket.subject)}</span><span class="support-status ${escapeHtml(data.ticket.status)}">${escapeHtml(data.ticket.status.replace("_"," "))}</span>`;
-    renderSupportMessages(document.getElementById("supportCustomerThread"),data.messages);
-    const msg=document.getElementById("supportTrackMessage");if(msg)msg.style.display="none";
-  }catch(error){document.getElementById("supportCustomerTicket").classList.add("hidden");supportShowMessage("supportTrackMessage",error.message||"Could not load this ticket.");}
-}
-async function sendCustomerSupportReply(){
-  if(!activeCustomerSupportTicket)return;
-  const input=document.getElementById("supportCustomerReply"),message=input.value.trim();
-  if(message.length<2){supportShowMessage("supportTrackMessage","Write a reply before sending.");return;}
-  try{
-    await supportRequest(`/api/support/tickets/${encodeURIComponent(activeCustomerSupportTicket.reference)}/reply`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({access_token:activeCustomerSupportTicket.access_token,message})});
-    input.value="";
-    await loadCustomerSupportTicket();
-  }catch(error){supportShowMessage("supportTrackMessage",error.message||"Could not send your reply.");}
-}
-
-/* Admin ticket inbox */
+/* Admin inbox contains new chats and legacy support tickets. */
 async function loadAdminSupportTickets(){
   const list=document.getElementById("adminSupportTicketList");
-  if(list)list.innerHTML='<div class="support-empty">Loading support requests…</div>';
+  if(list)list.innerHTML='<div class="support-empty">Loading conversations…</div>';
   try{
-    const filter=document.getElementById("adminSupportFilter")?.value||"";
-    const data=await supportRequest(`/api/admin/support/tickets${filter?"?status="+encodeURIComponent(filter):""}`);
-    const counts=data.counts||{};
-    document.getElementById("supportCountOpen").textContent=Number(counts.open||0).toLocaleString();
-    document.getElementById("supportCountWaiting").textContent=Number(counts.waiting_customer||0).toLocaleString();
-    document.getElementById("supportCountResolved").textContent=Number(counts.resolved||0).toLocaleString();
-    const tickets=data.tickets||[];
-    if(list)list.innerHTML=tickets.length?tickets.map(ticket=>`<button type="button" class="support-ticket-item ${activeAdminSupportTicket?.id===ticket.id?"active":""}" onclick="openAdminSupportTicket('${escapeAttribute(ticket.id)}')"><strong>${escapeHtml(ticket.subject)}</strong><small>${escapeHtml(ticket.reference)} · ${escapeHtml(ticket.customer_name)}</small><small>${escapeHtml(ticket.customer_email)} · <span class="support-status ${escapeHtml(ticket.status)}">${escapeHtml(ticket.status.replace("_"," "))}</span></small></button>`).join(""):'<div class="support-empty">No support tickets found.</div>';
-  }catch(error){if(list)list.innerHTML=`<div class="support-empty">${escapeHtml(error.message||"Could not load support requests.")}</div>`;}
+    const filter=document.getElementById("adminSupportFilter")?.value||"",suffix=filter?"?status="+encodeURIComponent(filter):"";
+    const [td,cd]=await Promise.all([supportRequest(`/api/admin/support/tickets${suffix}`),supportRequest(`/api/admin/support/chats${suffix}`)]);
+    const tc=td.counts||{},cc=cd.counts||{};
+    document.getElementById("supportCountOpen").textContent=(Number(tc.open||0)+Number(cc.open||0)).toLocaleString();
+    document.getElementById("supportCountWaiting").textContent=(Number(tc.waiting_customer||0)+Number(cc.waiting_customer||0)).toLocaleString();
+    document.getElementById("supportCountResolved").textContent=(Number(tc.resolved||0)+Number(cc.resolved||0)).toLocaleString();
+    const items=[...(td.tickets||[]).map(x=>({...x,_type:"ticket",_sort:x.last_message_at||x.updated_at})),
+      ...(cd.chats||[]).map(x=>({...x,subject:"Website support chat",customer_name:"Website visitor",reference:"Chat conversation",_type:"chat",_sort:x.last_message_at||x.updated_at}))];
+    items.sort((a,b)=>new Date(b._sort.replace(" ","T")+"Z")-new Date(a._sort.replace(" ","T")+"Z"));
+    if(list)list.innerHTML=items.length?items.map(x=>{
+      const title=x._type==="chat"?(x.last_message||"New chat"):(x.subject||"Support request");
+      const click=x._type==="chat"?`openAdminSupportChat('${escapeAttribute(x.id)}')`:`openAdminSupportTicket('${escapeAttribute(x.id)}')`;
+      const active=x._type==="chat"?activeAdminSupportChat?.id===x.id:activeAdminSupportTicket?.id===x.id;
+      return `<button type="button" class="support-ticket-item ${active?"active":""}" onclick="${click}"><strong>${escapeHtml(title)}</strong><small>${x._type==="chat"?"Website visitor · Chat":"Ticket · "+escapeHtml(x.reference||"")}</small><small><span class="support-status ${escapeHtml(x.status)}">${escapeHtml(String(x.status||"open").replace("_"," "))}</span></small></button>`;
+    }).join(""):'<div class="support-empty">No conversations found.</div>';
+  }catch(error){if(list)list.innerHTML=`<div class="support-empty">${escapeHtml(error.message||"Could not load support conversations.")}</div>`;}
 }
 async function openAdminSupportTicket(id){
-  const detail=document.getElementById("adminSupportDetail");
-  if(detail)detail.innerHTML='<div class="support-empty">Loading conversation…</div>';
+  const detail=document.getElementById("adminSupportDetail");activeAdminSupportChat=null;
+  if(detail)detail.innerHTML='<div class="support-empty">Loading ticket…</div>';
   try{
     const data=await supportRequest(`/api/admin/support/tickets/${encodeURIComponent(id)}`);
     activeAdminSupportTicket=data.ticket;
     if(detail){
       detail.innerHTML=`<h3>${escapeHtml(data.ticket.subject)}</h3>
-        <div class="support-ticket-meta"><span>${escapeHtml(data.ticket.reference)}</span><span>${escapeHtml(data.ticket.customer_name)}</span><a href="mailto:${escapeAttribute(data.ticket.customer_email)}">${escapeHtml(data.ticket.customer_email)}</a><span class="support-status ${escapeHtml(data.ticket.status)}">${escapeHtml(data.ticket.status.replace("_"," "))}</span></div>
+        <div class="support-ticket-meta"><span>${escapeHtml(data.ticket.reference)}</span><span>${escapeHtml(data.ticket.customer_name)}</span><span>${escapeHtml(data.ticket.customer_email)}</span><span class="support-status ${escapeHtml(data.ticket.status)}">${escapeHtml(data.ticket.status.replace("_"," "))}</span></div>
         <p style="font-size:12px;color:#999;margin-bottom:10px;">${escapeHtml(data.ticket.category)}</p>
         <div id="adminSupportThread" class="support-thread"></div>
         <div class="field"><label for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="5000" placeholder="Write a helpful reply…"></textarea></div>
         <button class="btn btn-orange" type="button" onclick="sendAdminSupportReply()" style="width:100%;">Send reply</button>
         <div class="field" style="margin-top:12px;"><label for="adminSupportStatus">Ticket status</label><select id="adminSupportStatus"><option value="open">Open — needs agent reply</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Resolved</option></select></div>
         <button class="btn btn-dark" type="button" onclick="updateAdminSupportStatus()" style="width:100%;">Update status</button>`;
-      document.getElementById("adminSupportStatus").value=data.ticket.status;
-      renderSupportMessages(document.getElementById("adminSupportThread"),data.messages);
+      document.getElementById("adminSupportStatus").value=data.ticket.status;renderSupportMessages(document.getElementById("adminSupportThread"),data.messages);
     }
     await loadAdminSupportTickets();
   }catch(error){if(detail)detail.innerHTML=`<div class="support-empty">${escapeHtml(error.message||"Could not open this ticket.")}</div>`;}
+}
+async function openAdminSupportChat(id){
+  const detail=document.getElementById("adminSupportDetail");activeAdminSupportTicket=null;
+  if(detail)detail.innerHTML='<div class="support-empty">Loading conversation…</div>';
+  try{
+    const data=await supportRequest(`/api/admin/support/chats/${encodeURIComponent(id)}`);
+    activeAdminSupportChat=data.chat;
+    if(detail){
+      detail.innerHTML=`<h3>Website support chat</h3>
+        <div class="support-ticket-meta"><span>Website visitor</span><span class="support-status ${escapeHtml(data.chat.status)}">${escapeHtml(data.chat.status.replace("_"," "))}</span></div>
+        <div id="adminSupportThread" class="support-thread"></div>
+        <div class="field"><label for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="5000" placeholder="Write your reply…"></textarea></div>
+        <button class="btn btn-orange" type="button" onclick="sendAdminSupportChatReply()" style="width:100%;">Send reply</button>
+        <div class="field" style="margin-top:12px;"><label for="adminSupportStatus">Conversation status</label><select id="adminSupportStatus"><option value="open">Open — needs agent reply</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Resolved</option></select></div>
+        <button class="btn btn-dark" type="button" onclick="updateAdminSupportChatStatus()" style="width:100%;">Update status</button>`;
+      document.getElementById("adminSupportStatus").value=data.chat.status;renderSupportMessages(document.getElementById("adminSupportThread"),data.messages);
+    }
+    await loadAdminSupportTickets();
+  }catch(error){if(detail)detail.innerHTML=`<div class="support-empty">${escapeHtml(error.message||"Could not open this conversation.")}</div>`;}
 }
 async function sendAdminSupportReply(){
   if(!activeAdminSupportTicket)return;
@@ -11926,9 +11902,7 @@ async function sendAdminSupportReply(){
   if(message.length<2){supportShowMessage("adminSupportMessage","Enter a reply before sending.");return;}
   try{
     await supportRequest(`/api/admin/support/tickets/${encodeURIComponent(activeAdminSupportTicket.id)}/reply`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message})});
-    input.value="";
-    await openAdminSupportTicket(activeAdminSupportTicket.id);
-    supportShowMessage("adminSupportMessage","Reply sent.","success");
+    input.value="";await openAdminSupportTicket(activeAdminSupportTicket.id);supportShowMessage("adminSupportMessage","Reply sent.","success");
   }catch(error){supportShowMessage("adminSupportMessage",error.message||"Could not send the reply.");}
 }
 async function updateAdminSupportStatus(){
@@ -11936,9 +11910,25 @@ async function updateAdminSupportStatus(){
   const status=document.getElementById("adminSupportStatus").value;
   try{
     await supportRequest(`/api/admin/support/tickets/${encodeURIComponent(activeAdminSupportTicket.id)}/status`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});
-    await openAdminSupportTicket(activeAdminSupportTicket.id);
-    supportShowMessage("adminSupportMessage","Ticket status updated.","success");
-  }catch(error){supportShowMessage("adminSupportMessage",error.message||"Could not update ticket status.");}
+    await openAdminSupportTicket(activeAdminSupportTicket.id);supportShowMessage("adminSupportMessage","Ticket status updated.","success");
+  }catch(error){supportShowMessage("adminSupportMessage",error.message||"Could not update the ticket status.");}
+}
+async function sendAdminSupportChatReply(){
+  if(!activeAdminSupportChat)return;
+  const id=activeAdminSupportChat.id,input=document.getElementById("adminSupportReply"),message=input.value.trim();
+  if(message.length<2){supportShowMessage("adminSupportMessage","Enter a reply before sending.");return;}
+  try{
+    await supportRequest(`/api/admin/support/chats/${encodeURIComponent(id)}/reply`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message})});
+    input.value="";await openAdminSupportChat(id);supportShowMessage("adminSupportMessage","Reply sent.","success");
+  }catch(error){supportShowMessage("adminSupportMessage",error.message||"Could not send the reply.");}
+}
+async function updateAdminSupportChatStatus(){
+  if(!activeAdminSupportChat)return;
+  const id=activeAdminSupportChat.id,status=document.getElementById("adminSupportStatus").value;
+  try{
+    await supportRequest(`/api/admin/support/chats/${encodeURIComponent(id)}/status`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});
+    await openAdminSupportChat(id);supportShowMessage("adminSupportMessage","Conversation status updated.","success");
+  }catch(error){supportShowMessage("adminSupportMessage",error.message||"Could not update the conversation status.");}
 }
 
 /* =========================================================
