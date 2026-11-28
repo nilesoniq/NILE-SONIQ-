@@ -2511,6 +2511,103 @@ function supportCleanText(value, maxLength) {
   return String(value || '').replace(/\u0000/g, '').trim().slice(0, maxLength);
 }
 
+
+/* Simple anonymous browser-based support chat; administrators use the existing admin login. */
+async function ensureSupportChatSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS support_chats (
+    id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_message_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS support_chat_messages (
+    id TEXT PRIMARY KEY, chat_id TEXT NOT NULL,
+    author_type TEXT NOT NULL CHECK(author_type IN ('customer','admin')),
+    author_name TEXT NOT NULL, message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_support_chats_last_message ON support_chats(last_message_at DESC)`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_support_chat_messages_chat ON support_chat_messages(chat_id,created_at)`).run();
+}
+function supportChatTokenFromRequest(request) {
+  const match=String(request.headers.get('Authorization')||'').match(/^Bearer\s+([a-f0-9]{64})$/i);
+  return match?match[1].toLowerCase():'';
+}
+async function supportChatPublicRoute(request,env) {
+  await ensureSupportChatSchema(env);
+  const token=supportChatTokenFromRequest(request);
+  if(!token)return error('Your support chat session is unavailable. Please refresh the page and try again.',401);
+  const hash=await supportTokenHash(token);
+  if(request.method==='GET'){
+    const chat=await env.DB.prepare(`SELECT id,status,created_at,updated_at,last_message_at FROM support_chats WHERE token_hash=? LIMIT 1`).bind(hash).first();
+    if(!chat)return json({success:true,chat:null,messages:[]});
+    const messages=await env.DB.prepare(`SELECT author_type,author_name,message,created_at FROM support_chat_messages WHERE chat_id=? ORDER BY datetime(created_at),rowid`).bind(chat.id).all();
+    return json({success:true,chat,messages:messages.results||[]});
+  }
+  if(request.method==='POST'){
+    const body=await readBody(request),message=supportCleanText(body.message,5000);
+    if(message.length<2)return error('Please type a message before sending.',422);
+    await env.DB.prepare(`INSERT OR IGNORE INTO support_chats(id,token_hash,status) VALUES(?,?,'open')`).bind(crypto.randomUUID(),hash).run();
+    const chat=await env.DB.prepare(`SELECT id FROM support_chats WHERE token_hash=? LIMIT 1`).bind(hash).first();
+    if(!chat)return error('Could not open your support conversation. Please try again.',500);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message) VALUES(?,?,'customer','Customer',?)`).bind(crypto.randomUUID(),chat.id,message),
+      env.DB.prepare(`UPDATE support_chats SET status='open',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(chat.id)
+    ]);
+    return json({success:true,message:'Message sent.'},201);
+  }
+  return error('Method not allowed',405);
+}
+async function adminSupportChatRoute(request,env,path) {
+  const user=await currentUser(request,env);
+  if(!user)return error('Authentication required',401);
+  const admin=await getAdmin(env,user);
+  if(!admin)return error('Admin access required',403);
+  await ensureSupportChatSchema(env);
+  if(request.method==='GET'&&path==='/api/admin/support/chats'){
+    const status=supportCleanText(new URL(request.url).searchParams.get('status'),30).toLowerCase();
+    const allowed=new Set(['open','waiting_customer','resolved']);
+    const filtered=allowed.has(status);
+    const query=`SELECT c.id,c.status,c.created_at,c.updated_at,c.last_message_at,
+      (SELECT message FROM support_chat_messages m WHERE m.chat_id=c.id ORDER BY datetime(m.created_at) DESC,m.rowid DESC LIMIT 1) AS last_message
+      FROM support_chats c ${filtered?'WHERE c.status=?':''} ORDER BY datetime(c.last_message_at) DESC LIMIT 300`;
+    const chats=filtered?await env.DB.prepare(query).bind(status).all():await env.DB.prepare(query).all();
+    const counts=await env.DB.prepare(`SELECT SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) open,
+      SUM(CASE WHEN status='waiting_customer' THEN 1 ELSE 0 END) waiting_customer,
+      SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END) resolved FROM support_chats`).first();
+    return json({success:true,chats:chats.results||[],counts:counts||{open:0,waiting_customer:0,resolved:0}});
+  }
+  const detail=path.match(/^\/api\/admin\/support\/chats\/([^/]+)$/);
+  const reply=path.match(/^\/api\/admin\/support\/chats\/([^/]+)\/reply$/);
+  const statusMatch=path.match(/^\/api\/admin\/support\/chats\/([^/]+)\/status$/);
+  if(detail&&request.method==='GET'){
+    const chat=await env.DB.prepare(`SELECT id,status,created_at,updated_at,last_message_at FROM support_chats WHERE id=?`).bind(detail[1]).first();
+    if(!chat)return error('Support conversation not found.',404);
+    const messages=await env.DB.prepare(`SELECT author_type,author_name,message,created_at FROM support_chat_messages WHERE chat_id=? ORDER BY datetime(created_at),rowid`).bind(detail[1]).all();
+    return json({success:true,chat,messages:messages.results||[]});
+  }
+  if(reply&&request.method==='POST'){
+    const body=await readBody(request),message=supportCleanText(body.message,5000);
+    if(message.length<2)return error('Enter a reply of at least 2 characters.',422);
+    const chat=await env.DB.prepare(`SELECT id FROM support_chats WHERE id=?`).bind(reply[1]).first();
+    if(!chat)return error('Support conversation not found.',404);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message) VALUES(?,?,'admin',?,?)`).bind(crypto.randomUUID(),reply[1],String(admin.email||'NileSoniQ Support').slice(0,120),message),
+      env.DB.prepare(`UPDATE support_chats SET status='waiting_customer',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(reply[1])
+    ]);
+    return json({success:true,message:'Reply sent.'});
+  }
+  if(statusMatch&&(request.method==='POST'||request.method==='PATCH')){
+    const body=await readBody(request),status=String(body.status||'').toLowerCase();
+    if(!['open','waiting_customer','resolved'].includes(status))return error('Choose a valid conversation status.',422);
+    const result=await env.DB.prepare(`UPDATE support_chats SET status=?,updated_at=datetime('now') WHERE id=?`).bind(status,statusMatch[1]).run();
+    if(!Number(result?.meta?.changes||0))return error('Support conversation not found.',404);
+    return json({success:true,status});
+  }
+  return error('Support chat route not found.',404);
+}
+
 async function supportPublicRoute(request, env, path) {
   await ensureSupportSchema(env);
   const user = await currentUser(request, env);
@@ -6205,6 +6302,10 @@ export default {
         response = await labelSignupRoute(request, env);
       } else if (path.startsWith("/api/label/")) {
         response = await labelRoute(request, env, path);
+      } else if (path === "/api/support/chat") {
+        response = await supportChatPublicRoute(request, env);
+      } else if (path === "/api/admin/support/chats" || path.startsWith("/api/admin/support/chats/")) {
+        response = await adminSupportChatRoute(request, env, path);
       } else if (path === "/api/support/tickets" || path.startsWith("/api/support/tickets/")) {
         response = await supportPublicRoute(request, env, path);
       } else if (path === "/api/admin/support/tickets" || path.startsWith("/api/admin/support/tickets/")) {
