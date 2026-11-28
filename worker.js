@@ -259,14 +259,15 @@ async function adminReferralRoute(request, env, path) {
     await ensureLabelSchema(env);
     await ensureAdminWallet(env,admin.id);
     const wallet = await env.DB.prepare(`SELECT balance FROM admin_wallets WHERE admin_id=?`).bind(admin.id).first();
-    const totals = await env.DB.prepare(`SELECT COUNT(DISTINCT CASE WHEN COALESCE(entity_type,'artist')='artist' THEN artist_id END) artists, COUNT(DISTINCT CASE WHEN entity_type='label' THEN label_id END) labels, COALESCE(SUM(amount),0) earnings FROM admin_referral_commissions WHERE admin_id=? AND status='posted'`).bind(admin.id).first();
+    const totals = await env.DB.prepare(`SELECT COUNT(*) artists FROM artists WHERE referring_admin_id=?`).bind(admin.id).first();
+    const earningsTotal = await env.DB.prepare(`SELECT COALESCE(SUM(amount),0) earnings FROM admin_referral_commissions WHERE admin_id=? AND status='posted'`).bind(admin.id).first();
     const commissions = await env.DB.prepare(`SELECT c.*,COALESCE(l.name,a.name,c.entity_name) artist_name FROM admin_referral_commissions c LEFT JOIN artists a ON a.id=c.artist_id AND COALESCE(c.entity_type,'artist')='artist' LEFT JOIN labels l ON l.id=c.label_id WHERE c.admin_id=? ORDER BY datetime(c.created_at) DESC LIMIT 200`).bind(admin.id).all();
     const referrals = await env.DB.prepare(`SELECT a.id,a.name,a.created_at FROM artists a WHERE a.referring_admin_id=? ORDER BY datetime(a.created_at) DESC LIMIT 500`).bind(admin.id).all();
     const referredLabels = await env.DB.prepare(`SELECT id,name,package_code,created_at FROM labels WHERE referring_admin_id=? ORDER BY datetime(created_at) DESC LIMIT 500`).bind(admin.id).all();
     const withdrawals = await env.DB.prepare(`SELECT * FROM admin_withdrawal_requests WHERE admin_id=? ORDER BY datetime(created_at) DESC LIMIT 100`).bind(admin.id).all();
-    const result = { admin: {...admin, referral_code: (await env.DB.prepare('SELECT referral_code,rank FROM admins WHERE id=?').bind(admin.id).first())?.referral_code}, balance:Number(wallet?.balance||0), referred_artists:Number(totals?.artists||0), referred_labels:Number(referredLabels.results?.length||0), total_earnings:Number(totals?.earnings||0), commissions:commissions.results||[], referrals:referrals.results||[], labels:referredLabels.results||[], withdrawals:withdrawals.results||[] };
+    const result = { admin: {...admin, referral_code: (await env.DB.prepare('SELECT referral_code,rank FROM admins WHERE id=?').bind(admin.id).first())?.referral_code}, balance:Number(wallet?.balance||0), referred_artists:Number(totals?.artists||0), referred_labels:Number(referredLabels.results?.length||0), total_earnings:Number(earningsTotal?.earnings||0), commissions:commissions.results||[], referrals:referrals.results||[], labels:referredLabels.results||[], withdrawals:withdrawals.results||[] };
     if (superAdmin) {
-      const all = await env.DB.prepare(`SELECT ad.id,ad.user_id,ad.email,ad.role,ad.rank,ad.active,ad.referral_code,COALESCE(w.balance,0) balance,COUNT(DISTINCT CASE WHEN COALESCE(c.entity_type,'artist')='artist' THEN c.artist_id END) referred_artists,COUNT(DISTINCT CASE WHEN c.entity_type='label' THEN c.label_id END) referred_labels,COALESCE(SUM(c.amount),0) total_commission FROM admins ad LEFT JOIN admin_wallets w ON w.admin_id=ad.id LEFT JOIN admin_referral_commissions c ON c.admin_id=ad.id AND c.status='posted' GROUP BY ad.id ORDER BY ad.created_at`).all();
+      const all = await env.DB.prepare(`SELECT ad.id,ad.user_id,ad.email,ad.role,ad.rank,ad.active,ad.referral_code,COALESCE(w.balance,0) balance,(SELECT COUNT(*) FROM artists ar WHERE ar.referring_admin_id=ad.id) referred_artists,(SELECT COUNT(*) FROM labels lb WHERE lb.referring_admin_id=ad.id) referred_labels,COALESCE((SELECT SUM(c.amount) FROM admin_referral_commissions c WHERE c.admin_id=ad.id AND c.status='posted'),0) total_commission FROM admins ad LEFT JOIN admin_wallets w ON w.admin_id=ad.id ORDER BY ad.created_at`).all();
       const pending = await env.DB.prepare(`SELECT r.*,a.email admin_email FROM admin_withdrawal_requests r JOIN admins a ON a.id=r.admin_id WHERE r.status='pending' ORDER BY r.created_at`).all();
       result.all_admins=all.results||[]; result.pending_withdrawals=pending.results||[];
       result.rank_policy=(await env.DB.prepare(`SELECT * FROM admin_rank_policy ORDER BY CASE rank WHEN 'junior_admin' THEN 1 WHEN 'admin' THEN 2 WHEN 'senior_admin' THEN 3 WHEN 'admin_manager' THEN 4 ELSE 5 END`).all()).results||[];
@@ -1370,8 +1371,12 @@ async function authRoute(request, env, path) {
       const id = crypto.randomUUID();
       const passwordHash = await bcrypt.hash(password, 10);
       const displayName = artistName || email.split("@")[0];
+      const referralCode = String(body.referral_code || body.ref || '').trim().toUpperCase().slice(0, 80);
+      // Ensure the referral columns and indexes exist before linking a free signup.
+      await ensureAdminReferralSchema(env);
       const metadata = JSON.stringify({
-        artist_name: displayName
+        artist_name: displayName,
+        referral_code: referralCode
       });
 
       await env.DB.prepare(`
@@ -1392,11 +1397,13 @@ async function authRoute(request, env, path) {
 
       try {
         await env.DB.prepare(
-          "INSERT INTO artists (id, user_id, name) VALUES (?, ?, ?)"
+          `INSERT INTO artists (id, user_id, name, referring_admin_id)
+           VALUES (?, ?, ?, (SELECT id FROM admins WHERE upper(referral_code)=? AND active=1 AND suspended_at IS NULL LIMIT 1))`
         ).bind(
           crypto.randomUUID(),
           id,
-          displayName
+          displayName,
+          referralCode
         ).run();
       } catch (e) {
         console.error(
