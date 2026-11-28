@@ -2207,10 +2207,10 @@ footer{
 .support-admin-detail{min-width:0;}
 .support-empty{padding:18px;text-align:center;color:#888;border:1px dashed #333;border-radius:10px;font-size:13px;}
 .support-access-code{font-family:monospace;overflow-wrap:anywhere;color:#ffb27d;}
-.support-chat-modal{width:min(620px,100%);}
-.support-chat-thread{min-height:230px;max-height:min(48dvh,480px);margin:14px 0;}
-.support-chat-compose{display:grid;gap:9px;}
-.support-chat-compose textarea{width:100%;min-height:78px;resize:vertical;background:#101010;color:#fff;border:1px solid #333;border-radius:11px;padding:12px;outline:none;}
+.support-chat-modal{width:min(480px,calc(100% - 24px));max-height:86dvh;overflow:auto;padding:18px;}
+.support-chat-thread{min-height:145px;max-height:min(32dvh,300px);margin:10px 0;padding:9px;gap:8px;}
+.support-chat-compose{display:grid;gap:7px;}
+.support-chat-compose textarea{width:100%;min-height:58px;max-height:110px;resize:vertical;background:#101010;color:#fff;border:1px solid #333;border-radius:11px;padding:10px;outline:none;}
 .support-chat-compose textarea:focus{border-color:var(--orange);}
 .support-chat-compose button{width:100%;}
 .support-chat-footnote{font-size:11px;color:#777;margin-top:9px;text-align:center;}
@@ -11806,8 +11806,7 @@ async function loadCustomerSupportChat(silent=false){
   const thread=document.getElementById("supportCustomerThread");
   try{
     const data=await supportRequest("/api/support/chat",{method:"GET",headers:supportChatHeaders()});
-    renderSupportMessages(thread,data.messages||[]);
-    if(!data.messages?.length&&thread)thread.innerHTML='<div class="support-empty">No messages yet. Send us a message and our team will reply here.</div>';
+    renderSupportMessages(thread,data.messages||[],true);
     const msg=document.getElementById("supportChatMessage");if(msg&&!silent)msg.style.display="none";
   }catch(error){
     if(thread)thread.innerHTML='<div class="support-empty">Your chat could not be loaded. Please try again.</div>';
@@ -11826,9 +11825,11 @@ async function sendSupportChatMessage(event){
   }catch(error){supportShowMessage("supportChatMessage",error.message||"Could not send your message.");}
   finally{if(button){button.disabled=false;button.textContent="Send message";}}
 }
-function renderSupportMessages(container,messages){
+function renderSupportMessages(container,messages,showWelcome=false){
   if(!container)return;const rows=Array.isArray(messages)?messages:[];
-  container.innerHTML=rows.length?rows.map(item=>{
+  const welcome=showWelcome?[{author_type:"admin",author_name:"NileSoniQ Support",message:"Hello! Welcome to NileSoniQ Support.\n\nHow can we help you? If you are having trouble logging into your account, please explain the problem here.\n\nThank you. An administrator will reply here shortly.",created_at:""}]:[];
+  const displayRows=[...welcome,...rows];
+  container.innerHTML=displayRows.length?displayRows.map(item=>{
     const who=item.author_type==="admin"?"NileSoniQ Support":(item.author_name||"You");
     const time=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString():"";
     return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p>${escapeHtml(item.message||"")}</p></div>`;
