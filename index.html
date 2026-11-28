@@ -4644,7 +4644,7 @@ const authApi = {
       method:"POST",
       credentials:"include",
       headers:{"Content-Type":"application/json","Accept":"application/json"},
-      body:JSON.stringify({email,password,artist_name:artistName,package:packageName || "free"})
+      body:JSON.stringify({email,password,artist_name:artistName,package:packageName || "free",referral_code:options?.data?.referral_code||""})
     });
     const data = await response.json().catch(()=>({}));
     if(!response.ok || data.success === false){
@@ -5517,7 +5517,7 @@ async function submitAuth(){
     }
     const packageLabels={free:"Free (UGX 0)",premium:"Premium (UGX 5,000 per 30 days)",hustler:"Hustler (UGX 10,000 per 30 days)",hit_maker:"Hit Maker (UGX 20,000 per 30 days)",star:"Star (UGX 30,000 per 30 days)"};
     if(chosenPackage==="free"){
-      const {data,error}=await authApi.signUp({email,password,packageName:"free",options:{data:{artist_name:name,country_code:countryCode}}});if(error)throw error;
+      const {data,error}=await authApi.signUp({email,password,packageName:"free",options:{data:{artist_name:name,country_code:countryCode,referral_code:new URLSearchParams(window.location.search).get("ref")||""}}});if(error)throw error;
       showMessage("authMessage",data?.message||"Free Artist account created.","success");return;
     }
     const response=await fetch(`${AUTH_API}/register-paid`,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({email,password,artist_name:name,package_code:chosenPackage,provider:chosenPaymentMethod,phone_number:paymentPhone,country_code:countryCode,referral_code:new URLSearchParams(window.location.search).get("ref")||""})});
