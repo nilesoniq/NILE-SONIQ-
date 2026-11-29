@@ -981,6 +981,90 @@ async function labelRoute(request, env, path) {
   return error('Label route not found.',404);
 }
 
+async function processArtistPackageExpiryReminders(env) {
+  // One reminder 7 days before expiry, one on the expiry date, and one
+  // follow-up 3 days later if the artist has not renewed. The unique key
+  // prevents duplicate messages when a Cron invocation is retried.
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS artist_package_expiry_reminders (
+    id TEXT PRIMARY KEY,
+    artist_id TEXT NOT NULL,
+    reminder_day INTEGER NOT NULL,
+    expiry_date TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(artist_id, reminder_day, expiry_date)
+  )`).run();
+
+  const due = await env.DB.prepare(`
+    SELECT a.id AS artist_id, a.name AS artist_name, a.user_id,
+           u.email, p.package_name, p.expires_at,
+           date(p.expires_at) AS expiry_date,
+           CAST(julianday(date(p.expires_at)) - julianday(date('now')) AS INTEGER) AS days_until_expiry
+    FROM artists a
+    JOIN auth_users u ON u.id = a.user_id
+    JOIN premium_subscriptions p ON p.user_id = a.user_id
+    WHERE lower(COALESCE(p.status,'')) = 'active'
+      AND lower(COALESCE(p.package_name,'free')) <> 'free'
+      AND p.expires_at IS NOT NULL
+      AND u.email IS NOT NULL AND trim(u.email) <> ''
+      AND p.id = (
+        SELECT p2.id
+        FROM premium_subscriptions p2
+        WHERE p2.user_id = p.user_id
+          AND lower(COALESCE(p2.status,'')) = 'active'
+          AND lower(COALESCE(p2.package_name,'free')) <> 'free'
+          AND p2.expires_at IS NOT NULL
+        ORDER BY datetime(COALESCE(p2.paid_at,p2.created_at)) DESC,
+                 datetime(p2.created_at) DESC,
+                 datetime(p2.expires_at) DESC
+        LIMIT 1
+      )
+      AND CAST(julianday(date(p.expires_at)) - julianday(date('now')) AS INTEGER)
+          IN (7, 0, -3)
+  `).all();
+
+  for (const row of due.results || []) {
+    const days = Number(row.days_until_expiry);
+    const reminderDay = days === 7 ? 7 : days === 0 ? 0 : 3;
+    const claim = await env.DB.prepare(`
+      INSERT OR IGNORE INTO artist_package_expiry_reminders
+        (id, artist_id, reminder_day, expiry_date)
+      VALUES (?, ?, ?, ?)
+    `).bind(crypto.randomUUID(), row.artist_id, reminderDay, row.expiry_date).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) continue;
+
+    const safeName = String(row.artist_name || 'Artist').replace(/[&<>"']/g, ch => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[ch]));
+    const packageName = String(row.package_name || 'paid').replace(/[_-]+/g, ' ');
+    const expiryLabel = row.expiry_date || String(row.expires_at).slice(0, 10);
+    let subject, text, html;
+
+    if (reminderDay === 7) {
+      subject = 'Your NileSoniQ artist package expires in 7 days';
+      text = `Hello ${row.artist_name || 'Artist'}, your ${packageName} package is due to expire on ${expiryLabel}. Renew or upgrade from your NileSoniQ artist dashboard to keep your paid package benefits.`;
+      html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your package expires in 7 days</h2><p>Hello ${safeName},</p><p>Your NileSoniQ <strong>${packageName}</strong> artist package is due to expire on <strong>${expiryLabel}</strong>.</p><p>Renew or upgrade from your artist dashboard to keep your paid package benefits.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Open NileSoniQ</a></p></div>`;
+    } else if (reminderDay === 0) {
+      subject = 'Your NileSoniQ artist package expires today';
+      text = `Hello ${row.artist_name || 'Artist'}, your ${packageName} package expires today (${expiryLabel}). Please sign in to NileSoniQ and renew or upgrade your package to continue enjoying paid package benefits.`;
+      html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your artist package expires today</h2><p>Hello ${safeName},</p><p>Your NileSoniQ <strong>${packageName}</strong> package reaches its expiry date today (${expiryLabel}).</p><p>Please sign in and renew or upgrade your package to continue enjoying paid package benefits.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Renew or upgrade package</a></p></div>`;
+    } else {
+      subject = 'Upgrade your expired NileSoniQ artist package';
+      text = `Hello ${row.artist_name || 'Artist'}, your ${packageName} package expired on ${expiryLabel}. It has not yet been renewed. Sign in to NileSoniQ and renew or upgrade your package to restore paid package benefits.`;
+      html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your package is still expired</h2><p>Hello ${safeName},</p><p>Your NileSoniQ <strong>${packageName}</strong> package expired on <strong>${expiryLabel}</strong> and has not yet been renewed.</p><p>Sign in to renew or upgrade your package and restore paid package benefits.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Renew or upgrade package</a></p></div>`;
+    }
+
+    try {
+      await sendResendEmail(env, { to: row.email, subject, text, html });
+    } catch (e) {
+      console.error('Artist package expiry reminder email failed:', row.artist_id, e.message);
+      await env.DB.prepare(`
+        DELETE FROM artist_package_expiry_reminders
+        WHERE artist_id=? AND reminder_day=? AND expiry_date=?
+      `).bind(row.artist_id, reminderDay, row.expiry_date).run().catch(() => {});
+    }
+  }
+}
+
 async function processLabelRenewalReminders(env) {
   await ensureLabelSchema(env);
   const due=await env.DB.prepare(`SELECT l.id,l.name,l.owner_user_id,l.expires_at,u.email,date(l.expires_at) expiry_date,
@@ -6317,7 +6401,7 @@ async function songSharePreview(request, env, url) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env)]));
+    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env)]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
