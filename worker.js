@@ -1141,7 +1141,7 @@ async function processMonthlyArtistReports(env) {
     const packageName = String(row.package_name || 'Free').replace(/[_-]+/g,' ');
     const safeName = htmlEscape(name), safePackage = htmlEscape(packageName);
     const subject = `Your NileSoniQ ${monthRow.report_month} artist performance report`;
-    const text = `Hello ${name},\n\nHere is your NileSoniQ performance report for ${monthRow.report_month}.\nApproved-song plays: ${plays}\nApproved-song downloads: ${downloads}\nQualified streaming earnings: ${money(row.play_earnings)}\nQualified download earnings: ${money(row.download_earnings)}\nTotal qualified earnings: ${money(earnings)}\nCurrent package: ${packageName}\n\nThank you for being part of NileSoniQ. Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, visit your artist dashboard to compare paid package benefits and Song Boost options.\nhttps://nilesoniq.com/`;
+    const text = `Hello ${name},\n\nHere is your NileSoniQ performance report for ${monthRow.report_month}.\nApproved-song plays: ${plays}\nApproved-song downloads: ${downloads}\nQualified streaming earnings: ${money(row.play_earnings)}\nQualified download earnings: ${money(row.download_earnings)}\nTotal qualified earnings: ${money(earnings)}\nCurrent package: ${packageName}\n\nQualified earnings are calculated from eligible activity and may differ from your available or withdrawable balance shown in your dashboard.\n\nThank you for being part of NileSoniQ. Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, visit your artist dashboard to compare paid package benefits and Song Boost options.\nhttps://nilesoniq.com/`;
     const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Your monthly artist report</h2><p>Hello ${safeName}, here is your performance for <strong>${monthRow.report_month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song plays</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${plays.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song downloads</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${downloads.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified streaming earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(row.play_earnings)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified download earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(row.download_earnings)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Total qualified earnings</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(earnings)}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Current package</td><td style="padding:8px;border-bottom:1px solid #ddd">${safePackage}</td></tr></table><p>Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, compare paid package benefits and Song Boost options from your artist dashboard.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Open artist dashboard</a></p><p>Thank you for growing with NileSoniQ.</p></div>`;
     await sendMonthlyCampaignEmail(env,'artist_monthly_report',row.artist_id,monthRow.report_month,row.email,subject,text,html);
   }
@@ -1167,7 +1167,7 @@ async function processMonthlyAdminAccountability(env) {
       .bind(admin.id,monthRow.end_date).first().catch(()=>({total:0}));
     const money = n => `UGX ${Number(n || 0).toLocaleString('en-US',{maximumFractionDigits:3})}`;
     const rank = String(admin.rank || admin.role || 'admin').replace(/[_-]+/g,' ');
-    const text = `Hello ${rank},\n\nHere is your NileSoniQ accountability report for ${monthRow.report_month}.\nArtists referred (all-time): ${Number(referrals?.total||0)}\nArtists with package commissions this month: ${Number(totals?.package_artists||0)}\nPackage commissions: ${money(totals?.package_commission)}\nStreaming commissions: ${money(totals?.streaming_commission)}\nTotal commissions earned: ${money(totals?.total_commission)}\n\nThank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.`;
+    const text = `Hello ${rank},\n\nHere is your NileSoniQ accountability report for ${monthRow.report_month}.\nAdmin rank: ${rank}\nArtists referred (all-time): ${Number(referrals?.total||0)}\nArtists with package commissions this month: ${Number(totals?.package_artists||0)}\nPackage commissions: ${money(totals?.package_commission)}\nStreaming commissions: ${money(totals?.streaming_commission)}\nTotal commissions earned: ${money(totals?.total_commission)}\n\nThank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.`;
     const safeRank = htmlEscape(rank);
     const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Your monthly admin accountability</h2><p>Hello ${safeRank}, here is your report for <strong>${monthRow.report_month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists referred (all-time)</td><td style="padding:8px;border-bottom:1px solid #ddd">${Number(referrals?.total||0)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists with package commissions this month</td><td style="padding:8px;border-bottom:1px solid #ddd">${Number(totals?.package_artists||0)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(totals?.package_commission)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Streaming commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(totals?.streaming_commission)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd"><strong>Total commissions earned</strong></td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(totals?.total_commission)}</strong></td></tr></table><p>Thank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.</p></div>`;
     await sendMonthlyCampaignEmail(env,'admin_monthly_accountability',admin.id,monthRow.report_month,admin.email,`NileSoniQ admin accountability — ${monthRow.report_month}`,text,html);
@@ -5791,7 +5791,17 @@ async function settleExpiredBoostCampaigns(env) {
         env.DB.prepare(`UPDATE songs SET downloads=COALESCE(downloads,0)+? WHERE id=? AND changes()>0`).bind(downloadCredit,row.song_id)
       ]);
     }
-    await env.DB.prepare(`UPDATE nilesoniq_feature_payments SET status='completed' WHERE id=? AND lower(status)='active'`).bind(campaign.id).run();
+    const completed = await env.DB.prepare(`UPDATE nilesoniq_feature_payments SET status='completed' WHERE id=? AND lower(status)='active'`).bind(campaign.id).run();
+    if (Number(completed?.meta?.changes || 0) === 1) {
+      const artist = await env.DB.prepare(`SELECT a.name,u.email FROM artists a LEFT JOIN auth_users u ON u.id=a.user_id WHERE a.id=? LIMIT 1`).bind(campaign.artist_id).first();
+      if (artist?.email) {
+        const name = String(artist.name || 'Artist'); const safe = htmlEscape(name);
+        const subject = 'Your NileSoniQ Song Boost campaign has ended';
+        const text = `Hello ${name},\n\nYour Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms. You can review the campaign and start another Boost from your artist dashboard.`;
+        const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your Song Boost campaign has ended</h2><p>Hello ${safe},</p><p>Your Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>`;
+        await sendFeatureEventEmail(env, `boost-expiry:${campaign.id}:artist`, artist.email, subject, text, html);
+      }
+    }
   }
 }
 
@@ -5870,6 +5880,50 @@ async function featurePaymentRoute(request, env) {
   return json({success:true,status:'PENDING',reference,message:`Approve the UGX ${amount.toLocaleString('en-US')} mobile-money prompt. The feature activates only after PesaJet confirms payment.`});
 }
 
+async function sendFeatureEventEmail(env, eventKey, to, subject, text, html) {
+  if (!to || !String(to).trim()) return false;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS feature_event_email_log (
+    event_key TEXT PRIMARY KEY, sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  const claim = await env.DB.prepare(`INSERT OR IGNORE INTO feature_event_email_log(event_key) VALUES (?)`).bind(String(eventKey)).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return false;
+  try { await sendResendEmail(env, {to, subject, text, html}); return true; }
+  catch (e) {
+    console.error('Feature event email failed:', String(eventKey), e?.message || e);
+    await env.DB.prepare(`DELETE FROM feature_event_email_log WHERE event_key=?`).bind(String(eventKey)).run().catch(()=>{});
+    return false;
+  }
+}
+
+async function sendFeaturePaymentEmails(env, payment) {
+  const artist = await env.DB.prepare(`SELECT a.id,a.user_id,a.name,u.email FROM artists a LEFT JOIN auth_users u ON u.id=a.user_id WHERE a.id=? LIMIT 1`).bind(payment.artist_id).first();
+  if (!artist) return;
+  const amount = `UGX ${Number(payment.amount || 0).toLocaleString('en-US')}`;
+  const ref = String(payment.reference || '');
+  const paid = String(payment.paid_at || new Date().toISOString());
+  const expiry = String(payment.expires_at || 'Shown in your dashboard');
+  const esc = v => htmlEscape(String(v || ''));
+  if (payment.payment_type === 'boost') {
+    const title = String(payment.package_code || 'Song Boost').replace(/[_-]+/g,' ');
+    const subject = 'Your NileSoniQ Song Boost purchase is confirmed';
+    const text = `Hello ${artist.name || 'Artist'},\n\nYour Song Boost payment has been confirmed.\nBoost option: ${title}\nAmount paid: ${amount}\nPayment reference: ${ref}\nPayment date: ${paid}\nBoost expiry: ${expiry}\n\nYour selected songs are now included in the Boost campaign. Open your artist dashboard to review the campaign.`;
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Song Boost confirmed!</h2><p>Hello ${esc(artist.name || 'Artist')},</p><p>Your payment has been confirmed and your selected songs are now included in your <strong>${esc(title)}</strong> Song Boost campaign.</p><p><strong>Amount:</strong> ${esc(amount)}<br><strong>Reference:</strong> ${esc(ref)}<br><strong>Payment date:</strong> ${esc(paid)}<br><strong>Boost expiry:</strong> ${esc(expiry)}</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>`;
+    await sendFeatureEventEmail(env, `feature-purchase:${payment.id}:artist`, artist.email, subject, text, html);
+  } else if (payment.payment_type === 'listener_subscription') {
+    const subscription = await env.DB.prepare(`SELECT las.id,las.listener_user_id,u.email AS fan_email FROM listener_artist_subscriptions las LEFT JOIN auth_users u ON u.id=las.listener_user_id WHERE las.payment_id=? LIMIT 1`).bind(payment.id).first();
+    if (!subscription) return;
+    const fanName = 'Listener';
+    const fanSubject = `Your subscription to ${artist.name || 'an artist'} on NileSoniQ is active`;
+    const fanText = `Hello ${fanName},\n\nYour payment of ${amount} to subscribe to ${artist.name || 'this artist'} has been confirmed. Your artist-profile subscription is now active.\nPayment reference: ${ref}\nPayment date: ${paid}\nSubscription expiry: ${expiry}\n\nThank you for supporting artists on NileSoniQ.`;
+    const fanHtml = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your artist subscription is active!</h2><p>Hello ${esc(fanName)},</p><p>Your payment has been confirmed and your subscription to <strong>${esc(artist.name || 'this artist')}</strong> is now active.</p><p><strong>Amount:</strong> ${esc(amount)}<br><strong>Reference:</strong> ${esc(ref)}<br><strong>Payment date:</strong> ${esc(paid)}<br><strong>Subscription expiry:</strong> ${esc(expiry)}</p><p>Thank you for supporting artists on NileSoniQ.</p><p><a href="https://nilesoniq.com/">Visit NileSoniQ</a></p></div>`;
+    await sendFeatureEventEmail(env, `feature-purchase:${payment.id}:fan`, subscription.fan_email, fanSubject, fanText, fanHtml);
+    const artistSubject = 'You have a new NileSoniQ fan subscriber!';
+    const artistText = `Hello ${artist.name || 'Artist'},\n\n${fanName} has successfully subscribed to your artist profile on NileSoniQ.\nSubscription payment: ${amount}\nPayment date: ${paid}\nSubscription expiry: ${expiry}\n\nThank you for building your community on NileSoniQ.`;
+    const artistHtml = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>You have a new subscriber!</h2><p>Hello ${esc(artist.name || 'Artist')},</p><p><strong>${esc(fanName)}</strong> has successfully subscribed to your artist profile.</p><p><strong>Subscription payment:</strong> ${esc(amount)}<br><strong>Payment date:</strong> ${esc(paid)}<br><strong>Subscription expiry:</strong> ${esc(expiry)}</p><p>Thank you for building your community on NileSoniQ.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>`;
+    await sendFeatureEventEmail(env, `feature-purchase:${payment.id}:artist`, artist.email, artistSubject, artistText, artistHtml);
+  }
+}
+
 async function applyFeaturePaymentStatus(env, reference, status, transactionId, amount, currency, fee) {
   const payment=await env.DB.prepare("SELECT * FROM nilesoniq_feature_payments WHERE reference=? LIMIT 1").bind(reference).first();
   if(!payment) return {matched:false};
@@ -5927,6 +5981,8 @@ async function applyFeaturePaymentStatus(env, reference, status, transactionId, 
         env.DB.prepare(`INSERT OR IGNORE INTO platform_financial_ledger (event_key,event_type,source_type,source_id,reference,amount_signed,currency,pesajet_fee_amount,tax_liability_amount,status,note,occurred_at) VALUES (?,'income',?,?,?,?,'UGX',?,0,?,?,?)`).bind(`${sourceType}:${payment.id}`,sourceType,payment.id,reference,confirmedAmount,feeAmount,feeKnown?'posted':'fee_unverified',note,now),
         env.DB.prepare(`UPDATE platform_wallet SET balance=MAX(0,balance+?-?),updated_at=datetime('now') WHERE id=(SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1) AND changes()>0`).bind(confirmedAmount,feeAmount)
       ]);
+      try { await sendFeaturePaymentEmails(env, {...payment, paid_at: now, expires_at: expires}); }
+      catch (e) { console.error('Feature payment notification processing failed:', payment.id, e?.message || e); }
     }
     return {matched:true,changed,reason:changed?'verified_success':'already_processed'};
   }
