@@ -3115,34 +3115,6 @@ async function adminRoute(request, env, path) {
   const managerAdmin = adminHasRank(admin, "admin_manager");
   const url = new URL(request.url);
 
-  // TEMPORARY: remove this route after the one-time Resend delivery test.
-  // Recipient is deliberately fixed; request data cannot select other recipients.
-  if (path === "/api/admin/email-test") {
-    if (!superAdmin) return error("Super Admin access required", 403);
-    if (request.method !== "POST") return error("Method not allowed", 405);
-    let claimed = false;
-    try {
-      // A D1 guard makes this endpoint a true one-send test, even if clicked twice.
-      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS email_test_send_guard (test_key TEXT PRIMARY KEY, sent_at TEXT NOT NULL DEFAULT (datetime('now')))` ).run();
-      const claim = await env.DB.prepare("INSERT OR IGNORE INTO email_test_send_guard (test_key) VALUES ('initial-resend-test')").run();
-      claimed = Number(claim?.meta?.changes || 0) > 0;
-      if (!claimed) return error("The one-time email test has already been used.", 409);
-
-      const result = await sendResendEmail(env, {
-        to: "nilesoniq@gmail.com",
-        subject: "NileSoniQ — Email Delivery Test",
-        text: "This is a one-time test email from NileSoniQ. It confirms that the platform can send email through Resend. No account, artist, payment, or campaign action was triggered.",
-        html: "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#222\"><h2>NileSoniQ email delivery test</h2><p>This is a one-time test email to confirm that the platform can send email through Resend.</p><p>No account, artist, payment, or campaign action was triggered.</p></div>"
-      });
-      return json({ success: true, message: "Test email accepted by the email provider.", email_id: result?.id || null });
-    } catch (err) {
-      if (claimed) {
-        await env.DB.prepare("DELETE FROM email_test_send_guard WHERE test_key='initial-resend-test'").run().catch(() => {});
-      }
-      console.error("NileSoniQ email test failed:", err?.message || err);
-      return error("Test email could not be sent. Check the Worker logs and Resend configuration.", 502);
-    }
-  }
 
   if (path === "/api/admin/ads") {
     if (!managerAdmin) return error("Admin Manager rank or higher is required to manage advertisements.", 403);
@@ -6676,9 +6648,63 @@ async function songSharePreview(request, env, url) {
   return new Response(updated, { status: assetResponse.status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
 }
 
+
+// Processes a single explicitly queued Resend test email. The recipient is
+// intentionally fixed in code; D1 input cannot redirect this message.
+async function processEmailTestRequests(env) {
+  const recipient = "nilesoniq@gmail.com";
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS email_test_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    test_key TEXT NOT NULL UNIQUE,
+    recipient TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','sent','failed')),
+    requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+    processed_at TEXT,
+    provider_message_id TEXT,
+    error_message TEXT
+  )`).run();
+
+  const request = await env.DB.prepare(
+    "SELECT id, test_key, recipient FROM email_test_requests WHERE status='pending' ORDER BY id ASC LIMIT 1"
+  ).first();
+  if (!request) return;
+
+  // Atomic claim: overlapping cron executions cannot both send the same row.
+  const claim = await env.DB.prepare(
+    "UPDATE email_test_requests SET status='processing', error_message=NULL WHERE id=? AND status='pending'"
+  ).bind(request.id).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return;
+
+  try {
+    if (request.recipient !== recipient) {
+      throw new Error("Rejected test request: recipient is not the approved test address.");
+    }
+    const result = await sendResendEmail(env, {
+      to: recipient,
+      subject: "NileSoniQ — Email Delivery Test",
+      text: "This is a one-time test email from NileSoniQ. It confirms that the platform can send email through Resend. No account, artist, payment, or campaign action was triggered.",
+      html: "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#222\"><h2>NileSoniQ email delivery test</h2><p>This is a one-time test email to confirm that the platform can send email through Resend.</p><p>No account, artist, payment, or campaign action was triggered.</p></div>"
+    });
+    await env.DB.prepare(
+      "UPDATE email_test_requests SET status='sent', processed_at=datetime('now'), provider_message_id=?, error_message=NULL WHERE id=? AND status='processing'"
+    ).bind(result?.id || null, request.id).run();
+  } catch (err) {
+    console.error("NileSoniQ queued email test failed:", err?.message || err);
+    await env.DB.prepare(
+      "UPDATE email_test_requests SET status='failed', processed_at=datetime('now'), error_message=? WHERE id=? AND status='processing'"
+    ).bind(String(err?.message || err).slice(0, 500), request.id).run();
+  }
+}
+
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env)]));
+    // Temporary one-minute cron is isolated to the single D1 email-test queue.
+    // It must never run the platform's normal scheduled campaigns/reminders.
+    if (event?.cron === "* * * * *") {
+      ctx.waitUntil(processEmailTestRequests(env));
+      return;
+    }
+    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env)]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -6743,7 +6769,6 @@ export default {
         path === "/api/admin/withdrawals" ||
         path.startsWith("/api/admin/withdrawals/") ||
         path === "/api/admin/analytics" ||
-        path === "/api/admin/email-test" ||
         path === "/api/admin/ads" ||
         path === "/api/admin/copyright-removals" ||
         path === "/api/admin/copyright-removal-artists" ||
