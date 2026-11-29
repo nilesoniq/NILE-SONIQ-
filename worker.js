@@ -981,6 +981,90 @@ async function labelRoute(request, env, path) {
   return error('Label route not found.',404);
 }
 
+async function sendArtistPackagePurchaseReceipt(env, subscriptionId) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS artist_package_purchase_emails (
+    subscription_id TEXT PRIMARY KEY,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  const row = await env.DB.prepare(`
+    SELECT p.id, p.user_id, p.amount, p.currency, p.reference,
+           p.provider_transaction_id, p.package_name, p.paid_at, p.expires_at,
+           a.name AS artist_name, u.email
+    FROM premium_subscriptions p
+    JOIN auth_users u ON u.id=p.user_id
+    LEFT JOIN artists a ON a.user_id=p.user_id
+    WHERE p.id=? AND lower(p.status)='active'
+    LIMIT 1
+  `).bind(subscriptionId).first();
+  if (!row || !row.email) return;
+  const claim = await env.DB.prepare(`INSERT OR IGNORE INTO artist_package_purchase_emails(subscription_id) VALUES (?)`).bind(subscriptionId).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return;
+  const artistName = String(row.artist_name || 'Artist');
+  const packageName = String(row.package_name || 'Paid').replace(/[_-]+/g, ' ');
+  const currency = String(row.currency || 'UGX').toUpperCase();
+  const amount = Number(row.amount || 0).toLocaleString('en-US');
+  const paidDate = row.paid_at || 'Confirmed by PesaJet';
+  const expiry = row.expires_at || 'As shown in your artist dashboard';
+  const safe = htmlEscape(artistName);
+  const safePackage = htmlEscape(packageName);
+  const safeRef = htmlEscape(row.reference || 'Not provided');
+  const safeTx = htmlEscape(row.provider_transaction_id || 'Not provided');
+  const safePaid = htmlEscape(paidDate);
+  const safeExpiry = htmlEscape(expiry);
+  const subject = 'Thank you for upgrading your NileSoniQ artist package';
+  const text = `Hello ${artistName},\n\nThank you for your purchase. Your NileSoniQ ${packageName} package payment has been confirmed and your package is active.\n\nPurchase receipt\nPackage: ${packageName}\nPackage price: ${currency} ${amount}\nPayment reference: ${row.reference || 'Not provided'}\nProvider transaction: ${row.provider_transaction_id || 'Not provided'}\nPayment date: ${paidDate}\nPackage expiry: ${expiry}\n\nThank you for growing with NileSoniQ.`;
+  const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Thank you for upgrading!</h2><p>Hello ${safe},</p><p>Your payment has been confirmed and your NileSoniQ <strong>${safePackage}</strong> artist package is now active. Thank you for growing with us.</p><h3>Purchase receipt</h3><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${safePackage}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package price</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${currency} ${amount}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Payment reference</td><td style="padding:8px;border-bottom:1px solid #ddd">${safeRef}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Provider transaction</td><td style="padding:8px;border-bottom:1px solid #ddd">${safeTx}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Payment date</td><td style="padding:8px;border-bottom:1px solid #ddd">${safePaid}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package expiry</td><td style="padding:8px;border-bottom:1px solid #ddd">${safeExpiry}</td></tr></table><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Open NileSoniQ</a></p></div>`;
+  try {
+    await sendResendEmail(env, { to: row.email, subject, text, html });
+  } catch (e) {
+    console.error('Artist package purchase receipt email failed:', subscriptionId, e.message);
+    await env.DB.prepare(`DELETE FROM artist_package_purchase_emails WHERE subscription_id=?`).bind(subscriptionId).run().catch(() => {});
+  }
+}
+
+async function processFreeArtistUpgradeInvites(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS free_artist_upgrade_invites (
+    artist_id TEXT PRIMARY KEY,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  const due = await env.DB.prepare(`
+    SELECT a.id AS artist_id, a.user_id, a.name AS artist_name, u.email,
+           COALESCE(SUM(COALESCE(s.plays,0)),0) AS total_plays,
+           COALESCE(SUM(COALESCE(s.downloads,0)),0) AS total_downloads
+    FROM artists a
+    JOIN auth_users u ON u.id=a.user_id
+    JOIN songs s ON s.artist_id IN (a.id,a.user_id) AND s.approved=1
+    WHERE u.email IS NOT NULL AND trim(u.email)<>''
+      AND NOT EXISTS (
+        SELECT 1 FROM premium_subscriptions p
+        WHERE p.user_id=a.user_id AND lower(COALESCE(p.status,''))='active'
+          AND lower(COALESCE(p.package_name,'free'))<>'free'
+          AND p.expires_at IS NOT NULL AND datetime(p.expires_at)>datetime('now')
+      )
+      AND NOT EXISTS (SELECT 1 FROM free_artist_upgrade_invites i WHERE i.artist_id=a.id)
+    GROUP BY a.id, a.user_id, a.name, u.email
+    HAVING COALESCE(SUM(COALESCE(s.plays,0)),0)>=20
+        OR COALESCE(SUM(COALESCE(s.downloads,0)),0)>=10
+  `).all();
+
+  for (const row of due.results || []) {
+    const claim = await env.DB.prepare(`INSERT OR IGNORE INTO free_artist_upgrade_invites(artist_id) VALUES (?)`).bind(row.artist_id).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) continue;
+    const artistName = String(row.artist_name || 'Artist');
+    const safeName = htmlEscape(artistName);
+    const subject = 'Your music is gaining attention — explore NileSoniQ paid packages';
+    const reason = Number(row.total_plays) >= 20 ? `${Number(row.total_plays).toLocaleString('en-US')} plays` : `${Number(row.total_downloads).toLocaleString('en-US')} downloads`;
+    const text = `Hello ${artistName},\n\nYour music on NileSoniQ is beginning to gain attention, with ${reason} across your approved songs. Congratulations!\n\nThis is a good time to explore upgrading from the Free package. A paid artist package can unlock additional platform tools and opportunities, depending on the package you choose. You can review the available packages and their features from your artist dashboard.\n\nThank you for being part of NileSoniQ.\nhttps://nilesoniq.com/`;
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your music is gaining attention!</h2><p>Hello ${safeName},</p><p>Your approved songs on NileSoniQ have reached <strong>${htmlEscape(reason)}</strong>. Congratulations on this progress!</p><p>This could be a good time to explore upgrading from the Free package. Paid artist packages offer additional platform tools and opportunities, depending on the package you choose.</p><p>Sign in to your artist dashboard to compare the available packages and their features.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Explore artist packages</a></p><p>Thank you for being part of NileSoniQ.</p></div>`;
+    try {
+      await sendResendEmail(env, { to: row.email, subject, text, html });
+    } catch (e) {
+      console.error('Free artist upgrade invitation email failed:', row.artist_id, e.message);
+      await env.DB.prepare(`DELETE FROM free_artist_upgrade_invites WHERE artist_id=?`).bind(row.artist_id).run().catch(() => {});
+    }
+  }
+}
+
 async function processArtistPackageExpiryReminders(env) {
   // One reminder 7 days before expiry, one on the expiry date, and one
   // follow-up 3 days later if the artist has not renewed. The unique key
@@ -1258,6 +1342,9 @@ async function completePaidArtistSignup(env, reference, status, transactionId, a
     try {
       await sendResendEmail(env,{to:row.email,subject:"Verify your NileSoniQ email",text:`Hello ${row.artist_name},\n\nYour payment was confirmed and your NileSoniQ artist account has been created. Verify your email here: ${verificationUrl}\n\nThis link expires in 24 hours.`,html:`<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Payment confirmed — welcome to NileSoniQ</h2><p>Hello ${String(row.artist_name).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]))},</p><p>Your payment was confirmed and your artist account has been created. Verify your email address to continue.</p><p><a href="${verificationUrl}" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Verify email address</a></p><p>This link expires in 24 hours.</p></div>`});
     } catch (e) { console.error("Paid signup verification email could not be sent:",e.message); }
+    try {
+      await sendArtistPackagePurchaseReceipt(env, subscriptionId);
+    } catch (e) { console.error("Paid signup purchase receipt processing failed:", e.message); }
     try {
       await syncArtistPremiumEntitlement(env,userId,artistId);
       const referredBy = row.referral_code ? await env.DB.prepare(`SELECT id FROM admins WHERE upper(referral_code)=? AND active=1 AND suspended_at IS NULL LIMIT 1`).bind(String(row.referral_code)).first() : null;
@@ -4917,6 +5004,8 @@ async function applyPremiumPaymentStatus(
         });
       }
       await syncArtistPremiumEntitlement(env, payment.user_id, payment.artist_id || null);
+      try { await sendArtistPackagePurchaseReceipt(env, payment.id); }
+      catch (e) { console.error("Artist package purchase receipt retry failed:", e.message); }
     }
     return { matched: true, changed: false, reason: "already_processed" };
   }
@@ -5064,6 +5153,10 @@ async function applyPremiumPaymentStatus(
     // The artist entitlement mirrors the verified subscription expiry. Re-sync
     // even on a concurrent duplicate callback; activation itself remains idempotent.
     await syncArtistPremiumEntitlement(env, payment.user_id, artistId);
+    if (changed) {
+      try { await sendArtistPackagePurchaseReceipt(env, payment.id); }
+      catch (e) { console.error("Artist package purchase receipt processing failed:", e.message); }
+    }
     return { matched: true, changed, reason: "verified_success" };
   }
 
@@ -6401,7 +6494,7 @@ async function songSharePreview(request, env, url) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env)]));
+    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env)]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
