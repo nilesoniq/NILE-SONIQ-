@@ -1054,14 +1054,169 @@ async function processFreeArtistUpgradeInvites(env) {
     const safeName = htmlEscape(artistName);
     const subject = 'Your music is gaining attention — explore NileSoniQ paid packages';
     const reason = Number(row.total_plays) >= 20 ? `${Number(row.total_plays).toLocaleString('en-US')} plays` : `${Number(row.total_downloads).toLocaleString('en-US')} downloads`;
-    const text = `Hello ${artistName},\n\nYour music on NileSoniQ is beginning to gain attention, with ${reason} across your approved songs. Congratulations!\n\nThis is a good time to explore upgrading from the Free package. A paid artist package can unlock additional platform tools and opportunities, depending on the package you choose. You can review the available packages and their features from your artist dashboard.\n\nThank you for being part of NileSoniQ.\nhttps://nilesoniq.com/`;
-    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your music is gaining attention!</h2><p>Hello ${safeName},</p><p>Your approved songs on NileSoniQ have reached <strong>${htmlEscape(reason)}</strong>. Congratulations on this progress!</p><p>This could be a good time to explore upgrading from the Free package. Paid artist packages offer additional platform tools and opportunities, depending on the package you choose.</p><p>Sign in to your artist dashboard to compare the available packages and their features.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Explore artist packages</a></p><p>Thank you for being part of NileSoniQ.</p></div>`;
+    const text = `Hello ${artistName},\n\nYour music on NileSoniQ is beginning to gain attention, with ${reason} across your approved songs. Congratulations!\n\nThis is a good time to explore upgrading from the Free package. Paid artist packages provide additional tools and opportunities, depending on the package you choose. You can also use Song Boost to promote selected songs through a paid campaign with the plays and downloads included in the boost option you select. Review package and boost options from your artist dashboard.\n\nThank you for being part of NileSoniQ.\nhttps://nilesoniq.com/`;
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your music is gaining attention!</h2><p>Hello ${safeName},</p><p>Your approved songs on NileSoniQ have reached <strong>${htmlEscape(reason)}</strong>. Congratulations on this progress!</p><p>This could be a good time to explore upgrading from the Free package. Paid artist packages offer additional platform tools and opportunities, depending on the package you choose. You can also use Song Boost to promote selected songs through a paid campaign with the plays and downloads included in the boost option you select.</p><p>Sign in to your artist dashboard to compare artist packages and available Song Boost options.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Explore artist packages</a></p><p>Thank you for being part of NileSoniQ.</p></div>`;
     try {
       await sendResendEmail(env, { to: row.email, subject, text, html });
     } catch (e) {
       console.error('Free artist upgrade invitation email failed:', row.artist_id, e.message);
       await env.DB.prepare(`DELETE FROM free_artist_upgrade_invites WHERE artist_id=?`).bind(row.artist_id).run().catch(() => {});
     }
+  }
+}
+
+
+// Monthly engagement and accountability emails. Every campaign is keyed by
+// recipient + reporting month so a repeated Cron invocation cannot duplicate it.
+async function ensureMonthlyEmailLog(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS monthly_email_dispatches (
+    campaign TEXT NOT NULL, recipient_id TEXT NOT NULL, report_month TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (campaign, recipient_id, report_month)
+  )`).run();
+}
+
+async function sendMonthlyCampaignEmail(env, campaign, recipientId, reportMonth, to, subject, text, html) {
+  if (!to || !String(to).trim()) return false;
+  const claim = await env.DB.prepare(`INSERT OR IGNORE INTO monthly_email_dispatches(campaign,recipient_id,report_month) VALUES(?,?,?)`)
+    .bind(campaign, String(recipientId), reportMonth).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return false;
+  try {
+    await sendResendEmail(env, { to, subject, text, html });
+    return true;
+  } catch (e) {
+    console.error('Monthly email failed:', campaign, recipientId, e.message);
+    await env.DB.prepare(`DELETE FROM monthly_email_dispatches WHERE campaign=? AND recipient_id=? AND report_month=?`)
+      .bind(campaign, String(recipientId), reportMonth).run().catch(() => {});
+    return false;
+  }
+}
+
+function monthRangeSql(which) {
+  return which === 'previous'
+    ? { start: "date('now','start of month','-1 month')", end: "date('now','start of month')", label: "strftime('%Y-%m',date('now','start of month','-1 month'))" }
+    : { start: "date('now','start of month')", end: "date('now','start of month','+1 month')", label: "strftime('%Y-%m',date('now','start of month'))" };
+}
+
+async function processMonthlyArtistReports(env) {
+  await ensureMonthlyEmailLog(env);
+  await ensureSongActivityTrackingSchema(env);
+  const range = monthRangeSql('previous');
+  const monthRow = await env.DB.prepare(`SELECT ${range.label} AS report_month, ${range.start} AS start_date, ${range.end} AS end_date`).first();
+  if (!monthRow?.report_month) return;
+  const artists = await env.DB.prepare(`
+    SELECT a.id AS artist_id, a.user_id, a.name AS artist_name, u.email,
+      (SELECT COUNT(*) FROM song_play_log pl JOIN songs s ON s.id=pl.song_id
+        WHERE s.approved=1 AND s.artist_id IN (a.id,a.user_id)
+          AND datetime(pl.played_at)>=datetime(?) AND datetime(pl.played_at)<datetime(?)) AS month_plays,
+      (SELECT COUNT(*) FROM song_download_log dl JOIN songs s ON s.id=dl.song_id
+        WHERE s.approved=1 AND s.artist_id IN (a.id,a.user_id)
+          AND datetime(dl.downloaded_at)>=datetime(?) AND datetime(dl.downloaded_at)<datetime(?)) AS month_downloads,
+      (SELECT COALESCE(SUM(el.net_amount),0) FROM artist_earning_ledger el
+        WHERE el.artist_id IN (a.id,a.user_id) AND el.status='posted'
+          AND el.source_type IN ('qualified_play','qualified_download')
+          AND datetime(el.occurred_at)>=datetime(?) AND datetime(el.occurred_at)<datetime(?)) AS month_earnings,
+      (SELECT COALESCE(SUM(CASE WHEN el.source_type='qualified_play' THEN el.net_amount ELSE 0 END),0)
+        FROM artist_earning_ledger el WHERE el.artist_id IN (a.id,a.user_id) AND el.status='posted'
+          AND datetime(el.occurred_at)>=datetime(?) AND datetime(el.occurred_at)<datetime(?)) AS play_earnings,
+      (SELECT COALESCE(SUM(CASE WHEN el.source_type='qualified_download' THEN el.net_amount ELSE 0 END),0)
+        FROM artist_earning_ledger el WHERE el.artist_id IN (a.id,a.user_id) AND el.status='posted'
+          AND datetime(el.occurred_at)>=datetime(?) AND datetime(el.occurred_at)<datetime(?)) AS download_earnings,
+      (SELECT COALESCE(MAX(p.package_name),'Free') FROM premium_subscriptions p
+        WHERE p.user_id=a.user_id AND lower(p.status)='active'
+          AND (p.expires_at IS NULL OR datetime(p.expires_at)>datetime('now'))) AS package_name
+      FROM artists a JOIN auth_users u ON u.id=a.user_id
+      WHERE u.email IS NOT NULL AND trim(u.email)<>''
+  `).bind(
+    monthRow.start_date,monthRow.end_date, monthRow.start_date,monthRow.end_date,
+    monthRow.start_date,monthRow.end_date, monthRow.start_date,monthRow.end_date,
+    monthRow.start_date,monthRow.end_date
+  ).all();
+
+  for (const row of artists.results || []) {
+    const name = String(row.artist_name || 'Artist');
+    const plays = Number(row.month_plays || 0), downloads = Number(row.month_downloads || 0);
+    const earnings = Number(row.month_earnings || 0);
+    const money = n => `UGX ${Number(n || 0).toLocaleString('en-US',{maximumFractionDigits:3})}`;
+    const packageName = String(row.package_name || 'Free').replace(/[_-]+/g,' ');
+    const safeName = htmlEscape(name), safePackage = htmlEscape(packageName);
+    const subject = `Your NileSoniQ ${monthRow.report_month} artist performance report`;
+    const text = `Hello ${name},\n\nHere is your NileSoniQ performance report for ${monthRow.report_month}.\nApproved-song plays: ${plays}\nApproved-song downloads: ${downloads}\nQualified streaming earnings: ${money(row.play_earnings)}\nQualified download earnings: ${money(row.download_earnings)}\nTotal qualified earnings: ${money(earnings)}\nCurrent package: ${packageName}\n\nThank you for being part of NileSoniQ. Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, visit your artist dashboard to compare paid package benefits and Song Boost options.\nhttps://nilesoniq.com/`;
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Your monthly artist report</h2><p>Hello ${safeName}, here is your performance for <strong>${monthRow.report_month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song plays</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${plays.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song downloads</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${downloads.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified streaming earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(row.play_earnings)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified download earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(row.download_earnings)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Total qualified earnings</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(earnings)}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Current package</td><td style="padding:8px;border-bottom:1px solid #ddd">${safePackage}</td></tr></table><p>Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, compare paid package benefits and Song Boost options from your artist dashboard.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Open artist dashboard</a></p><p>Thank you for growing with NileSoniQ.</p></div>`;
+    await sendMonthlyCampaignEmail(env,'artist_monthly_report',row.artist_id,monthRow.report_month,row.email,subject,text,html);
+  }
+}
+
+async function processMonthlyAdminAccountability(env) {
+  await ensureMonthlyEmailLog(env);
+  await ensureAdminReferralSchema(env);
+  const range = monthRangeSql('previous');
+  const monthRow = await env.DB.prepare(`SELECT ${range.label} AS report_month, ${range.start} AS start_date, ${range.end} AS end_date`).first();
+  if (!monthRow?.report_month) return;
+  const admins = await env.DB.prepare(`SELECT id,email,rank,role FROM admins WHERE active=1 AND email IS NOT NULL AND trim(email)<>''`).all();
+  for (const admin of admins.results || []) {
+    const totals = await env.DB.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN source_type='artist_package' THEN amount ELSE 0 END),0) AS package_commission,
+        COALESCE(SUM(CASE WHEN source_type='qualified_play' THEN amount ELSE 0 END),0) AS streaming_commission,
+        COALESCE(SUM(amount),0) AS total_commission,
+        COUNT(DISTINCT CASE WHEN source_type='artist_package' THEN artist_id END) AS package_artists
+      FROM admin_referral_commissions WHERE admin_id=? AND status='posted'
+        AND datetime(created_at)>=datetime(?) AND datetime(created_at)<datetime(?)
+    `).bind(admin.id,monthRow.start_date,monthRow.end_date).first();
+    const referrals = await env.DB.prepare(`SELECT COUNT(*) AS total FROM artists WHERE referring_admin_id=? AND datetime(created_at)<datetime(?)`)
+      .bind(admin.id,monthRow.end_date).first().catch(()=>({total:0}));
+    const money = n => `UGX ${Number(n || 0).toLocaleString('en-US',{maximumFractionDigits:3})}`;
+    const rank = String(admin.rank || admin.role || 'admin').replace(/[_-]+/g,' ');
+    const text = `Hello ${rank},\n\nHere is your NileSoniQ accountability report for ${monthRow.report_month}.\nArtists referred (all-time): ${Number(referrals?.total||0)}\nArtists with package commissions this month: ${Number(totals?.package_artists||0)}\nPackage commissions: ${money(totals?.package_commission)}\nStreaming commissions: ${money(totals?.streaming_commission)}\nTotal commissions earned: ${money(totals?.total_commission)}\n\nThank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.`;
+    const safeRank = htmlEscape(rank);
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Your monthly admin accountability</h2><p>Hello ${safeRank}, here is your report for <strong>${monthRow.report_month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists referred (all-time)</td><td style="padding:8px;border-bottom:1px solid #ddd">${Number(referrals?.total||0)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists with package commissions this month</td><td style="padding:8px;border-bottom:1px solid #ddd">${Number(totals?.package_artists||0)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(totals?.package_commission)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Streaming commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(totals?.streaming_commission)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd"><strong>Total commissions earned</strong></td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(totals?.total_commission)}</strong></td></tr></table><p>Thank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.</p></div>`;
+    await sendMonthlyCampaignEmail(env,'admin_monthly_accountability',admin.id,monthRow.report_month,admin.email,`NileSoniQ admin accountability — ${monthRow.report_month}`,text,html);
+  }
+}
+
+async function processMonthlyFanEmails(env) {
+  await ensureMonthlyEmailLog(env);
+  // Promotional fan emails are sent only when the schema contains an explicit
+  // marketing-consent field and the fan has opted in.
+  const columns = await env.DB.prepare('PRAGMA table_info(auth_users)').all();
+  const names = new Set((columns.results || []).map(c => String(c.name).toLowerCase()));
+  const consentColumn = ['marketing_email_consent','email_marketing_consent','marketing_opt_in','email_marketing_opt_in'].find(c => names.has(c));
+  if (!consentColumn) {
+    console.log('Fan promotional emails skipped: no explicit email-marketing consent field exists on auth_users.');
+    return;
+  }
+  const range = monthRangeSql('previous');
+  const monthRow = await env.DB.prepare(`SELECT ${range.label} AS report_month`).first();
+  if (!monthRow?.report_month) return;
+  const fans = await env.DB.prepare(`
+    SELECT u.id,u.email,
+      EXISTS(SELECT 1 FROM listener_artist_subscriptions las WHERE las.listener_user_id=u.id
+        AND lower(las.status)='active' AND las.expires_at IS NOT NULL AND datetime(las.expires_at)>datetime('now')) AS has_active_subscription
+    FROM auth_users u WHERE u.email IS NOT NULL AND trim(u.email)<>'' AND COALESCE(u.${consentColumn},0)=1
+      AND NOT EXISTS(SELECT 1 FROM artists a WHERE a.user_id=u.id)
+      AND NOT EXISTS(SELECT 1 FROM admins ad WHERE ad.user_id=u.id)
+  `).all();
+  for (const fan of fans.results || []) {
+    const subscribed = Number(fan.has_active_subscription) === 1;
+    const subject = subscribed ? 'Thank you for supporting artists on NileSoniQ' : 'Discover more music and support artists on NileSoniQ';
+    const text = subscribed
+      ? `Thank you for subscribing to artists on NileSoniQ. Your support helps independent artists grow. Visit the platform to enjoy new music and manage your subscriptions: https://nilesoniq.com/`
+      : `Enjoying music on NileSoniQ? You can support the artists you love by subscribing to their artist pages. Visit NileSoniQ to discover music and subscription options: https://nilesoniq.com/`;
+    const html = subscribed
+      ? `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Thank you for supporting artists!</h2><p>Your artist subscription support helps independent musicians grow. Visit NileSoniQ to enjoy new music and manage your active subscriptions.</p><p><a href="https://nilesoniq.com/">Visit NileSoniQ</a></p><p>You are receiving this because you opted in to NileSoniQ email updates. You can change your email preferences in your account.</p></div>`
+      : `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Support the artists you enjoy</h2><p>Discover more music on NileSoniQ and subscribe to the artist pages you love. Your support helps independent musicians grow.</p><p><a href="https://nilesoniq.com/">Discover artists on NileSoniQ</a></p><p>You are receiving this because you opted in to NileSoniQ email updates. You can change your email preferences in your account.</p></div>`;
+    await sendMonthlyCampaignEmail(env,subscribed?'fan_subscriber_monthly':'fan_non_subscriber_monthly',fan.id,monthRow.report_month,fan.email,subject,text,html);
+  }
+}
+
+async function processMonthlyEmailCampaigns(env) {
+  const now = new Date();
+  const day = now.getUTCDate();
+  const lastDay = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,0)).getUTCDate();
+  if (day === 1) {
+    await processMonthlyArtistReports(env);
+    await processMonthlyAdminAccountability(env);
+    await processMonthlyFanEmails(env);
   }
 }
 
@@ -6494,7 +6649,7 @@ async function songSharePreview(request, env, url) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env)]));
+    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env)]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
