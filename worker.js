@@ -209,6 +209,61 @@ async function adminReferralRoute(request, env, path) {
   const admin = await getAdmin(env,user);
   if (!admin) return error('Admin access required',403);
   const superAdmin = admin.role === 'super_admin' || admin.rank === 'super_admin';
+
+  if (request.method === 'POST' && path === '/api/admin/referrals/feature-email-tests') {
+    if (!superAdmin) return error('Only Super Admin can run feature email tests.', 403);
+    const body = await readBody(request);
+    const kind = String(body.type || '').trim().toLowerCase();
+    const recipient = 'nilesoniq@gmail.com';
+    const runId = crypto.randomUUID();
+    const esc = v => htmlEscape(String(v || ''));
+    const artistName = 'NileSoniQ Test Artist';
+    const amount = 'UGX 5,000';
+    const reference = `TEST-${runId.slice(0, 8).toUpperCase()}`;
+    const date = new Date().toISOString();
+    const expiry = 'Test expiry — no real campaign was created';
+    const templates = {
+      boost_purchase: {
+        subject: 'TEST: Your NileSoniQ Song Boost purchase is confirmed',
+        text: `TEST EMAIL — no payment was made.\n\nHello ${artistName},\n\nYour Song Boost payment has been confirmed (test only).\nBoost option: Starter Boost\nAmount paid: ${amount}\nPayment reference: ${reference}\nPayment date: ${date}\nBoost expiry: ${expiry}\n\nThis message tests the artist Song Boost purchase email.`,
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Song Boost confirmed!</h2><p>Hello ${esc(artistName)},</p><p>This is a test of the artist Song Boost purchase email. No payment or campaign was created.</p><p><strong>Boost option:</strong> Starter Boost<br><strong>Amount:</strong> ${esc(amount)}<br><strong>Reference:</strong> ${esc(reference)}<br><strong>Payment date:</strong> ${esc(date)}<br><strong>Boost expiry:</strong> ${esc(expiry)}</p></div>`
+      },
+      fan_subscription_receipt: {
+        subject: 'TEST: Your NileSoniQ artist subscription is active',
+        text: `TEST EMAIL — no payment was made.\n\nHello Test Listener,\n\nYour payment of ${amount} to subscribe to ${artistName} has been confirmed (test only). Your artist-profile subscription is now active.\nPayment reference: ${reference}\nPayment date: ${date}\nSubscription expiry: Test only\n\nThis message tests the listener Fan Subscription receipt email.`,
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Your artist subscription is active!</h2><p>Hello Test Listener,</p><p>This is a test of the listener Fan Subscription receipt. No payment or subscription was created.</p><p>Your test subscription to <strong>${esc(artistName)}</strong> is shown as active.</p><p><strong>Amount:</strong> ${esc(amount)}<br><strong>Reference:</strong> ${esc(reference)}<br><strong>Payment date:</strong> ${esc(date)}<br><strong>Subscription expiry:</strong> Test only</p></div>`
+      },
+      fan_subscription_artist_notice: {
+        subject: 'TEST: You have a new NileSoniQ fan subscriber!',
+        text: `TEST EMAIL — no payment was made.\n\nHello ${artistName},\n\nTest Listener has successfully subscribed to your artist profile on NileSoniQ (test only).\nSubscription payment: ${amount}\nPayment date: ${date}\nSubscription expiry: Test only\n\nThis message tests the artist new-fan notification email.`,
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — You have a new subscriber!</h2><p>Hello ${esc(artistName)},</p><p><strong>Test Listener</strong> has successfully subscribed to your artist profile (test only).</p><p><strong>Subscription payment:</strong> ${esc(amount)}<br><strong>Payment date:</strong> ${esc(date)}<br><strong>Subscription expiry:</strong> Test only</p><p>No payment or subscription was created.</p></div>`
+      },
+      boost_expiry: {
+        subject: 'TEST: Your NileSoniQ Song Boost campaign has ended',
+        text: `TEST EMAIL — no campaign was changed.\n\nHello ${artistName},\n\nYour Song Boost campaign has reached its scheduled end (test only).\nCampaign: Starter Boost\nEnd date: ${date}\n\nThis message tests the Boost expiry notification email. No real campaign was expired.`,
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Your Song Boost campaign has ended</h2><p>Hello ${esc(artistName)},</p><p>This is a test of the Boost expiry notification. No real campaign was expired or modified.</p><p><strong>Campaign:</strong> Starter Boost<br><strong>End date:</strong> ${esc(date)}</p></div>`
+      }
+    };
+    const selected = kind === 'all'
+      ? Object.entries(templates)
+      : (templates[kind] ? [[kind, templates[kind]]] : []);
+    if (!selected.length) return error('Choose boost_purchase, fan_subscription_receipt, fan_subscription_artist_notice, boost_expiry, or all.', 422);
+    const results = [];
+    for (const [key, template] of selected) {
+      const sent = await sendFeatureEventEmail(
+        env, `feature-email-test:${runId}:${key}`, recipient,
+        template.subject, template.text, template.html
+      );
+      results.push({ type: key, sent });
+    }
+    return json({
+      success: results.every(item => item.sent),
+      recipient,
+      run_id: runId,
+      results,
+      message: 'Test emails are addressed only to the approved test inbox. No payment, subscription, campaign, or balance records were changed.'
+    }, results.every(item => item.sent) ? 200 : 502);
+  }
   const url = new URL(request.url);
   if (request.method === 'GET' && path === '/api/admin/referrals/artists') {
     // Keep the response deliberately simple and provide aliases for older UI builds.
