@@ -6736,6 +6736,54 @@ async function processCampaignTemplateTestRequests(env) {
   }
 }
 
+
+// SQL-controlled, one-shot trigger for the three fixed campaign-template previews.
+// The regular daily cron checks this flag; no cron schedule change is required.
+async function processCampaignTemplateTestTrigger(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS email_campaign_template_test_trigger (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    requested INTEGER NOT NULL DEFAULT 0 CHECK(requested IN (0,1)),
+    status TEXT NOT NULL DEFAULT 'idle' CHECK(status IN ('idle','pending','processing','completed','failed')),
+    requested_at TEXT,
+    processed_at TEXT,
+    error_message TEXT
+  )`).run();
+
+  const claim = await env.DB.prepare(`
+    UPDATE email_campaign_template_test_trigger
+    SET requested=0, status='processing', error_message=NULL
+    WHERE id=1 AND requested=1 AND status='pending'
+  `).run();
+
+  if (Number(claim?.meta?.changes || 0) !== 1) return;
+
+  try {
+    await processCampaignTemplateTestRequests(env);
+    const remaining = await env.DB.prepare(`
+      SELECT COUNT(*) AS count
+      FROM email_campaign_template_tests
+      WHERE test_key IN (
+        'nilesoniq-template-test-admin-monthly-v1',
+        'nilesoniq-template-test-artist-monthly-v1',
+        'nilesoniq-template-test-artist-upgrade-v1'
+      ) AND status IN ('pending','processing')
+    `).first();
+
+    await env.DB.prepare(`
+      UPDATE email_campaign_template_test_trigger
+      SET status=?, processed_at=datetime('now'), error_message=NULL
+      WHERE id=1 AND status='processing'
+    `).bind(Number(remaining?.count || 0) === 0 ? 'completed' : 'failed').run();
+  } catch (err) {
+    await env.DB.prepare(`
+      UPDATE email_campaign_template_test_trigger
+      SET status='failed', processed_at=datetime('now'), error_message=?
+      WHERE id=1 AND status='processing'
+    `).bind(String(err?.message || err).slice(0, 500)).run();
+    console.error('SQL-controlled campaign template trigger failed:', err?.message || err);
+  }
+}
+
 // Processes a single explicitly queued Resend test email. The recipient is
 // intentionally fixed in code; D1 input cannot redirect this message.
 async function processEmailTestRequests(env) {
@@ -6785,14 +6833,17 @@ async function processEmailTestRequests(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // Campaign-template previews are deliberately excluded from every cron
-    // path. They can be sent only through the authenticated Super Admin
-    // manual-test endpoint below.
-    if (event?.cron === "* * * * *") {
-      ctx.waitUntil(processEmailTestRequests(env));
-      return;
-    }
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env)]));
+    // SQL can arm a one-shot flag; the existing daily cron consumes it.
+    // The regular 07:00 UTC schedule is unchanged.
+    ctx.waitUntil(Promise.allSettled([
+      settleExpiredBoostCampaigns(env),
+      processLabelRenewalReminders(env),
+      processArtistPackageExpiryReminders(env),
+      processFreeArtistUpgradeInvites(env),
+      processMonthlyEmailCampaigns(env),
+      processEmailTestRequests(env),
+      processCampaignTemplateTestTrigger(env)
+    ]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
