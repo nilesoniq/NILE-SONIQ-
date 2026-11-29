@@ -6649,6 +6649,55 @@ async function songSharePreview(request, env, url) {
 }
 
 
+// Sends campaign-template previews only to the fixed internal test inbox.
+// This queue never queries or modifies real artist/admin campaign records.
+async function processCampaignTemplateTestRequests(env) {
+  const recipient = "nilesoniq@gmail.com";
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS email_campaign_template_tests (
+    test_key TEXT PRIMARY KEY,
+    campaign TEXT NOT NULL CHECK(campaign IN ('artist_upgrade','artist_monthly','admin_monthly')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','sent','failed')),
+    requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+    processed_at TEXT,
+    provider_message_id TEXT,
+    error_message TEXT
+  )`).run();
+  const pending = await env.DB.prepare(`SELECT test_key,campaign FROM email_campaign_template_tests WHERE status='pending' ORDER BY requested_at,test_key`).all();
+  for (const row of pending.results || []) {
+    const claim = await env.DB.prepare(`UPDATE email_campaign_template_tests SET status='processing',error_message=NULL WHERE test_key=? AND status='pending'`).bind(row.test_key).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) continue;
+    try {
+      let subject, text, html;
+      if (row.campaign === 'artist_upgrade') {
+        const name = 'NileSoniQ Test Artist';
+        const reason = '25 plays';
+        subject = 'Your music is gaining attention — explore NileSoniQ paid packages [TEST]';
+        text = `TEST PREVIEW — not sent to an artist.\n\nHello ${name},\n\nYour music on NileSoniQ is beginning to gain attention, with ${reason} across your approved songs. Congratulations!\n\nThis is a good time to explore upgrading from the Free package. Paid artist packages provide additional tools and opportunities, depending on the package you choose. You can also use Song Boost to promote selected songs through a paid campaign with the plays and downloads included in the boost option you select. Review package and boost options from your artist dashboard.\n\nThank you for being part of NileSoniQ.\nhttps://nilesoniq.com/`;
+        html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><p><strong>TEST PREVIEW — not sent to an artist.</strong></p><h2>Your music is gaining attention!</h2><p>Hello ${htmlEscape(name)},</p><p>Your approved songs on NileSoniQ have reached <strong>${htmlEscape(reason)}</strong>. Congratulations on this progress!</p><p>This could be a good time to explore upgrading from the Free package. Paid artist packages offer additional platform tools and opportunities, depending on the package you choose. You can also use Song Boost to promote selected songs through a paid campaign with the plays and downloads included in the boost option you select.</p><p>Sign in to your artist dashboard to compare artist packages and available Song Boost options.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Explore artist packages</a></p><p>Thank you for being part of NileSoniQ.</p></div>`;
+      } else if (row.campaign === 'artist_monthly') {
+        const name = 'NileSoniQ Test Artist', month = '2026-10', plays = 125, downloads = 32;
+        const money = n => `UGX ${Number(n).toLocaleString('en-US')}`;
+        subject = `Your NileSoniQ ${month} artist performance report [TEST]`;
+        text = `TEST PREVIEW — sample figures only; not a real artist report.\n\nHello ${name},\n\nHere is your NileSoniQ performance report for ${month}.\nApproved-song plays: ${plays}\nApproved-song downloads: ${downloads}\nQualified streaming earnings: ${money(12500)}\nQualified download earnings: ${money(3200)}\nTotal qualified earnings: ${money(15700)}\nCurrent package: Free\n\nThank you for being part of NileSoniQ. Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, visit your artist dashboard to compare paid package benefits and Song Boost options.\nhttps://nilesoniq.com/`;
+        html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><p><strong>TEST PREVIEW — sample figures only; not a real artist report.</strong></p><h2>Your monthly artist report</h2><p>Hello ${htmlEscape(name)}, here is your performance for <strong>${month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song plays</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${plays.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song downloads</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${downloads.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified streaming earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(12500)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified download earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(3200)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Total qualified earnings</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(15700)}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Current package</td><td style="padding:8px;border-bottom:1px solid #ddd">Free</td></tr></table><p>Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, compare paid package benefits and Song Boost options from your artist dashboard.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Open artist dashboard</a></p><p>Thank you for growing with NileSoniQ.</p></div>`;
+      } else if (row.campaign === 'admin_monthly') {
+        const month = '2026-10', rank = 'Test Admin';
+        const money = n => `UGX ${Number(n).toLocaleString('en-US')}`;
+        subject = `NileSoniQ admin accountability — ${month} [TEST]`;
+        text = `TEST PREVIEW — sample figures only; not a real admin report.\n\nHello ${rank},\n\nHere is your NileSoniQ accountability report for ${month}.\nArtists referred (all-time): 12\nArtists with package commissions this month: 3\nPackage commissions: ${money(60000)}\nStreaming commissions: ${money(8500)}\nTotal commissions earned: ${money(68500)}\n\nThank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.`;
+        html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><p><strong>TEST PREVIEW — sample figures only; not a real admin report.</strong></p><h2>Your monthly admin accountability</h2><p>Hello ${htmlEscape(rank)}, here is your report for <strong>${month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists referred (all-time)</td><td style="padding:8px;border-bottom:1px solid #ddd">12</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists with package commissions this month</td><td style="padding:8px;border-bottom:1px solid #ddd">3</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(60000)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Streaming commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(8500)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd"><strong>Total commissions earned</strong></td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(68500)}</strong></td></tr></table><p>Thank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.</p></div>`;
+      } else {
+        throw new Error('Unsupported campaign template test.');
+      }
+      const result = await sendResendEmail(env, { to: recipient, subject, text, html });
+      await env.DB.prepare(`UPDATE email_campaign_template_tests SET status='sent',processed_at=datetime('now'),provider_message_id=?,error_message=NULL WHERE test_key=? AND status='processing'`).bind(result?.id || null,row.test_key).run();
+    } catch (err) {
+      console.error('Campaign template test failed:', row.campaign, err?.message || err);
+      await env.DB.prepare(`UPDATE email_campaign_template_tests SET status='failed',processed_at=datetime('now'),error_message=? WHERE test_key=? AND status='processing'`).bind(String(err?.message || err).slice(0,500),row.test_key).run();
+    }
+  }
+}
+
 // Processes a single explicitly queued Resend test email. The recipient is
 // intentionally fixed in code; D1 input cannot redirect this message.
 async function processEmailTestRequests(env) {
@@ -6704,7 +6753,7 @@ export default {
       ctx.waitUntil(processEmailTestRequests(env));
       return;
     }
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env)]));
+    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env), processCampaignTemplateTestRequests(env)]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
