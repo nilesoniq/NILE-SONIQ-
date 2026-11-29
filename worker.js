@@ -6747,10 +6747,14 @@ async function processEmailTestRequests(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // Temporary one-minute cron is isolated to the single D1 email-test queue.
-    // It must never run the platform's normal scheduled campaigns/reminders.
+    // Temporary one-minute cron is isolated to the two explicitly queued test
+    // email queues. It must never run live artist/admin campaigns or reminders.
+    // Restore the normal daily cron after all test rows are sent.
     if (event?.cron === "* * * * *") {
-      ctx.waitUntil(processEmailTestRequests(env));
+      ctx.waitUntil(Promise.allSettled([
+        processEmailTestRequests(env),
+        processCampaignTemplateTestRequests(env)
+      ]));
       return;
     }
     ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env), processCampaignTemplateTestRequests(env)]));
