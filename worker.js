@@ -3599,6 +3599,36 @@ async function adminRoute(request, env, path) {
     }
   }
 
+  // Protected, manual-only campaign-template test trigger.
+  // It can send only the three fixed preview rows to the hard-coded test inbox.
+  if (path === "/api/admin/email-campaign-template-tests/run") {
+    if (request.method !== "POST") return error("Method not allowed", 405);
+    if (!superAdmin) return error("Only Super Admin can run campaign template tests.", 403);
+
+    const allowedKeys = [
+      "nilesoniq-template-test-admin-monthly-v1",
+      "nilesoniq-template-test-artist-monthly-v1",
+      "nilesoniq-template-test-artist-upgrade-v1"
+    ];
+    try {
+      await processCampaignTemplateTestRequests(env);
+      const placeholders = allowedKeys.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT test_key,campaign,status,requested_at,processed_at,provider_message_id,error_message
+         FROM email_campaign_template_tests
+         WHERE test_key IN (${placeholders})
+         ORDER BY CASE campaign
+           WHEN 'admin_monthly' THEN 1
+           WHEN 'artist_monthly' THEN 2
+           WHEN 'artist_upgrade' THEN 3 ELSE 4 END`
+      ).bind(...allowedKeys).all();
+      return json({ success: true, recipient: "nilesoniq@gmail.com", tests: rows.results || [] });
+    } catch (e) {
+      console.error("Campaign template test trigger failed:", e?.message || e);
+      return error("Could not run campaign template tests. Check the test queue and Worker logs.", 500);
+    }
+  }
+
   return error("Admin endpoint not found", 404);
 }
 
@@ -6662,7 +6692,15 @@ async function processCampaignTemplateTestRequests(env) {
     provider_message_id TEXT,
     error_message TEXT
   )`).run();
-  const pending = await env.DB.prepare(`SELECT test_key,campaign FROM email_campaign_template_tests WHERE status='pending' ORDER BY requested_at,test_key`).all();
+  // Only the three explicitly approved template-preview rows may be sent.
+  // Never let an unrelated or manually inserted queue row trigger an email.
+  const pending = await env.DB.prepare(`SELECT test_key,campaign FROM email_campaign_template_tests
+    WHERE status='pending' AND test_key IN (
+      'nilesoniq-template-test-admin-monthly-v1',
+      'nilesoniq-template-test-artist-monthly-v1',
+      'nilesoniq-template-test-artist-upgrade-v1'
+    )
+    ORDER BY requested_at,test_key`).all();
   for (const row of pending.results || []) {
     const claim = await env.DB.prepare(`UPDATE email_campaign_template_tests SET status='processing',error_message=NULL WHERE test_key=? AND status='pending'`).bind(row.test_key).run();
     if (Number(claim?.meta?.changes || 0) !== 1) continue;
@@ -6747,17 +6785,14 @@ async function processEmailTestRequests(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // Temporary one-minute cron is isolated to the two explicitly queued test
-    // email queues. It must never run live artist/admin campaigns or reminders.
-    // Restore the normal daily cron after all test rows are sent.
+    // Campaign-template previews are deliberately excluded from every cron
+    // path. They can be sent only through the authenticated Super Admin
+    // manual-test endpoint below.
     if (event?.cron === "* * * * *") {
-      ctx.waitUntil(Promise.allSettled([
-        processEmailTestRequests(env),
-        processCampaignTemplateTestRequests(env)
-      ]));
+      ctx.waitUntil(processEmailTestRequests(env));
       return;
     }
-    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env), processCampaignTemplateTestRequests(env)]));
+    ctx.waitUntil(Promise.allSettled([settleExpiredBoostCampaigns(env), processLabelRenewalReminders(env), processArtistPackageExpiryReminders(env), processFreeArtistUpgradeInvites(env), processMonthlyEmailCampaigns(env), processEmailTestRequests(env)]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -6822,6 +6857,7 @@ export default {
         path === "/api/admin/withdrawals" ||
         path.startsWith("/api/admin/withdrawals/") ||
         path === "/api/admin/analytics" ||
+        path === "/api/admin/email-campaign-template-tests/run" ||
         path === "/api/admin/ads" ||
         path === "/api/admin/copyright-removals" ||
         path === "/api/admin/copyright-removal-artists" ||
