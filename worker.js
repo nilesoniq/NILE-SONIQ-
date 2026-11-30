@@ -3049,6 +3049,7 @@ async function supportPublicRoute(request, env, path) {
       env.DB.prepare(`INSERT INTO support_messages(id,ticket_id,author_type,author_name,message)
         VALUES(?,?,'customer',?,?)`).bind(crypto.randomUUID(),id,customerName,message)
     ]);
+    await sendNileSoniQNotice(env, `support-ticket:${id}:received`, accountEmail, 'support_received', {name:customerName, item:subject, reference});
     return json({
       success: true,
       ticket: { id, reference, subject, status: 'open', created_at: new Date().toISOString() },
@@ -3139,6 +3140,8 @@ async function adminSupportRoute(request, env, path) {
         VALUES(?,?,'admin',?,?)`).bind(crypto.randomUUID(),reply[1],String(admin.email || 'NileSoniQ Support').slice(0,120),message),
       env.DB.prepare(`UPDATE support_tickets SET status='waiting_customer',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(reply[1])
     ]);
+    const ticketEmail = await env.DB.prepare(`SELECT customer_email,customer_name,reference,subject FROM support_tickets WHERE id=?`).bind(reply[1]).first();
+    if (ticketEmail?.customer_email) await sendNileSoniQNotice(env, `support-ticket:${reply[1]}:reply:${await supportTokenHash(message)}`, ticketEmail.customer_email, 'support_reply', {name:ticketEmail.customer_name,item:ticketEmail.subject,reference:ticketEmail.reference});
     return json({ success:true, message:'Reply sent to the ticket.' });
   }
   if (statusMatch && (request.method === 'POST' || request.method === 'PATCH')) {
@@ -3640,6 +3643,10 @@ async function adminRoute(request, env, path) {
         status,
         songId
       ).run();
+      if (status === 'approved' || status === 'rejected') {
+        const owner = await env.DB.prepare(`SELECT s.title,s.artist_id,a.name,u.email FROM songs s LEFT JOIN artists a ON (s.artist_id=a.user_id OR s.artist_id=a.id) LEFT JOIN auth_users u ON u.id=a.user_id WHERE s.id=? LIMIT 1`).bind(songId).first();
+        if (owner?.email) await sendNileSoniQNotice(env, `song-review:${songId}:${status}`, owner.email, status === 'approved' ? 'song_approved' : 'song_rejected', {name:owner.name||'artist',item:owner.title||'your song',reason:status === 'rejected' ? (body.reason || 'Please review the submission requirements and contact support if you need help.') : ''});
+      }
 
       return json({
         success: true,
@@ -5948,6 +5955,66 @@ async function sendFeatureEventEmail(env, eventKey, to, subject, text, html) {
     await env.DB.prepare(`DELETE FROM feature_event_email_log WHERE event_key=?`).bind(String(eventKey)).run().catch(()=>{});
     return false;
   }
+}
+
+// =========================================================
+// ADDITIONAL TRANSACTIONAL EMAIL TEMPLATES (8 GROUPS)
+// All values are escaped before entering HTML. Delivery is deduplicated
+// through the existing feature_event_email_log event-key ledger.
+// =========================================================
+function emailSafe(value) { return htmlEscape(String(value ?? '')); }
+function buildNileSoniQNotice(kind, data = {}) {
+  const name = String(data.name || 'there');
+  const item = String(data.item || data.title || 'your request');
+  const reason = String(data.reason || '');
+  const reference = String(data.reference || '');
+  const amount = data.amount == null ? '' : `UGX ${Number(data.amount).toLocaleString('en-US')}`;
+  const details = [reference && `Reference: ${reference}`, amount && `Amount: ${amount}`, reason && `Details: ${reason}`].filter(Boolean).join('\n');
+  const templates = {
+    // 1. Song moderation
+    song_approved: ['Your song has been approved', `Hello ${name}, your song “${item}” has been approved and is now eligible to appear on NileSoniQ.`, 'Song approved'],
+    song_rejected: ['An update about your song submission', `Hello ${name}, your song “${item}” was not approved. ${reason ? `Review note: ${reason}` : 'Please review the submission requirements and update your song before resubmitting.'}`, 'Song review update'],
+    // 2. Artist withdrawals
+    withdrawal_requested: ['We received your withdrawal request', `Hello ${name}, we received your withdrawal request. ${details}`, 'Withdrawal request received'],
+    withdrawal_approved: ['Your withdrawal request was approved', `Hello ${name}, your withdrawal request has been approved. Payout processing or provider confirmation may still be required. ${details}`, 'Withdrawal approved'],
+    withdrawal_rejected: ['Your withdrawal request was not approved', `Hello ${name}, your withdrawal request was rejected. ${details}`, 'Withdrawal update'],
+    withdrawal_paid: ['Your withdrawal payout is complete', `Hello ${name}, your withdrawal payout has been confirmed. ${details}`, 'Withdrawal paid'],
+    // 3. Copyright workflow
+    copyright_received: ['We received your copyright report', `Hello ${name}, your copyright report concerning “${item}” has been received. Our team will review it. ${details}`, 'Copyright report received'],
+    copyright_action: ['There is an update on your copyright report', `Hello ${name}, action has been recorded concerning “${item}”. ${details}`, 'Copyright report update'],
+    copyright_removed: ['Copyright removal action completed', `Hello ${name}, the reported content “${item}” has been removed or disabled following review. ${details}`, 'Copyright action completed'],
+    copyright_rejected: ['Update on your copyright report', `Hello ${name}, your copyright report concerning “${item}” was not approved. ${details}`, 'Copyright report update'],
+    // 4. Administrator lifecycle
+    admin_invited: ['You have been added to NileSoniQ administration', `Hello ${name}, your account has been granted NileSoniQ administrator access. Sign in using this email address to access the permissions assigned to your rank.`, 'Administrator access granted'],
+    admin_activated: ['Your NileSoniQ administrator access is active', `Hello ${name}, your administrator access is now active.`, 'Administrator access active'],
+    admin_suspended: ['Your NileSoniQ administrator access was suspended', `Hello ${name}, your administrator access has been suspended. Contact the Super Admin if you believe this is incorrect.`, 'Administrator access update'],
+    admin_rank_changed: ['Your NileSoniQ administrator rank changed', `Hello ${name}, your administrator rank is now ${String(data.rank || 'updated')}. Your available dashboard permissions follow this rank.`, 'Administrator rank updated'],
+    // 5. Account and security
+    welcome: ['Welcome to NileSoniQ', `Hello ${name}, welcome to NileSoniQ. Your account is ready to use.`, 'Welcome to NileSoniQ'],
+    security_alert: ['NileSoniQ account security notice', `Hello ${name}, an important security-related change was made to your account. If you did not make this change, reset your password and contact support. ${details}`, 'Account security notice'],
+    account_changed: ['Your NileSoniQ account was updated', `Hello ${name}, your account information or access settings have been updated. ${details}`, 'Account update'],
+    // 6. Support
+    support_received: ['We received your NileSoniQ support request', `Hello ${name}, your support request has been received. ${details}\nKeep your ticket reference and private access code to check replies.`, 'Support request received'],
+    support_reply: ['You have a new NileSoniQ support reply', `Hello ${name}, our support team has replied to your request. Sign in to your support ticket to read the response. ${details}`, 'Support reply received'],
+    // 7. Label management
+    label_artist_added: ['An artist was added to your Label', `Hello ${name}, ${item} has been added to your Label roster.`, 'Label roster updated'],
+    label_payment_confirmed: ['Your Label subscription payment is confirmed', `Hello ${name}, your Label subscription payment has been confirmed. ${details}`, 'Label payment confirmed'],
+    // 8. Payment issues
+    payment_failed: ['Your NileSoniQ payment was not completed', `Hello ${name}, your payment for ${item} was not completed. No successful activation should be assumed. ${details}`, 'Payment not completed'],
+    payment_attention: ['Your NileSoniQ payment needs attention', `Hello ${name}, your payment for ${item} needs attention. Please check the payment status in your dashboard before trying again. ${details}`, 'Payment needs attention']
+  };
+  const row = templates[kind];
+  if (!row) throw new Error(`Unknown NileSoniQ email template: ${kind}`);
+  const subject = row[0];
+  const text = `${row[1]}${details && !row[1].includes(details) ? `\n\n${details}` : ''}\n\nNileSoniQ\nhttps://nilesoniq.com/`;
+  const html = `<div style="font-family:Arial,sans-serif;line-height:1.65;color:#222;max-width:620px;margin:auto"><h2>${emailSafe(row[2])}</h2><p>${emailSafe(row[1])}</p>${details ? `<p style="white-space:pre-line">${emailSafe(details)}</p>` : ''}<p><a href="https://nilesoniq.com/">Open NileSoniQ</a></p><p style="color:#777;font-size:12px">This is an automated account notification from NileSoniQ.</p></div>`;
+  return { subject, text, html };
+}
+
+async function sendNileSoniQNotice(env, eventKey, to, kind, data = {}) {
+  if (!to) return false;
+  const mail = buildNileSoniQNotice(kind, data);
+  return sendFeatureEventEmail(env, `notification:${eventKey}`, to, mail.subject, mail.text, mail.html);
 }
 
 async function sendFeaturePaymentEmails(env, payment) {
