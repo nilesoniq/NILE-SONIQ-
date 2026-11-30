@@ -2220,6 +2220,13 @@ footer{
 .support-chat-footnote{font-size:11px;color:#777;margin-top:9px;text-align:center;}
 @media(max-width:650px){.support-modal-box{padding:15px}.support-admin-layout{grid-template-columns:1fr}.support-ticket-list{max-height:220px}.support-thread{max-height:250px}}
 
+
+/* Password visibility controls */
+.password-input-wrap{position:relative;width:100%;}
+.password-input-wrap input{width:100%;padding-right:52px!important;}
+.password-visibility-toggle{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:38px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:#aaa;font-size:19px;cursor:pointer;z-index:2;}
+.password-visibility-toggle:hover,.password-visibility-toggle:focus-visible{color:var(--orange2);background:#252525;outline:none;}
+.password-visibility-toggle:focus-visible{box-shadow:0 0 0 2px var(--orange);}
 </style>
 
 <!-- Google AdSense -->
@@ -12359,6 +12366,43 @@ async function searchAdminAssistedArtists(){
 async function startAdminAssistedUpgrade(){try{const artistId=document.getElementById('adminAssistedArtistId').value;if(!artistId)throw new Error('Search for an artist and select them from the results first.');const d=await adminReferralPost('/api/admin/referrals/upgrade',{artist_id:artistId,package_code:document.getElementById('adminAssistedPackage').value,phone_number:document.getElementById('adminAssistedPhone').value,provider:document.getElementById('adminAssistedProvider').value});const message=document.getElementById('adminReferralMessage');if(message)message.textContent=(d.message||'Payment request submitted.')+(d.reference?' Reference: '+d.reference:'');alert((d.message||'Payment prompt sent.')+(d.reference?'\\nReference: '+d.reference:''));}catch(e){alert(e.message);}}
 async function assignAdminReferralOwner(){try{await adminReferralPost('/api/admin/referrals/assign',{artist_id:document.getElementById('adminAssignArtistId').value,admin_id:document.getElementById('adminAssignAdminId').value});alert('Referral owner assigned.');await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
 
+
+
+/* Add accessible Show/Hide controls to every password field (login, signup and reset). */
+(function setupPasswordVisibility(){
+  function addPasswordToggles(){
+    document.querySelectorAll('input[type="password"]').forEach(function(input){
+      if(input.dataset.visibilityToggleReady==='true') return;
+      var wrapper=document.createElement('div');
+      wrapper.className='password-input-wrap';
+      input.parentNode.insertBefore(wrapper,input);
+      wrapper.appendChild(input);
+      var toggle=document.createElement('button');
+      toggle.type='button';
+      toggle.className='password-visibility-toggle';
+      toggle.textContent='👁';
+      toggle.setAttribute('aria-label','Show password');
+      toggle.setAttribute('aria-pressed','false');
+      toggle.title='Show password';
+      toggle.addEventListener('click',function(){
+        var show=input.type==='password';
+        input.type=show?'text':'password';
+        toggle.textContent=show?'🙈':'👁';
+        toggle.setAttribute('aria-label',show?'Hide password':'Show password');
+        toggle.setAttribute('aria-pressed',show?'true':'false');
+        toggle.title=show?'Hide password':'Show password';
+        input.focus();
+      });
+      wrapper.appendChild(toggle);
+      input.dataset.visibilityToggleReady='true';
+    });
+  }
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',addPasswordToggles,{once:true});
+  }else{
+    addPasswordToggles();
+  }
+})();
 </script>
 
 </body>
