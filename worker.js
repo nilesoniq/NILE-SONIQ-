@@ -1602,14 +1602,58 @@ async function authRoute(request, env, path) {
     if (!token || token.length > 200) return authResultPage("Invalid verification link", "This email verification link is invalid or incomplete.", 400);
     try {
       const user = await env.DB.prepare(`
-        SELECT id, email_confirmed_at, confirmation_sent_at
+        SELECT id, email, raw_user_meta_data, email_confirmed_at, confirmation_sent_at
         FROM auth_users WHERE confirmation_token = ? LIMIT 1
       `).bind(token).first();
       if (!user) return authResultPage("Link expired or already used", "Please sign in, or create a new verification request if your account still needs verification.", 400);
       if (user.confirmation_sent_at && Date.now() - new Date(user.confirmation_sent_at).getTime() > 24 * 60 * 60 * 1000) {
         return authResultPage("Link expired", "This verification link has expired. Please request a new one.", 400);
       }
-      await env.DB.prepare(`UPDATE auth_users SET email_confirmed_at = COALESCE(email_confirmed_at, datetime('now')), confirmation_token = NULL, updated_at = datetime('now') WHERE id = ?`).bind(user.id).run();
+
+      // Consume this exact token once. Only the first successful verification
+      // transition is allowed to trigger the welcome email.
+      const verified = await env.DB.prepare(`
+        UPDATE auth_users
+        SET email_confirmed_at = COALESCE(email_confirmed_at, datetime('now')),
+            confirmation_token = NULL,
+            updated_at = datetime('now')
+        WHERE id = ? AND confirmation_token = ?
+      `).bind(user.id, token).run();
+      if (Number(verified?.meta?.changes || 0) !== 1) {
+        return authResultPage("Link expired or already used", "Please sign in, or create a new verification request if your account still needs verification.", 400);
+      }
+
+      if (!user.email_confirmed_at && user.email) {
+        let displayName = String(user.email).split("@")[0];
+        try {
+          const metadata = typeof user.raw_user_meta_data === "string"
+            ? JSON.parse(user.raw_user_meta_data || "{}")
+            : (user.raw_user_meta_data || {});
+          displayName = String(metadata.artist_name || metadata.display_name || metadata.full_name || metadata.name || displayName);
+        } catch {}
+        // Queue the welcome email for 20 minutes after successful verification.
+        try {
+          await env.DB.prepare(`
+            CREATE TABLE IF NOT EXISTS delayed_welcome_emails (
+              user_id TEXT PRIMARY KEY,
+              email TEXT NOT NULL,
+              display_name TEXT NOT NULL,
+              due_at TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'pending',
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              sent_at TEXT,
+              last_error TEXT
+            )
+          `).run();
+          await env.DB.prepare(`
+            INSERT OR IGNORE INTO delayed_welcome_emails
+              (user_id, email, display_name, due_at, status)
+            VALUES (?, ?, ?, datetime('now', '+20 minutes'), 'pending')
+          `).bind(String(user.id), String(user.email), displayName).run();
+        } catch (queueError) {
+          console.error("Could not queue delayed welcome email:", queueError?.message || queueError);
+        }
+      }
       return authResultPage("Email verified", "Your NileSoniQ email address has been verified. You can now return to the website and sign in.");
     } catch (e) {
       console.error("Email verification failed:", e.message);
@@ -1845,7 +1889,7 @@ async function authRoute(request, env, path) {
         console.error("Verification email could not be sent:", mailError.message);
       }
 
-      try { await sendNileSoniQNotice(env, `account:${id}:welcome`, email, 'welcome', {name:displayName}); } catch(e) { console.error('Welcome email failed:',e?.message||e); }
+      // The welcome email is sent only after the user verifies their address.
       const token = await createSession(env, id);
 
       return json({
@@ -7091,10 +7135,71 @@ async function processEmailTestRequests(env) {
   }
 }
 
+async function processDelayedWelcomeEmails(env) {
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS delayed_welcome_emails (
+      user_id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      due_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      sent_at TEXT,
+      last_error TEXT
+    )
+  `).run();
+
+  const due = await env.DB.prepare(`
+    SELECT user_id, email, display_name
+    FROM delayed_welcome_emails
+    WHERE status='pending' AND due_at <= datetime('now')
+    ORDER BY due_at
+    LIMIT 100
+  `).all();
+
+  for (const item of (due.results || [])) {
+    const claim = await env.DB.prepare(`
+      UPDATE delayed_welcome_emails
+      SET status='processing', last_error=NULL
+      WHERE user_id=? AND status='pending'
+    `).bind(item.user_id).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) continue;
+
+    try {
+      await sendNileSoniQNotice(
+        env,
+        `account:${item.user_id}:welcome`,
+        item.email,
+        "welcome",
+        { name: item.display_name }
+      );
+      await env.DB.prepare(`
+        UPDATE delayed_welcome_emails
+        SET status='sent', sent_at=datetime('now'), last_error=NULL
+        WHERE user_id=? AND status='processing'
+      `).bind(item.user_id).run();
+    } catch (sendError) {
+      console.error("Delayed welcome email failed:", sendError?.message || sendError);
+      await env.DB.prepare(`
+        UPDATE delayed_welcome_emails
+        SET status='pending', last_error=?
+        WHERE user_id=? AND status='processing'
+      `).bind(String(sendError?.message || sendError).slice(0, 500), item.user_id).run();
+    }
+  }
+}
+
 export default {
   async scheduled(event, env, ctx) {
-    // SQL can arm a one-shot flag; the existing daily cron consumes it.
-    // The regular 07:00 UTC schedule is unchanged.
+    // A dedicated every-minute Cron Trigger processes only delayed welcome emails.
+    // The existing 07:00 UTC daily Cron Trigger continues to run all other
+    // scheduled jobs at their original frequency.
+    if (event.cron === "* * * * *") {
+      ctx.waitUntil(processDelayedWelcomeEmails(env));
+      return;
+    }
+
+    // Existing daily scheduled work: do not run this block on the minute trigger.
     ctx.waitUntil(Promise.allSettled([
       settleExpiredBoostCampaigns(env),
       processLabelRenewalReminders(env),
