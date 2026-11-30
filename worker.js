@@ -373,6 +373,7 @@ async function adminReferralRoute(request, env, path) {
     const id=crypto.randomUUID();
     await env.DB.prepare(`INSERT INTO admin_withdrawal_requests(id,admin_id,amount,phone_number,provider,status) VALUES(?,?,?,?,?,'pending')`).bind(id,admin.id,amount,phone,provider).run();
     await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,?,'withdrawal_requested',?)`).bind(crypto.randomUUID(),admin.id,admin.id,JSON.stringify({request_id:id,amount})).run();
+    try { await sendNileSoniQNotice(env, `admin-withdrawal:${id}:requested`, admin.email, 'withdrawal_requested', {name:admin.email, reference:id, amount}); } catch(e) { console.error('Admin withdrawal request email failed:',e?.message||e); }
     return json({success:true,id});
   }
   const reviewMatch=path.match(/^\/api\/admin\/referrals\/withdrawals\/([^/]+)\/review$/);
@@ -392,6 +393,7 @@ async function adminReferralRoute(request, env, path) {
       ]);
     } else await env.DB.prepare("UPDATE admin_withdrawal_requests SET status='rejected',reviewed_by=?,review_note=?,reviewed_at=datetime('now') WHERE id=? AND status='pending'").bind(admin.id,String(body.note||'').slice(0,500),id).run();
     await env.DB.prepare('INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),admin.id,req.admin_id,`withdrawal_${action}`,JSON.stringify({request_id:id,amount:req.amount})).run();
+    try { const recipient=await env.DB.prepare('SELECT email FROM admins WHERE id=?').bind(req.admin_id).first(); if(recipient?.email) await sendNileSoniQNotice(env, `admin-withdrawal:${id}:${action}`, recipient.email, action==='approve'?'withdrawal_approved':'withdrawal_rejected', {name:recipient.email,reference:id,amount:req.amount,reason:body.note||''}); } catch(e) { console.error('Admin withdrawal review email failed:',e?.message||e); }
     return json({success:true});
   }
   if (request.method === 'POST' && path === '/api/admin/referrals/rank') {
@@ -423,6 +425,7 @@ async function adminReferralRoute(request, env, path) {
     if (!saved || String(saved.rank || '').toLowerCase() !== rank || String(saved.role || '').toLowerCase() !== role) return error('The database did not save the new administrator rank. Please try again.', 409);
     await env.DB.prepare(`INSERT INTO admin_audit_log(id, actor_admin_id, target_admin_id, action, details_json) VALUES(?,?,?,'rank_changed',?)`)
       .bind(crypto.randomUUID(), admin.id, target.id, JSON.stringify({from:previousRank,to:rank,role})).run();
+    try { if(saved.email) await sendNileSoniQNotice(env, `admin:${saved.id}:rank:${rank}:${Date.now()}`, saved.email, 'admin_rank_changed', {name:saved.email,rank}); } catch(e) { console.error('Admin rank email failed:',e?.message||e); }
     return json({success:true,admin_id:saved.id,user_id:saved.user_id,email:saved.email,rank:saved.rank,role:saved.role,message:'Administrator rank updated.'});
   }
   if(request.method==='POST' && path==='/api/admin/referrals/assign'){
@@ -441,6 +444,7 @@ async function adminReferralRoute(request, env, path) {
     if(targetId===admin.id) return error('You cannot suspend your own Super Admin account.',403);
     await env.DB.prepare("UPDATE admins SET active=?,suspended_at=? WHERE id=? AND role<>'super_admin'").bind(suspend?0:1,suspend?new Date().toISOString():null,targetId).run();
     await env.DB.prepare('INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),admin.id,targetId,suspend?'admin_suspended':'admin_reactivated','{}').run();
+    try { const target=await env.DB.prepare('SELECT email FROM admins WHERE id=?').bind(targetId).first(); if(target?.email) await sendNileSoniQNotice(env, `admin:${targetId}:${suspend?'suspended':'activated'}:${new Date().toISOString()}`, target.email, suspend?'admin_suspended':'admin_activated', {name:target.email}); } catch(e) { console.error('Admin status email failed:',e?.message||e); }
     return json({success:true});
   }
   return error('Admin referral route not found',404);
@@ -953,6 +957,7 @@ async function completePaidLabelPayment(env, reference, status, transactionId, a
     }
     if (row.payment_type==='signup') await sendLabelVerification(env,ownerUserId,row.email,row.label_name);
     await env.DB.prepare(`UPDATE pending_label_payments SET status='completed',completed_at=datetime('now'),user_id=? WHERE reference=? AND status='processing'`).bind(ownerUserId,reference).run();
+    try { const recipient=await env.DB.prepare(`SELECT u.email,l.name FROM labels l JOIN auth_users u ON u.id=l.owner_user_id WHERE l.id=?`).bind(labelId).first(); if(recipient?.email) await sendNileSoniQNotice(env, `label-payment:${reference}:confirmed`, recipient.email, 'label_payment_confirmed', {name:recipient.name||'there',item:row.package_code,reference,amount:received}); } catch(e) { console.error('Label payment confirmation email failed:',e?.message||e); }
     return {matched:true,changed:true,reason:'verified_success',labelId,ownerUserId};
   } catch(e) {
     console.error('Label payment completion failed:',e.message);
@@ -994,6 +999,7 @@ async function labelRoute(request, env, path) {
       await env.DB.prepare(`INSERT INTO label_artists(id,label_id,artist_user_id,artist_id,added_by_user_id) VALUES(?,?,?,?,?)`)
         .bind(crypto.randomUUID(),label.id,artistUser.id,artist.id,user.id).run();
     } catch(e) { return error('This Artist is already linked to a Label, or is already on your roster.',409); }
+    try { await sendNileSoniQNotice(env, `label:${label.id}:artist-added:${artistUser.id}`, artistUser.email, 'label_artist_added', {name:artist.name||'Artist',item:label.name||'your Label'}); } catch(e) { console.error('Label artist-added email failed:',e?.message||e); }
     return json({success:true,message:`${artist.name||email} was added to your Label.`},201);
   }
   if (request.method==='DELETE' && path==='/api/label/artists') {
@@ -1839,6 +1845,7 @@ async function authRoute(request, env, path) {
         console.error("Verification email could not be sent:", mailError.message);
       }
 
+      try { await sendNileSoniQNotice(env, `account:${id}:welcome`, email, 'welcome', {name:displayName}); } catch(e) { console.error('Welcome email failed:',e?.message||e); }
       const token = await createSession(env, id);
 
       return json({
@@ -2861,6 +2868,12 @@ async function removeCopyrightContent(env, user, body) {
     }
 
     await env.DB.batch(statements);
+    try {
+      let owner=null;
+      if(contentType==='song') owner=await env.DB.prepare(`SELECT u.email,a.name FROM songs s LEFT JOIN artists a ON (s.artist_id=a.user_id OR s.artist_id=a.id) LEFT JOIN auth_users u ON u.id=a.user_id WHERE s.id=? LIMIT 1`).bind(contentId).first();
+      else owner=await env.DB.prepare(`SELECT u.email,a.name FROM artists a LEFT JOIN auth_users u ON u.id=a.user_id WHERE a.id=? OR a.user_id=? LIMIT 1`).bind(contentId,contentId).first();
+      if(owner?.email) await sendNileSoniQNotice(env, `copyright-removal:${contentType}:${contentId}`, owner.email, 'copyright_removed', {name:owner.name||'there',item:contentTitle,reason});
+    } catch(e) { console.error('Copyright removal email failed:',e?.message||e); }
 
     return json({
       success: true,
@@ -5186,7 +5199,10 @@ async function premiumSubscriptionRoute(request, env) {
     const failureMessage = premiumPaymentFailureMessage(rawReason);
     const definitive = (response.status >= 400 && response.status < 500) || hasExplicitError || statusCandidates.some(value => failureStatuses.includes(value)) || failureText;
     if (definitive) {
-      await env.DB.prepare("UPDATE premium_subscriptions SET status='failed', provider_transaction_id=?, failure_message=? WHERE reference=? AND lower(status)='pending'").bind(providerId, failureMessage, reference).run();
+      const failedUpdate = await env.DB.prepare("UPDATE premium_subscriptions SET status='failed', provider_transaction_id=?, failure_message=? WHERE reference=? AND lower(status)='pending'").bind(providerId, failureMessage, reference).run();
+      if (Number(failedUpdate?.meta?.changes || 0) === 1) {
+        try { const paymentOwner=await env.DB.prepare(`SELECT p.id,p.amount,p.package_name,p.artist_id,a.name,u.email FROM premium_subscriptions p LEFT JOIN artists a ON a.id=p.artist_id LEFT JOIN auth_users u ON u.id=a.user_id WHERE p.reference=? LIMIT 1`).bind(reference).first(); if(paymentOwner?.email) await sendNileSoniQNotice(env, `premium-payment:${reference}:failed`, paymentOwner.email, 'payment_failed', {name:paymentOwner.name||'Artist',item:paymentOwner.package_name||'artist package',reference,amount:paymentOwner.amount,reason:failureMessage}); } catch(mailError) { console.error('Premium payment failure email failed:',mailError?.message||mailError); }
+      }
     }
     return error(failureMessage, response.status >= 400 && response.status < 500 ? response.status : 502);
   }
@@ -5195,7 +5211,10 @@ async function premiumSubscriptionRoute(request, env) {
     // The API accepted the request, but that does not prove the prompt reached the phone.
   } else if (statusCandidates.length && !isSuccessfulPaymentStatus(status)) {
     const failureMessage = premiumPaymentFailureMessage(providerMessage || status);
-    await env.DB.prepare("UPDATE premium_subscriptions SET status='failed', provider_transaction_id=?, failure_message=? WHERE reference=? AND lower(status)='pending'").bind(providerId, failureMessage, reference).run();
+    const failedUpdate = await env.DB.prepare("UPDATE premium_subscriptions SET status='failed', provider_transaction_id=?, failure_message=? WHERE reference=? AND lower(status)='pending'").bind(providerId, failureMessage, reference).run();
+    if (Number(failedUpdate?.meta?.changes || 0) === 1) {
+      try { const paymentOwner=await env.DB.prepare(`SELECT p.id,p.amount,p.package_name,p.artist_id,a.name,u.email FROM premium_subscriptions p LEFT JOIN artists a ON a.id=p.artist_id LEFT JOIN auth_users u ON u.id=a.user_id WHERE p.reference=? LIMIT 1`).bind(reference).first(); if(paymentOwner?.email) await sendNileSoniQNotice(env, `premium-payment:${reference}:failed`, paymentOwner.email, 'payment_failed', {name:paymentOwner.name||'Artist',item:paymentOwner.package_name||'artist package',reference,amount:paymentOwner.amount,reason:failureMessage}); } catch(mailError) { console.error('Premium payment failure email failed:',mailError?.message||mailError); }
+    }
     return json({ success: false, status: "FAILED", reference, message: failureMessage });
   }
 
@@ -6417,7 +6436,10 @@ async function applyArtistWithdrawalPaymentStatus(env, reference, status, transa
       WHERE id=? AND payout_reference=? AND lower(status)='processing'
     `).bind(String(transactionId || ""), row.id, reference).run();
     const changed = Number(updated?.meta?.changes || 0) === 1;
-    if (changed) await notifyArtistWithdrawalStatus(env, row, "paid");
+    if (changed) {
+      await notifyArtistWithdrawalStatus(env, row, "paid");
+      try { const recipient=await env.DB.prepare(`SELECT u.email,a.name FROM artists a JOIN auth_users u ON u.id=a.user_id WHERE a.user_id=? LIMIT 1`).bind(row.artist_id).first(); if(recipient?.email) await sendNileSoniQNotice(env, `artist-withdrawal:${row.id}:paid`, recipient.email, 'withdrawal_paid', {name:recipient.name||'Artist',reference,amount:row.amount}); } catch(e) { console.error('Artist withdrawal paid email failed:',e?.message||e); }
+    }
     return { matched: true, changed, reason: changed ? "paid" : "already_processed" };
   }
 
@@ -6431,7 +6453,10 @@ async function applyArtistWithdrawalPaymentStatus(env, reference, status, transa
       WHERE id=? AND payout_reference=? AND lower(status)='processing'
     `).bind(String(transactionId || ""), detail, row.id, reference).run();
     const changed = Number(updated?.meta?.changes || 0) === 1;
-    if (changed) await notifyArtistWithdrawalStatus(env, row, "failed", "Your available balance has been released.");
+    if (changed) {
+      await notifyArtistWithdrawalStatus(env, row, "failed", "Your available balance has been released.");
+      try { const recipient=await env.DB.prepare(`SELECT u.email,a.name FROM artists a JOIN auth_users u ON u.id=a.user_id WHERE a.user_id=? LIMIT 1`).bind(row.artist_id).first(); if(recipient?.email) await sendNileSoniQNotice(env, `artist-withdrawal:${row.id}:failed`, recipient.email, 'payment_failed', {name:recipient.name||'Artist',item:'withdrawal payout',reference,amount:row.amount,reason:detail}); } catch(e) { console.error('Artist withdrawal failed email failed:',e?.message||e); }
+    }
     return { matched: true, changed, reason: changed ? "failed" : "already_processed" };
   }
   return { matched: true, changed: false, reason: "non_terminal_status" };
