@@ -6895,6 +6895,63 @@ async function processCampaignTemplateTestTrigger(env) {
   }
 }
 
+// SQL-controlled test queue for the four feature-event email templates.
+// Recipient is fixed in code so SQL cannot redirect test messages.
+async function processFeatureEmailTestRequests(env) {
+  const recipient = 'nilesoniq@gmail.com';
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS feature_email_test_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    test_key TEXT NOT NULL UNIQUE,
+    event_type TEXT NOT NULL CHECK(event_type IN ('boost_purchase','fan_subscription_receipt','fan_subscription_artist_notice','boost_expiry')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','sent','failed')),
+    requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+    processed_at TEXT,
+    provider_message_id TEXT,
+    error_message TEXT
+  )`).run();
+
+  const requests = await env.DB.prepare(`SELECT id,test_key,event_type FROM feature_email_test_requests
+    WHERE status='pending' ORDER BY id ASC LIMIT 4`).all();
+  for (const request of requests.results || []) {
+    const claim = await env.DB.prepare(`UPDATE feature_email_test_requests SET status='processing',error_message=NULL
+      WHERE id=? AND status='pending'`).bind(request.id).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) continue;
+    try {
+      const testLabel = '[TEST] ';
+      let subject = '';
+      let text = '';
+      let html = '';
+      if (request.event_type === 'boost_purchase') {
+        subject = testLabel + 'Your NileSoniQ Song Boost purchase is confirmed';
+        text = 'TEST EMAIL — no real payment was made.\n\nHello Test Artist,\n\nYour Song Boost payment has been confirmed.\nBoost option: Starter\nAmount paid: UGX 5,000\nPayment reference: TEST-BOOST-001\nPayment date: Test event\nBoost expiry: Test expiry date\n\nYour selected songs are now included in the Boost campaign. Open your artist dashboard to review the campaign.';
+        html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Song Boost confirmed!</h2><p>This is a test email; no real payment or campaign was created.</p><p>Hello Test Artist,</p><p>Your payment has been confirmed and your selected songs are now included in your <strong>Starter</strong> Song Boost campaign.</p><p><strong>Amount:</strong> UGX 5,000<br><strong>Reference:</strong> TEST-BOOST-001<br><strong>Payment date:</strong> Test event<br><strong>Boost expiry:</strong> Test expiry date</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>';
+      } else if (request.event_type === 'fan_subscription_receipt') {
+        subject = testLabel + 'Your subscription to Test Artist on NileSoniQ is active';
+        text = 'TEST EMAIL — no real payment or subscription was made.\n\nHello Test Listener,\n\nYour payment of UGX 5,000 to subscribe to Test Artist has been confirmed. Your artist-profile subscription is now active.\nPayment reference: TEST-FAN-001\nPayment date: Test event\nSubscription expiry: Test expiry date\n\nThank you for supporting artists on NileSoniQ.';
+        html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Your artist subscription is active!</h2><p>This is a test email; no real subscription was created.</p><p>Hello Test Listener,</p><p>Your payment has been confirmed and your subscription to <strong>Test Artist</strong> is now active.</p><p><strong>Amount:</strong> UGX 5,000<br><strong>Reference:</strong> TEST-FAN-001<br><strong>Payment date:</strong> Test event<br><strong>Subscription expiry:</strong> Test expiry date</p><p>Thank you for supporting artists on NileSoniQ.</p><p><a href="https://nilesoniq.com/">Visit NileSoniQ</a></p></div>';
+      } else if (request.event_type === 'fan_subscription_artist_notice') {
+        subject = testLabel + 'You have a new NileSoniQ fan subscriber!';
+        text = 'TEST EMAIL — no real subscription was made.\n\nHello Test Artist,\n\nTest Listener has successfully subscribed to your artist profile on NileSoniQ.\nSubscription payment: UGX 5,000\nPayment date: Test event\nSubscription expiry: Test expiry date\n\nThank you for building your community on NileSoniQ.';
+        html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — You have a new subscriber!</h2><p>This is a test email; no real subscription was created.</p><p>Hello Test Artist,</p><p><strong>Test Listener</strong> has successfully subscribed to your artist profile.</p><p><strong>Subscription payment:</strong> UGX 5,000<br><strong>Payment date:</strong> Test event<br><strong>Subscription expiry:</strong> Test expiry date</p><p>Thank you for building your community on NileSoniQ.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>';
+      } else if (request.event_type === 'boost_expiry') {
+        subject = testLabel + 'Your NileSoniQ Song Boost campaign has ended';
+        text = 'TEST EMAIL — no real campaign expired and no balances were changed.\n\nHello Test Artist,\n\nYour Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms. You can review the campaign and start another Boost from your artist dashboard.';
+        html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Your Song Boost campaign has ended</h2><p>This is a test email; no real campaign expired and no balances were changed.</p><p>Hello Test Artist,</p><p>Your Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>';
+      } else {
+        throw new Error('Unsupported feature email test type.');
+      }
+      const sent = await sendFeatureEventEmail(env, `sql-feature-email-test:${request.test_key}`, recipient, subject, text, html);
+      if (!sent) throw new Error('Email was not sent; check the feature_event_email_log for a duplicate key or provider failure.');
+      await env.DB.prepare(`UPDATE feature_email_test_requests SET status='sent',processed_at=datetime('now'),error_message=NULL
+        WHERE id=? AND status='processing'`).bind(request.id).run();
+    } catch (err) {
+      await env.DB.prepare(`UPDATE feature_email_test_requests SET status='failed',processed_at=datetime('now'),error_message=?
+        WHERE id=? AND status='processing'`).bind(String(err?.message || err).slice(0,500),request.id).run();
+      console.error('SQL feature email test failed:', request.test_key, err?.message || err);
+    }
+  }
+}
+
 // Processes a single explicitly queued Resend test email. The recipient is
 // intentionally fixed in code; D1 input cannot redirect this message.
 async function processEmailTestRequests(env) {
@@ -6953,6 +7010,7 @@ export default {
       processFreeArtistUpgradeInvites(env),
       processMonthlyEmailCampaigns(env),
       processEmailTestRequests(env),
+      processFeatureEmailTestRequests(env),
       processCampaignTemplateTestTrigger(env)
     ]));
   },
