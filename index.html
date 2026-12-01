@@ -2641,6 +2641,10 @@ Artist Login
 </div>
 
 <div id="dashboardContent" class="hidden">
+<div class="admin-tabs" id="artistDashboardTabs" style="margin:0 0 16px;">
+  <button type="button" id="artistKycTab" class="active" onclick="showArtistDashboardTab('kyc')">Apply For KYC Verification</button>
+</div>
+<div id="artistKycTabPanel">
 <div id="dashboardIdentityPanel" class="dashboard-card" style="margin:0 0 16px;">
   <h2>Identity verification & contact details</h2>
   <p style="color:#aaa;font-size:13px;">For artists, label owners and administrators. Your identity documents are stored privately.</p>
@@ -2668,23 +2672,31 @@ Artist Login
   </form>
   <div id="identityContactMessage" role="status" style="margin-top:8px;"></div>
 </div>
-<div id="superAdminKycPanel" class="dashboard-card" style="display:none;margin:0 0 16px;">
-  <h2>Super Admin — KYC review</h2><div id="superAdminKycList">Loading…</div>
-</div>
 <script>
 (function(){
  const api=async(url,opts={})=>{const r=await fetch(url,{credentials:'same-origin',...opts});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d;};
  const panel=document.getElementById('dashboardIdentityPanel');if(!panel||panel.dataset.bound)return;panel.dataset.bound='1';
  const kycForm=document.getElementById('identityKycForm'),contactForm=document.getElementById('identityContactForm');
- async function load(){try{const d=await api('/api/identity/profile');if(d.account_type==='label'){kycForm.querySelector('[name=company_tin]').closest('.field').style.display='';kycForm.querySelector('[name=personal_tin]').closest('.field').style.display='';}const k=d.kyc;document.getElementById('identityStatus').textContent=k?`KYC status: ${k.status} • Automatic checks: ${k.provider_status}${k.reviewer_note?' • Reviewer note: '+k.reviewer_note:''}`:'KYC not submitted';if(k?.status==='approved'){kycForm.style.display='none';}const c=d.contact||{};for(const n of ['whatsapp_number','sms_number','payment_number'])contactForm.elements[n].value=c[n]||'';for(const n of ['notify_payment','notify_subscription','notify_reports','notify_news'])contactForm.elements[n].checked=c[n]!==0; if(d.account_type==='admin'){try{const me=await api('/api/auth/me');if(me.admin&&(me.admin.rank==='super_admin'||me.admin.role==='super_admin')){const rp=document.getElementById('superAdminKycPanel');rp.style.display='block';await loadReviews();}}catch{}}}catch(e){document.getElementById('identityStatus').textContent=e.message;}}
- async function loadReviews(){const d=await api('/api/admin/kyc');const box=document.getElementById('superAdminKycList');box.innerHTML='';if(!d.applications.length){box.textContent='No KYC applications yet.';return;}d.applications.forEach(a=>{const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #333';const title=document.createElement('strong');title.textContent=`${a.legal_name} — ${a.account_type} (${a.status})`;const meta=document.createElement('p');meta.textContent=`${a.email||a.user_id} • ${a.country||''}`;const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap';const view=document.createElement('button');view.type='button';view.className='btn';view.textContent='View ID & selfie';view.onclick=async()=>{try{const files=await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/files`);if(!files.files.length){alert('No documents found.');return;}files.files.forEach(f=>{const w=window.open();if(w){if(f.content_type==='application/pdf'){w.document.write(`<iframe style="border:0;width:100%;height:100vh" src="${f.data_url}"></iframe>`);}else{w.document.write(`<img style="max-width:100%;height:auto" src="${f.data_url}" alt="${f.kind}">`);}}});}catch(e){alert(e.message)}};actions.append(view);[['approve','Approve'],['request_info','Request more info'],['reject','Reject'],['revoke','Revoke']].forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-orange';b.textContent=l;b.onclick=async()=>{const note=prompt('Reviewer note (optional):')||'';try{await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:v,note})});await loadReviews();}catch(e){alert(e.message)}};actions.append(b)});item.append(title,meta,actions);box.append(item)});}
+ async function load(){try{const d=await api('/api/identity/profile');if(d.account_type==='label'){kycForm.querySelector('[name=company_tin]').closest('.field').style.display='';kycForm.querySelector('[name=personal_tin]').closest('.field').style.display='';}const k=d.kyc;document.getElementById('identityStatus').textContent=k?`KYC status: ${k.status} • Automatic checks: ${k.provider_status}${k.reviewer_note?' • Reviewer note: '+k.reviewer_note:''}`:'KYC not submitted';if(k?.status==='approved'){kycForm.style.display='none';}const c=d.contact||{};for(const n of ['whatsapp_number','sms_number','payment_number'])contactForm.elements[n].value=c[n]||'';for(const n of ['notify_payment','notify_subscription','notify_reports','notify_news'])contactForm.elements[n].checked=c[n]!==0; }catch(e){document.getElementById('identityStatus').textContent=e.message;}}
+ async function loadReviews(){const d=await api('/api/admin/kyc');const box=document.getElementById('adminKycReviewList');box.innerHTML='';if(!d.applications.length){box.textContent='No KYC applications yet.';return;}d.applications.forEach(a=>{const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #333';const title=document.createElement('strong');title.textContent=`${a.legal_name} — ${a.account_type} (${a.status})`;const meta=document.createElement('p');meta.textContent=`${a.email||a.user_id} • ${a.country||''}`;const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap';const view=document.createElement('button');view.type='button';view.className='btn';view.textContent='View ID & selfie';view.onclick=async()=>{try{const files=await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/files`);if(!files.files.length){alert('No documents found.');return;}files.files.forEach(f=>{const w=window.open();if(w){if(f.content_type==='application/pdf'){w.document.write(`<iframe style="border:0;width:100%;height:100vh" src="${f.data_url}"></iframe>`);}else{w.document.write(`<img style="max-width:100%;height:auto" src="${f.data_url}" alt="${f.kind}">`);}}});}catch(e){alert(e.message)}};actions.append(view);[['approve','Approve'],['request_info','Request more info'],['reject','Reject'],['revoke','Revoke']].forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-orange';b.textContent=l;b.onclick=async()=>{const note=prompt('Reviewer note (optional):')||'';try{await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:v,note})});await loadReviews();}catch(e){alert(e.message)}};actions.append(b)});item.append(title,meta,actions);box.append(item)});}
+ window.loadNileSoniqIdentityProfile=load;window.loadNileSoniqKycReviews=loadReviews;
  kycForm.addEventListener('submit',async e=>{e.preventDefault();const m=document.getElementById('identityKycMessage');m.textContent='Uploading securely…';try{const d=await api('/api/identity/kyc',{method:'POST',body:new FormData(kycForm)});m.textContent=d.message;await load();}catch(err){m.textContent=err.message;}});
  contactForm.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(contactForm),body={};['whatsapp_number','sms_number','payment_number'].forEach(n=>body[n]=f.get(n));['notify_payment','notify_subscription','notify_reports','notify_news'].forEach(n=>body[n]=contactForm.elements[n].checked);const m=document.getElementById('identityContactMessage');try{const d=await api('/api/identity/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});m.textContent=d.message;}catch(err){m.textContent=err.message;}});
  const observer=new MutationObserver(()=>{if(!document.getElementById('dashboardContent').classList.contains('hidden'))load();});observer.observe(document.getElementById('dashboardContent'),{attributes:true,attributeFilter:['class']});
 })();
 </script>
+</div><!-- /artistKycTabPanel -->
 
 
+<script>
+function showArtistDashboardTab(tab){
+  const kycPanel=document.getElementById('artistKycTabPanel');
+  const kycTab=document.getElementById('artistKycTab');
+  if(kycPanel)kycPanel.classList.toggle('hidden',tab!=='kyc');
+  if(kycTab)kycTab.classList.toggle('active',tab==='kyc');
+  if(tab==='kyc'&&typeof window.loadNileSoniqIdentityProfile==='function')window.loadNileSoniqIdentityProfile();
+}
+</script>
 <div id="labelDashboardContent" class="hidden" style="display:none;">
   <div class="dashboard-card" style="margin-bottom:16px;">
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
@@ -3265,6 +3277,7 @@ Banner Ads
 
 <button id="adminTabReferrals" onclick="showAdminTab('referrals')">Referrals & Admin Earnings</button>
 <button id="adminTabSupport" onclick="showAdminTab('support')">Support Centre</button>
+<button id="adminTabKyc" class="hidden" onclick="showAdminTab('kyc')">KYC Approvals</button>
 
 </div>
 
@@ -3299,6 +3312,14 @@ Banner Ads
     </div>
   </div>
   <div id="adminSupportMessage" class="message"></div>
+</div>
+
+<div id="adminKycPanel" class="dashboard-card hidden">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div><h2>Identity Verification Approvals</h2><p style="color:#aaa;font-size:13px;">Review submitted identity documents and selfies. Only the Super Admin can approve or reject applications.</p></div>
+    <button type="button" class="btn btn-orange" onclick="loadNileSoniqKycReviews()">Refresh</button>
+  </div>
+  <div id="adminKycReviewList" style="margin-top:12px;">Open this tab to load applications.</div>
 </div>
 
 <div id="adminAnalyticsPanel"
@@ -5099,6 +5120,7 @@ function updateAdminTabs(){
   show("adminTabWithdrawals","admin_manager");
   show("adminTabWallet","super_admin");
   show("adminTabAdmins","super_admin");
+  show("adminTabKyc","super_admin");
   show("adminTabCopyright","senior_admin");
   show("adminTabAds","admin_manager");
   show("adminTabReferrals","junior_admin");
@@ -5119,6 +5141,7 @@ async function showAdminTab(tab){
   const adsPanel = document.getElementById("adminAdsPanel");
   const referralsPanel = document.getElementById("adminReferralsPanel");
   const supportPanel = document.getElementById("adminSupportPanel");
+  const kycPanel = document.getElementById("adminKycPanel");
 
   const analyticsTab = document.getElementById("adminTabAnalytics");
   const songTab = document.getElementById("adminTabSongs");
@@ -5130,10 +5153,11 @@ async function showAdminTab(tab){
   const adsTab = document.getElementById("adminTabAds");
   const referralsTab = document.getElementById("adminTabReferrals");
   const supportTab = document.getElementById("adminTabSupport");
+  const kycTab = document.getElementById("adminTabKyc");
 
-  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,supportPanel].forEach(el=>{if(el)el.classList.add("hidden")});
-  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,supportTab].forEach(el=>{if(el)el.classList.remove("active")});
-  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,supportPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
+  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
 
   if(tab === "analytics"){
     if(!currentAdminHasRank("admin_manager")){
@@ -5228,6 +5252,17 @@ async function showAdminTab(tab){
     adminSupportPollTimer=setInterval(()=>{
       if(supportPanel&&!supportPanel.classList.contains("hidden")&&document.getElementById("adminPage")?.classList.contains("active"))loadAdminSupportTickets();
     },15000);
+  }
+
+  if(tab === "kyc"){
+    if(!currentAdminHasRank("super_admin")){
+      alert("Only the Super Admin can review KYC applications.");
+      return;
+    }
+    if(kycPanel)kycPanel.classList.remove("hidden");
+    if(kycTab)kycTab.classList.add("active");
+    if(typeof window.loadNileSoniqKycReviews==='function')await window.loadNileSoniqKycReviews();
+    else {const box=document.getElementById('adminKycReviewList');if(box)box.textContent='KYC review module is still loading. Refresh the page and try again.';}
   }
 
   if(tab === "admins"){
