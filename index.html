@@ -2641,6 +2641,49 @@ Artist Login
 </div>
 
 <div id="dashboardContent" class="hidden">
+<div id="dashboardIdentityPanel" class="dashboard-card" style="margin:0 0 16px;">
+  <h2>Identity verification & contact details</h2>
+  <p style="color:#aaa;font-size:13px;">For artists, label owners and administrators. Your identity documents are stored privately.</p>
+  <div id="identityStatus" style="margin:10px 0;color:#ddd;">Loading account details…</div>
+  <form id="identityKycForm" class="form-grid" enctype="multipart/form-data">
+    <div class="field"><label>Legal name</label><input name="legal_name" required maxlength="160" autocomplete="name"></div>
+    <div class="field"><label>Country</label><input name="country" maxlength="80" placeholder="Country"></div>
+    <div class="field"><label>Date of birth</label><input name="date_of_birth" type="date"></div>
+    <div class="field"><label>Company / label name (if applicable)</label><input name="company_name" maxlength="160"></div>
+    <div class="field"><label>Company TIN (optional for labels)</label><input name="company_tin" maxlength="80"></div>
+    <div class="field"><label>Personal TIN (optional for labels)</label><input name="personal_tin" maxlength="80"></div>
+    <div class="field"><label>Identity document (JPG, PNG, WEBP or PDF; max 10 MB)</label><input name="identity_document" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required></div>
+    <div class="field"><label>Selfie (JPG, PNG or WEBP; max 10 MB)</label><input name="selfie" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+    <div class="field full"><button class="btn btn-orange" type="submit">Submit KYC for review</button></div>
+  </form>
+  <div id="identityKycMessage" role="status" style="margin-top:8px;"></div>
+  <hr style="border-color:#333;margin:18px 0;">
+  <h3>Contact & payment details</h3>
+  <form id="identityContactForm" class="form-grid">
+    <div class="field"><label>WhatsApp number</label><input name="whatsapp_number" type="tel" placeholder="+256…"></div>
+    <div class="field"><label>SMS phone number</label><input name="sms_number" type="tel" placeholder="+256…"></div>
+    <div class="field"><label>Mobile money / payment number</label><input name="payment_number" type="tel" placeholder="+256…"></div>
+    <div class="field full"><strong>Optional message preferences</strong><label><input type="checkbox" name="notify_payment" checked> Payment confirmations</label><label><input type="checkbox" name="notify_subscription" checked> Subscription updates</label><label><input type="checkbox" name="notify_reports" checked> Monthly reports</label><label><input type="checkbox" name="notify_news" checked> News and announcements</label><small style="color:#999;">Essential security alerts remain enabled. Phone ownership verification is not yet enabled.</small></div>
+    <div class="field full"><button class="btn btn-orange" type="submit">Save contact details</button></div>
+  </form>
+  <div id="identityContactMessage" role="status" style="margin-top:8px;"></div>
+</div>
+<div id="superAdminKycPanel" class="dashboard-card" style="display:none;margin:0 0 16px;">
+  <h2>Super Admin — KYC review</h2><div id="superAdminKycList">Loading…</div>
+</div>
+<script>
+(function(){
+ const api=async(url,opts={})=>{const r=await fetch(url,{credentials:'same-origin',...opts});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d;};
+ const panel=document.getElementById('dashboardIdentityPanel');if(!panel||panel.dataset.bound)return;panel.dataset.bound='1';
+ const kycForm=document.getElementById('identityKycForm'),contactForm=document.getElementById('identityContactForm');
+ async function load(){try{const d=await api('/api/identity/profile');if(d.account_type==='label'){kycForm.querySelector('[name=company_tin]').closest('.field').style.display='';kycForm.querySelector('[name=personal_tin]').closest('.field').style.display='';}const k=d.kyc;document.getElementById('identityStatus').textContent=k?`KYC status: ${k.status} • Automatic checks: ${k.provider_status}${k.reviewer_note?' • Reviewer note: '+k.reviewer_note:''}`:'KYC not submitted';if(k?.status==='approved'){kycForm.style.display='none';}const c=d.contact||{};for(const n of ['whatsapp_number','sms_number','payment_number'])contactForm.elements[n].value=c[n]||'';for(const n of ['notify_payment','notify_subscription','notify_reports','notify_news'])contactForm.elements[n].checked=c[n]!==0; if(d.account_type==='admin'){try{const me=await api('/api/auth/me');if(me.admin&&(me.admin.rank==='super_admin'||me.admin.role==='super_admin')){const rp=document.getElementById('superAdminKycPanel');rp.style.display='block';await loadReviews();}}catch{}}}catch(e){document.getElementById('identityStatus').textContent=e.message;}}
+ async function loadReviews(){const d=await api('/api/admin/kyc');const box=document.getElementById('superAdminKycList');box.innerHTML='';if(!d.applications.length){box.textContent='No KYC applications yet.';return;}d.applications.forEach(a=>{const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #333';const title=document.createElement('strong');title.textContent=`${a.legal_name} — ${a.account_type} (${a.status})`;const meta=document.createElement('p');meta.textContent=`${a.email||a.user_id} • ${a.country||''}`;const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap';const view=document.createElement('button');view.type='button';view.className='btn';view.textContent='View ID & selfie';view.onclick=async()=>{try{const files=await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/files`);if(!files.files.length){alert('No documents found.');return;}files.files.forEach(f=>{const w=window.open();if(w){if(f.content_type==='application/pdf'){w.document.write(`<iframe style="border:0;width:100%;height:100vh" src="${f.data_url}"></iframe>`);}else{w.document.write(`<img style="max-width:100%;height:auto" src="${f.data_url}" alt="${f.kind}">`);}}});}catch(e){alert(e.message)}};actions.append(view);[['approve','Approve'],['request_info','Request more info'],['reject','Reject'],['revoke','Revoke']].forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-orange';b.textContent=l;b.onclick=async()=>{const note=prompt('Reviewer note (optional):')||'';try{await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:v,note})});await loadReviews();}catch(e){alert(e.message)}};actions.append(b)});item.append(title,meta,actions);box.append(item)});}
+ kycForm.addEventListener('submit',async e=>{e.preventDefault();const m=document.getElementById('identityKycMessage');m.textContent='Uploading securely…';try{const d=await api('/api/identity/kyc',{method:'POST',body:new FormData(kycForm)});m.textContent=d.message;await load();}catch(err){m.textContent=err.message;}});
+ contactForm.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(contactForm),body={};['whatsapp_number','sms_number','payment_number'].forEach(n=>body[n]=f.get(n));['notify_payment','notify_subscription','notify_reports','notify_news'].forEach(n=>body[n]=contactForm.elements[n].checked);const m=document.getElementById('identityContactMessage');try{const d=await api('/api/identity/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});m.textContent=d.message;}catch(err){m.textContent=err.message;}});
+ const observer=new MutationObserver(()=>{if(!document.getElementById('dashboardContent').classList.contains('hidden'))load();});observer.observe(document.getElementById('dashboardContent'),{attributes:true,attributeFilter:['class']});
+})();
+</script>
+
 
 <div id="labelDashboardContent" class="hidden" style="display:none;">
   <div class="dashboard-card" style="margin-bottom:16px;">
