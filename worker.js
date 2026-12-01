@@ -1612,6 +1612,11 @@ async function ensureIdentitySchema(env) {
     reviewer_user_id TEXT, reviewer_note TEXT, submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
     reviewed_at TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`).run();
+  const kycCols = await env.DB.prepare(`PRAGMA table_info(account_kyc)`).all();
+  const existingKycCols = new Set((kycCols.results||[]).map(c=>c.name));
+  for (const [name,type] of [['document_type','TEXT'],['document_number','TEXT']]) {
+    if (!existingKycCols.has(name)) await env.DB.prepare(`ALTER TABLE account_kyc ADD COLUMN ${name} ${type}`).run();
+  }
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS account_kyc_files (
     id TEXT PRIMARY KEY, kyc_id TEXT NOT NULL, user_id TEXT NOT NULL, file_kind TEXT NOT NULL,
     object_key TEXT NOT NULL, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,
@@ -1641,7 +1646,7 @@ async function identityRoute(request, env, path) {
 
   if (path === '/api/identity/profile' && request.method === 'GET') {
     const [kyc, contact] = await Promise.all([
-      env.DB.prepare(`SELECT id,account_type,legal_name,country,date_of_birth,company_name,status,provider_status,submitted_at,reviewed_at,reviewer_note FROM account_kyc WHERE user_id=?`).bind(user.id).first(),
+      env.DB.prepare(`SELECT id,account_type,legal_name,country,date_of_birth,company_name,document_type,document_number,status,provider_status,submitted_at,reviewed_at,reviewer_note FROM account_kyc WHERE user_id=?`).bind(user.id).first(),
       env.DB.prepare(`SELECT whatsapp_number,sms_number,payment_number,notify_payment,notify_subscription,notify_reports,notify_news FROM account_contact_preferences WHERE user_id=?`).bind(user.id).first()
     ]);
     return json({success:true,account_type:accountType,kyc,contact:contact||{}});
@@ -1659,14 +1664,19 @@ async function identityRoute(request, env, path) {
     const form=await request.formData();
     const legalName=String(form.get('legal_name')||'').trim().slice(0,160);
     if (legalName.length<2) return error('Enter your legal name.',422);
+    const documentType=String(form.get('document_type')||'').trim().slice(0,40);
+    const documentNumber=String(form.get('document_number')||'').trim().slice(0,100)||null;
+    const allowedDocumentTypes=new Set(['national_id','passport','driving_licence','voter_card','residence_permit','other_government_id']);
+    if(!allowedDocumentTypes.has(documentType)) return error('Choose the identity document you are submitting.',422);
+    if(documentType==='national_id'&&!documentNumber) return error('National ID number is required.',422);
     const prior=await env.DB.prepare(`SELECT id,status FROM account_kyc WHERE user_id=?`).bind(user.id).first();
     if (prior && prior.status==='approved') return error('Your KYC is already approved. Contact support if your details need updating.',409);
     const kycId=prior?.id||crypto.randomUUID();
     const companyTin=accountType==='label'?String(form.get('company_tin')||'').trim().slice(0,80)||null:null;
     const personalTin=accountType==='label'?String(form.get('personal_tin')||'').trim().slice(0,80)||null:null;
-    await env.DB.prepare(`INSERT INTO account_kyc(id,user_id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,status,provider_status,submitted_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,'pending','not_configured',datetime('now'),datetime('now')) ON CONFLICT(user_id) DO UPDATE SET account_type=excluded.account_type,legal_name=excluded.legal_name,country=excluded.country,date_of_birth=excluded.date_of_birth,company_name=excluded.company_name,company_tin=excluded.company_tin,personal_tin=excluded.personal_tin,status='pending',provider_status='not_configured',reviewer_note=NULL,reviewer_user_id=NULL,submitted_at=datetime('now'),updated_at=datetime('now')`)
-      .bind(kycId,user.id,accountType,legalName,String(form.get('country')||'').trim().slice(0,80)||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin).run();
+    await env.DB.prepare(`INSERT INTO account_kyc(id,user_id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,document_type,document_number,status,provider_status,submitted_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending','not_configured',datetime('now'),datetime('now')) ON CONFLICT(user_id) DO UPDATE SET account_type=excluded.account_type,legal_name=excluded.legal_name,country=excluded.country,date_of_birth=excluded.date_of_birth,company_name=excluded.company_name,company_tin=excluded.company_tin,personal_tin=excluded.personal_tin,document_type=excluded.document_type,document_number=excluded.document_number,status='pending',provider_status='not_configured',reviewer_note=NULL,reviewer_user_id=NULL,submitted_at=datetime('now'),updated_at=datetime('now')`)
+      .bind(kycId,user.id,accountType,legalName,String(form.get('country')||'').trim().slice(0,80)||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin,documentType,documentNumber).run();
     const allowed=new Set(['image/jpeg','image/png','image/webp','application/pdf']);
     const fileSpecs=[['identity_document',form.get('identity_document')],['selfie',form.get('selfie')]];
     for (const [kind,file] of fileSpecs) {
@@ -1686,7 +1696,7 @@ async function identityRoute(request, env, path) {
   if (path === '/api/admin/kyc' || path.startsWith('/api/admin/kyc/')) {
     if (!admin || !adminHasRank(admin,'super_admin')) return error('Super Admin access required.',403);
     if (request.method==='GET' && path==='/api/admin/kyc') {
-      const rows=await env.DB.prepare(`SELECT k.id,k.user_id,k.account_type,k.legal_name,k.country,k.company_name,k.company_tin,k.personal_tin,k.status,k.provider_status,k.submitted_at,u.email FROM account_kyc k LEFT JOIN auth_users u ON u.id=k.user_id ORDER BY datetime(k.submitted_at) DESC LIMIT 300`).all();
+      const rows=await env.DB.prepare(`SELECT k.id,k.user_id,k.account_type,k.legal_name,k.country,k.company_name,k.company_tin,k.personal_tin,k.document_type,k.document_number,k.status,k.provider_status,k.submitted_at,u.email FROM account_kyc k LEFT JOIN auth_users u ON u.id=k.user_id ORDER BY datetime(k.submitted_at) DESC LIMIT 300`).all();
       return json({success:true,applications:rows.results||[]});
     }
     const m=path.match(/^\/api\/admin\/kyc\/([^/]+)\/(decision|files)$/);
