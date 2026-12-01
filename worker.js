@@ -1601,6 +1601,119 @@ async function completePaidArtistSignup(env, reference, status, transactionId, a
   return {matched:true,changed:false,reason:"non_success_status"};
 }
 
+
+// Private KYC, contact details and notification preferences.
+async function ensureIdentitySchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS account_kyc (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, account_type TEXT NOT NULL,
+    legal_name TEXT NOT NULL, country TEXT, date_of_birth TEXT, company_name TEXT,
+    company_tin TEXT, personal_tin TEXT, status TEXT NOT NULL DEFAULT 'pending',
+    provider_status TEXT NOT NULL DEFAULT 'not_configured', provider_reference TEXT,
+    reviewer_user_id TEXT, reviewer_note TEXT, submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
+    reviewed_at TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS account_kyc_files (
+    id TEXT PRIMARY KEY, kyc_id TEXT NOT NULL, user_id TEXT NOT NULL, file_kind TEXT NOT NULL,
+    object_key TEXT NOT NULL, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS account_contact_preferences (
+    user_id TEXT PRIMARY KEY, whatsapp_number TEXT, sms_number TEXT, payment_number TEXT,
+    notify_payment INTEGER NOT NULL DEFAULT 1, notify_subscription INTEGER NOT NULL DEFAULT 1,
+    notify_reports INTEGER NOT NULL DEFAULT 1, notify_news INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS account_kyc_audit (
+    id TEXT PRIMARY KEY, kyc_id TEXT NOT NULL, actor_user_id TEXT NOT NULL,
+    action TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+}
+
+async function identityRoute(request, env, path) {
+  const user = await currentUser(request, env);
+  if (!user) return error('Sign in is required.', 401);
+  await ensureIdentitySchema(env);
+  const admin = await getAdmin(env, user);
+  const isLabel = Boolean(await getLabelForUser(env, user.id));
+  const artist = await env.DB.prepare(`SELECT id FROM artists WHERE user_id=? LIMIT 1`).bind(user.id).first().catch(()=>null);
+  const accountType = admin ? 'admin' : (isLabel ? 'label' : (artist ? 'artist' : ''));
+  if (!accountType) return error('KYC is available to artists, label owners and administrators only.', 403);
+
+  if (path === '/api/identity/profile' && request.method === 'GET') {
+    const [kyc, contact] = await Promise.all([
+      env.DB.prepare(`SELECT id,account_type,legal_name,country,date_of_birth,company_name,status,provider_status,submitted_at,reviewed_at,reviewer_note FROM account_kyc WHERE user_id=?`).bind(user.id).first(),
+      env.DB.prepare(`SELECT whatsapp_number,sms_number,payment_number,notify_payment,notify_subscription,notify_reports,notify_news FROM account_contact_preferences WHERE user_id=?`).bind(user.id).first()
+    ]);
+    return json({success:true,account_type:accountType,kyc,contact:contact||{}});
+  }
+  if (path === '/api/identity/contact' && request.method === 'POST') {
+    const b=await readBody(request);
+    const clean=(v)=>String(v||'').trim().slice(0,40)||null;
+    await env.DB.prepare(`INSERT INTO account_contact_preferences(user_id,whatsapp_number,sms_number,payment_number,notify_payment,notify_subscription,notify_reports,notify_news,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(user_id) DO UPDATE SET whatsapp_number=excluded.whatsapp_number,sms_number=excluded.sms_number,payment_number=excluded.payment_number,notify_payment=excluded.notify_payment,notify_subscription=excluded.notify_subscription,notify_reports=excluded.notify_reports,notify_news=excluded.notify_news,updated_at=datetime('now')`)
+      .bind(user.id,clean(b.whatsapp_number),clean(b.sms_number),clean(b.payment_number),b.notify_payment===false?0:1,b.notify_subscription===false?0:1,b.notify_reports===false?0:1,b.notify_news===false?0:1).run();
+    return json({success:true,message:'Contact details and preferences saved. Phone ownership verification is not enabled yet; changing a number does not verify it.'});
+  }
+  if (path === '/api/identity/kyc' && request.method === 'POST') {
+    if (!env.KYC_BUCKET) return error('Private KYC storage is not configured.',503);
+    const form=await request.formData();
+    const legalName=String(form.get('legal_name')||'').trim().slice(0,160);
+    if (legalName.length<2) return error('Enter your legal name.',422);
+    const prior=await env.DB.prepare(`SELECT id,status FROM account_kyc WHERE user_id=?`).bind(user.id).first();
+    if (prior && prior.status==='approved') return error('Your KYC is already approved. Contact support if your details need updating.',409);
+    const kycId=prior?.id||crypto.randomUUID();
+    const companyTin=accountType==='label'?String(form.get('company_tin')||'').trim().slice(0,80)||null:null;
+    const personalTin=accountType==='label'?String(form.get('personal_tin')||'').trim().slice(0,80)||null:null;
+    await env.DB.prepare(`INSERT INTO account_kyc(id,user_id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,status,provider_status,submitted_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,'pending','not_configured',datetime('now'),datetime('now')) ON CONFLICT(user_id) DO UPDATE SET account_type=excluded.account_type,legal_name=excluded.legal_name,country=excluded.country,date_of_birth=excluded.date_of_birth,company_name=excluded.company_name,company_tin=excluded.company_tin,personal_tin=excluded.personal_tin,status='pending',provider_status='not_configured',reviewer_note=NULL,reviewer_user_id=NULL,submitted_at=datetime('now'),updated_at=datetime('now')`)
+      .bind(kycId,user.id,accountType,legalName,String(form.get('country')||'').trim().slice(0,80)||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin).run();
+    const allowed=new Set(['image/jpeg','image/png','image/webp','application/pdf']);
+    const fileSpecs=[['identity_document',form.get('identity_document')],['selfie',form.get('selfie')]];
+    for (const [kind,file] of fileSpecs) {
+      if (!file || typeof file.arrayBuffer!=='function' || !file.size) continue;
+      if (!allowed.has(file.type) || file.size>10*1024*1024) return error('Upload an ID image/PDF and selfie image, each no larger than 10 MB.',422);
+      if (kind==='selfie' && file.type==='application/pdf') return error('Selfie must be an image file.',422);
+      const key=`kyc/${user.id}/${kycId}/${kind}-${crypto.randomUUID()}`;
+      await env.KYC_BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type},customMetadata:{userId:user.id,kycId,kind}});
+      await env.DB.prepare(`INSERT INTO account_kyc_files(id,kyc_id,user_id,file_kind,object_key,content_type,size_bytes) VALUES(?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),kycId,user.id,kind,key,file.type,file.size).run();
+    }
+    const counts=await env.DB.prepare(`SELECT COUNT(DISTINCT file_kind) AS n FROM account_kyc_files WHERE kyc_id=?`).bind(kycId).first();
+    if ((counts?.n||0)<2) return error('Both an identity document and a selfie are required. Your uploaded file is kept privately; submit both files.',422);
+    await env.DB.prepare(`INSERT INTO account_kyc_audit(id,kyc_id,actor_user_id,action,note) VALUES(?,?,?,'submitted','User submitted KYC documents')`).bind(crypto.randomUUID(),kycId,user.id).run();
+    return json({success:true,status:'pending',provider_status:'not_configured',message:'KYC submitted for Super Admin review. Automatic document checks are not active until the identity provider is configured.'});
+  }
+  if (path === '/api/admin/kyc' || path.startsWith('/api/admin/kyc/')) {
+    if (!admin || !adminHasRank(admin,'super_admin')) return error('Super Admin access required.',403);
+    if (request.method==='GET' && path==='/api/admin/kyc') {
+      const rows=await env.DB.prepare(`SELECT k.id,k.user_id,k.account_type,k.legal_name,k.country,k.company_name,k.company_tin,k.personal_tin,k.status,k.provider_status,k.submitted_at,u.email FROM account_kyc k LEFT JOIN auth_users u ON u.id=k.user_id ORDER BY datetime(k.submitted_at) DESC LIMIT 300`).all();
+      return json({success:true,applications:rows.results||[]});
+    }
+    const m=path.match(/^\/api\/admin\/kyc\/([^/]+)\/(decision|files)$/);
+    if (!m) return error('Not found.',404);
+    const kycId=m[1];
+    if (m[2]==='files' && request.method==='GET') {
+      const rows=await env.DB.prepare(`SELECT id,file_kind,object_key,content_type,size_bytes FROM account_kyc_files WHERE kyc_id=?`).bind(kycId).all();
+      const out=[];
+      for (const f of rows.results||[]) { const obj=await env.KYC_BUCKET.get(f.object_key); if(!obj) continue; const bytes=await obj.arrayBuffer(); let binary=''; for(const x of new Uint8Array(bytes)) binary+=String.fromCharCode(x); out.push({kind:f.file_kind,content_type:f.content_type,data_url:`data:${f.content_type};base64,${btoa(binary)}`}); }
+      return json({success:true,files:out});
+    }
+    if (m[2]==='decision' && request.method==='POST') {
+      const b=await readBody(request); const action=String(b.action||'');
+      if (!['approve','reject','request_info','revoke'].includes(action)) return error('Invalid KYC decision.',422);
+      const row=await env.DB.prepare(`SELECT id FROM account_kyc WHERE id=?`).bind(kycId).first(); if(!row) return error('KYC application not found.',404);
+      const status=action==='approve'?'approved':action==='revoke'?'revoked':action==='reject'?'rejected':'more_info';
+      const note=String(b.note||'').trim().slice(0,1000)||null;
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE account_kyc SET status=?,reviewer_user_id=?,reviewer_note=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=?`).bind(status,user.id,note,kycId),
+        env.DB.prepare(`INSERT INTO account_kyc_audit(id,kyc_id,actor_user_id,action,note) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),kycId,user.id,action,note)
+      ]);
+      return json({success:true,status,message:`KYC status updated to ${status}.`});
+    }
+  }
+  return error('Method not allowed.',405);
+}
+
 async function authRoute(request, env, path) {
   const url = new URL(request.url);
 
@@ -1729,8 +1842,15 @@ async function authRoute(request, env, path) {
       metadata = JSON.parse(user.raw_user_meta_data || "{}");
     } catch {}
 
+    let identityKyc = null;
+    try {
+      await ensureIdentitySchema(env);
+      identityKyc = await env.DB.prepare(`SELECT status, provider_status FROM account_kyc WHERE user_id=? LIMIT 1`).bind(user.id).first();
+    } catch {}
+
     return json({
       authenticated: true,
+      identity_kyc: identityKyc,
       user: {
         id: user.id,
         email: user.email,
@@ -7287,6 +7407,8 @@ export default {
         response = await supportPublicRoute(request, env, path);
       } else if (path === "/api/admin/support/tickets" || path.startsWith("/api/admin/support/tickets/")) {
         response = await adminSupportRoute(request, env, path);
+      } else if (path.startsWith("/api/identity/") || path === "/api/admin/kyc" || path.startsWith("/api/admin/kyc/")) {
+        response = await identityRoute(request, env, path);
       } else if (path.startsWith("/api/auth/")) {
         response = await authRoute(request, env, path);
       } else if (path.startsWith("/api/db/")) {
