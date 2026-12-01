@@ -1129,27 +1129,53 @@ async function processFreeArtistUpgradeInvites(env) {
 
 // Monthly engagement and accountability emails. Every campaign is keyed by
 // recipient + reporting month so a repeated Cron invocation cannot duplicate it.
+const MONTHLY_EMAIL_DAILY_BUDGET = 80; // Reserve 20 of Resend's 100 daily emails for transactional messages.
+
 async function ensureMonthlyEmailLog(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS monthly_email_dispatches (
     campaign TEXT NOT NULL, recipient_id TEXT NOT NULL, report_month TEXT NOT NULL,
     sent_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (campaign, recipient_id, report_month)
   )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS monthly_email_daily_budget (
+    send_date TEXT PRIMARY KEY, reserved_count INTEGER NOT NULL DEFAULT 0
+  )`).run();
 }
 
+// Returns 'sent', 'skipped' (already delivered), or 'limit' (daily batch full).
+// A D1 counter reserves a slot before calling Resend so overlapping Cron runs
+// cannot exceed the monthly-campaign budget.
 async function sendMonthlyCampaignEmail(env, campaign, recipientId, reportMonth, to, subject, text, html) {
-  if (!to || !String(to).trim()) return false;
+  if (!to || !String(to).trim()) return 'skipped';
   const claim = await env.DB.prepare(`INSERT OR IGNORE INTO monthly_email_dispatches(campaign,recipient_id,report_month) VALUES(?,?,?)`)
     .bind(campaign, String(recipientId), reportMonth).run();
-  if (Number(claim?.meta?.changes || 0) !== 1) return false;
+  if (Number(claim?.meta?.changes || 0) !== 1) return 'skipped';
+
+  const reserve = await env.DB.prepare(`
+    INSERT OR IGNORE INTO monthly_email_daily_budget(send_date,reserved_count)
+    VALUES(date('now'),0)
+  `).run();
+  const slot = await env.DB.prepare(`
+    UPDATE monthly_email_daily_budget SET reserved_count=reserved_count+1
+    WHERE send_date=date('now') AND reserved_count < ?
+  `).bind(MONTHLY_EMAIL_DAILY_BUDGET).run();
+  if (Number(slot?.meta?.changes || 0) !== 1) {
+    await env.DB.prepare(`DELETE FROM monthly_email_dispatches WHERE campaign=? AND recipient_id=? AND report_month=?`)
+      .bind(campaign, String(recipientId), reportMonth).run();
+    return 'limit';
+  }
+
   try {
     await sendResendEmail(env, { to, subject, text, html });
-    return true;
+    return 'sent';
   } catch (e) {
     console.error('Monthly email failed:', campaign, recipientId, e.message);
-    await env.DB.prepare(`DELETE FROM monthly_email_dispatches WHERE campaign=? AND recipient_id=? AND report_month=?`)
-      .bind(campaign, String(recipientId), reportMonth).run().catch(() => {});
-    return false;
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM monthly_email_dispatches WHERE campaign=? AND recipient_id=? AND report_month=?`)
+        .bind(campaign, String(recipientId), reportMonth),
+      env.DB.prepare(`UPDATE monthly_email_daily_budget SET reserved_count=MAX(0,reserved_count-1) WHERE send_date=date('now')`)
+    ]).catch(() => {});
+    return 'skipped';
   }
 }
 
@@ -1204,7 +1230,8 @@ async function processMonthlyArtistReports(env) {
     const subject = `Your NileSoniQ ${monthRow.report_month} artist performance report`;
     const text = `Hello ${name},\n\nHere is your NileSoniQ performance report for ${monthRow.report_month}.\nApproved-song plays: ${plays}\nApproved-song downloads: ${downloads}\nQualified streaming earnings: ${money(row.play_earnings)}\nQualified download earnings: ${money(row.download_earnings)}\nTotal qualified earnings: ${money(earnings)}\nCurrent package: ${packageName}\n\nQualified earnings are calculated from eligible activity and may differ from your available or withdrawable balance shown in your dashboard.\n\nThank you for being part of NileSoniQ. Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, visit your artist dashboard to compare paid package benefits and Song Boost options.\nhttps://nilesoniq.com/`;
     const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Your monthly artist report</h2><p>Hello ${safeName}, here is your performance for <strong>${monthRow.report_month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song plays</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${plays.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Approved-song downloads</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${downloads.toLocaleString('en-US')}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified streaming earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(row.play_earnings)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Qualified download earnings</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(row.download_earnings)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Total qualified earnings</td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(earnings)}</strong></td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Current package</td><td style="padding:8px;border-bottom:1px solid #ddd">${safePackage}</td></tr></table><p>Keep uploading quality music, sharing your songs and engaging your listeners. If you are on the Free package, compare paid package benefits and Song Boost options from your artist dashboard.</p><p><a href="https://nilesoniq.com/" style="display:inline-block;background:#ff7a00;color:#fff;padding:12px 18px;text-decoration:none;border-radius:6px">Open artist dashboard</a></p><p>Thank you for growing with NileSoniQ.</p></div>`;
-    await sendMonthlyCampaignEmail(env,'artist_monthly_report',row.artist_id,monthRow.report_month,row.email,subject,text,html);
+    const dispatch = await sendMonthlyCampaignEmail(env,'artist_monthly_report',row.artist_id,monthRow.report_month,row.email,subject,text,html);
+    if (dispatch === 'limit') break;
   }
 }
 
@@ -1231,7 +1258,8 @@ async function processMonthlyAdminAccountability(env) {
     const text = `Hello ${rank},\n\nHere is your NileSoniQ accountability report for ${monthRow.report_month}.\nAdmin rank: ${rank}\nArtists referred (all-time): ${Number(referrals?.total||0)}\nArtists with package commissions this month: ${Number(totals?.package_artists||0)}\nPackage commissions: ${money(totals?.package_commission)}\nStreaming commissions: ${money(totals?.streaming_commission)}\nTotal commissions earned: ${money(totals?.total_commission)}\n\nThank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.`;
     const safeRank = htmlEscape(rank);
     const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:620px"><h2>Your monthly admin accountability</h2><p>Hello ${safeRank}, here is your report for <strong>${monthRow.report_month}</strong>.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists referred (all-time)</td><td style="padding:8px;border-bottom:1px solid #ddd">${Number(referrals?.total||0)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Artists with package commissions this month</td><td style="padding:8px;border-bottom:1px solid #ddd">${Number(totals?.package_artists||0)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Package commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(totals?.package_commission)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd">Streaming commissions</td><td style="padding:8px;border-bottom:1px solid #ddd">${money(totals?.streaming_commission)}</td></tr><tr><td style="padding:8px;border-bottom:1px solid #ddd"><strong>Total commissions earned</strong></td><td style="padding:8px;border-bottom:1px solid #ddd"><strong>${money(totals?.total_commission)}</strong></td></tr></table><p>Thank you for your work. Keep supporting artists, completing your assigned responsibilities and helping NileSoniQ grow. Your consistency and service matter.</p></div>`;
-    await sendMonthlyCampaignEmail(env,'admin_monthly_accountability',admin.id,monthRow.report_month,admin.email,`NileSoniQ admin accountability — ${monthRow.report_month}`,text,html);
+    const dispatch = await sendMonthlyCampaignEmail(env,'admin_monthly_accountability',admin.id,monthRow.report_month,admin.email,`NileSoniQ admin accountability — ${monthRow.report_month}`,text,html);
+    if (dispatch === 'limit') break;
   }
 }
 
@@ -1266,19 +1294,18 @@ async function processMonthlyFanEmails(env) {
     const html = subscribed
       ? `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Thank you for supporting artists!</h2><p>Your artist subscription support helps independent musicians grow. Visit NileSoniQ to enjoy new music and manage your active subscriptions.</p><p><a href="https://nilesoniq.com/">Visit NileSoniQ</a></p><p>You are receiving this because you opted in to NileSoniQ email updates. You can change your email preferences in your account.</p></div>`
       : `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Support the artists you enjoy</h2><p>Discover more music on NileSoniQ and subscribe to the artist pages you love. Your support helps independent musicians grow.</p><p><a href="https://nilesoniq.com/">Discover artists on NileSoniQ</a></p><p>You are receiving this because you opted in to NileSoniQ email updates. You can change your email preferences in your account.</p></div>`;
-    await sendMonthlyCampaignEmail(env,subscribed?'fan_subscriber_monthly':'fan_non_subscriber_monthly',fan.id,monthRow.report_month,fan.email,subject,text,html);
+    const dispatch = await sendMonthlyCampaignEmail(env,subscribed?'fan_subscriber_monthly':'fan_non_subscriber_monthly',fan.id,monthRow.report_month,fan.email,subject,text,html);
+    if (dispatch === 'limit') break;
   }
 }
 
 async function processMonthlyEmailCampaigns(env) {
-  const now = new Date();
-  const day = now.getUTCDate();
-  const lastDay = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,0)).getUTCDate();
-  if (day === 1) {
-    await processMonthlyArtistReports(env);
-    await processMonthlyAdminAccountability(env);
-    await processMonthlyFanEmails(env);
-  }
+  // Run on the daily Cron, not only on the 1st. Each campaign resumes from
+  // its D1 delivery log and the 80-message daily budget until all recipients
+  // for the previous reporting month have been processed.
+  await processMonthlyArtistReports(env);
+  await processMonthlyAdminAccountability(env);
+  await processMonthlyFanEmails(env);
 }
 
 async function processArtistPackageExpiryReminders(env) {
