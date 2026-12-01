@@ -6897,7 +6897,7 @@ async function songSharePreview(request, env, url) {
   }
   const html = await assetResponse.text();
   const title = `${song.title || "Song"} — ${song.artist || "NileSoniq"}`;
-  const description = `Listen to ${song.title || "this song"} by ${song.artist || "this artist"} on NileSoniq.`;
+  const description = "Get this song on NileSoniQ — Uganda’s first home for discovering, streaming and downloading music. Enjoy the sound of Uganda, discover new artists and support the music you love!";
   // Artwork URLs may be stored as absolute URLs or site-relative R2/API paths.
   // Resolve relative paths to absolute HTTPS URLs so WhatsApp can fetch them.
   const image = song ? absolutePublicImage(song.cover_url) : "https://nilesoniq.com/favicon.png";
