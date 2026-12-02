@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
-<title>NileSoniq — Ugandan Music Platform</title>
+<title>NileSoniQ — African Music Streaming, Artists &amp; Discovery</title>
 
 <meta name="description"
-content="NileSoniq is an artist-first Ugandan music platform where listeners can stream approved songs, discover artists, explore releases, and read original music stories.">
+content="NileSoniQ connects African artists and listeners through music streaming, downloads, artist profiles, music discovery and entertainment news.">
 <link rel="canonical" href="https://nilesoniq.com/">
 <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
@@ -15,12 +15,12 @@ content="NileSoniq is an artist-first Ugandan music platform where listeners can
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="NileSoniq">
-<meta property="og:title" content="NileSoniq — Ugandan Music Platform">
-<meta property="og:description" content="Discover and stream music from Ugandan artists on NileSoniq.">
+<meta property="og:title" content="NileSoniQ — African Music Streaming, Artists &amp; Discovery">
+<meta property="og:description" content="Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.">
 <meta property="og:image" content="https://nilesoniq.com/favicon.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="NileSoniq — Ugandan Music Platform">
-<meta name="twitter:description" content="Discover and stream music from Ugandan artists on NileSoniq.">
+<meta name="twitter:title" content="NileSoniQ — African Music Streaming, Artists &amp; Discovery">
+<meta name="twitter:description" content="Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.">
 <meta name="twitter:image" content="https://nilesoniq.com/favicon.png">
 
 
@@ -2315,16 +2315,16 @@ Logout
 <div class="hero-box">
 
 <div class="badge">
-● ORIGINAL UGANDAN MUSIC
+● AFRICAN MUSIC &amp; ARTISTS
 </div>
 
 <h1>
-Uganda's music,
+African music,
 <span>all in one place.</span>
 </h1>
 
 <p>
-Discover artists from Uganda and beyond.
+Discover artists from Uganda and across Africa.
 Stream music, support artists and help African music reach
 the world.
 </p>
@@ -2601,11 +2601,11 @@ Loading artists...
 <div class="container">
 <div class="dashboard-header"><h1>About NileSoniq</h1><p>Learn more about NileSoniq and our mission.</p></div>
 <div class="dashboard-card" style="line-height:1.7;">
-<h2>Welcome to NileSoniq - An Artist-First Ugandan Music Platform</h2>
+<h2>Welcome to NileSoniQ - An African Digital Music Platform</h2>
 <p>NileSoniQ is an African digital music platform that connects artists and listeners through music streaming, downloads, artist profiles, music discovery and entertainment news. It gives artists tools to share and promote their music while helping listeners discover music from Uganda and across Africa.</p>
-<h3>Who We Are</h3><p>We are a team of Ugandan music lovers, developers, and artists based in Kampala. We built NileSoniq to help local artists share their music and reach more listeners.</p>
+<h3>Who We Are</h3><p>NileSoniQ brings artists and listeners together through music streaming, downloads, artist profiles, music discovery and entertainment news, with a focus on music from Uganda and across Africa.</p>
 <h3>Our Platform</h3><p>NileSoniq hosts original music uploaded directly by artists who own the rights to their work.</p>
-<h3>What Makes Us Different</h3><p><strong>Artist-First:</strong> Artists upload their music and keep ownership.</p><p><strong>Fair Play Counting:</strong> A play is counted after 30 seconds of listening.</p><p><strong>No Piracy:</strong> Uploaded content is reviewed and approved.</p><p><strong>Supporting Local:</strong> We focus on promoting Ugandan talent.</p>
+<h3>What Makes Us Different</h3><p><strong>Artist-First:</strong> Artists upload their music and keep ownership.</p><p><strong>Fair Play Counting:</strong> A play is counted after 30 seconds of listening.</p><p><strong>No Piracy:</strong> Uploaded content is reviewed and approved.</p><p><strong>Celebrating African Music:</strong> We help artists share their work and connect with listeners across Africa and beyond.</p>
 <h3>Our Vision</h3><p>To become a leading platform for original African music where artists can reach fans and build their audiences.</p>
 <p style="color:#aaa;margin-bottom:0;">NileSoniQ<br>Ogwokmu Patrick, Chief Executive Officer<br>Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda</p>
 </div></div></section>
@@ -3774,7 +3774,7 @@ NILE SONIQ
 </div>
 
 <div style="font-size:12px;margin-top:5px;">
-Ugandan music, all in one place.
+African music, all in one place.
 </div>
 
 </div>
@@ -8292,7 +8292,7 @@ function closePublicSongPage(updateUrl=true){
   document.body.style.overflow = "";
   if(updateUrl && /^\/song\//i.test(window.location.pathname)){
     window.history.pushState({page:"home"},"","/");
-    document.title = "NileSoniq — Ugandan Music Platform";
+    document.title = "NileSoniQ — African Music Streaming, Artists & Discovery";
   }
 }
 
@@ -8697,11 +8697,11 @@ function closeArtistProfile(){
 
   if(isShortPublicRoute()){
     window.history.pushState({},"", "/");
-    document.title = "NileSoniq — Ugandan Music Platform";
+    document.title = "NileSoniQ — African Music Streaming, Artists & Discovery";
     const canonical = document.querySelector('link[rel="canonical"]');
     if(canonical) canonical.href = "https://nilesoniq.com/";
     const description = document.querySelector('meta[name="description"]');
-    if(description) description.content = "Discover and stream music from Ugandan artists on NileSoniq.";
+    if(description) description.content = "NileSoniQ connects African artists and listeners through music streaming, downloads, artist profiles, music discovery and entertainment news.";
     showPage("home");
   }
 }
@@ -10554,7 +10554,7 @@ function renderNewsArticles(articles){
 
   if(container){
     if(!items.length){
-      container.innerHTML=`<div class="dashboard-card" style="grid-column:1 / -1;line-height:1.7;text-align:center;"><h2 style="margin-top:0;">The NileSoniq Newsroom</h2><p>Original music stories, artist features, release updates, interviews, and Ugandan music news will appear here.</p></div>`;
+      container.innerHTML=`<div class="dashboard-card" style="grid-column:1 / -1;line-height:1.7;text-align:center;"><h2 style="margin-top:0;">The NileSoniq Newsroom</h2><p>Original music stories, artist features, release updates, interviews, and African music news will appear here.</p></div>`;
     }else{
       container.innerHTML=items.map(article=>{
         const image=article.image_url ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(article.title || "NileSoniq News")}" loading="lazy" style="width:100%;height:190px;object-fit:cover;border-radius:12px;margin-bottom:2px;">` : "";
