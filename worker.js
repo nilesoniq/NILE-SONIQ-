@@ -6964,9 +6964,39 @@ async function artistSharePreview(request, env, url) {
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${htmlEscape(title)}">`,
     `<meta name="twitter:description" content="${htmlEscape(description)}">`,
-    `<meta name="twitter:image" content="${htmlEscape(image)}">`
+    `<meta name="twitter:image" content="${htmlEscape(image)}">`,
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"Person","name":name,"description":description,"image":image,"url":canonical}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
   return new Response(replaceSeoHead(html, tags), { status: assetResponse.status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+}
+
+async function newsSharePreview(request, env, url) {
+  if (request.method !== "GET" || !/^\/news\/[^/]+\/?$/i.test(url.pathname)) return null;
+  let slug="";
+  try { slug=decodeURIComponent(url.pathname.split("/")[2] || ""); } catch { return new Response(notFoundHtml(),{status:404,headers:{"Content-Type":"text/html; charset=utf-8","X-Robots-Tag":"noindex, follow"}}); }
+  let article=null;
+  try {
+    article=await env.DB.prepare(`SELECT id,title,slug,excerpt,content,image_url,published,published_at,created_at,updated_at FROM news WHERE published=1 AND lower(slug)=lower(?) LIMIT 1`).bind(slug).first();
+  } catch(e) {
+    console.error("News SEO lookup failed:",e.message);
+    return new Response("News page temporarily unavailable",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"}});
+  }
+  if(!article) return new Response(notFoundHtml(),{status:404,headers:{"Content-Type":"text/html; charset=utf-8","X-Robots-Tag":"noindex, follow"}});
+  const shell=await fetchVercelSiteShell(request,url);
+  if(!shell.ok) return new Response("NileSoniQ website temporarily unavailable",{status:502,headers:{"Content-Type":"text/plain; charset=utf-8"}});
+  const title=String(article.title||"NileSoniQ News").trim();
+  const canonical=`https://nilesoniq.com/news/${encodeURIComponent(String(article.slug||slug))}`;
+  const desc=String(article.excerpt||article.content||`Read ${title} on NileSoniQ.`).replace(/\\s+/g," ").trim().slice(0,155);
+  const image=absolutePublicImage(article.image_url);
+  const published=article.published_at||article.created_at||"";
+  const modified=article.updated_at||published;
+  const content=htmlEscape(article.content||article.excerpt||"").replace(/\\r?\\n/g,"<br>");
+  const articleHtml=`<main style="max-width:900px;margin:24px auto;padding:20px;color:#fff;font-family:Arial,sans-serif;line-height:1.75"><nav><a href="/" style="color:#ff8a2b">NileSoniQ</a> / <a href="/news" style="color:#ff8a2b">News</a></nav><article itemscope itemtype="https://schema.org/NewsArticle">${article.image_url?`<img itemprop="image" src="${htmlEscape(image)}" alt="${htmlEscape(title)}" style="width:100%;max-height:440px;object-fit:cover;border-radius:14px;margin:18px 0">`:""}<h1 itemprop="headline" style="font-size:clamp(28px,5vw,42px);line-height:1.2;margin:18px 0">${htmlEscape(title)}</h1>${published?`<time itemprop="datePublished" datetime="${htmlEscape(published)}">${htmlEscape(String(published).slice(0,10))}</time>`:""}${article.excerpt?`<p itemprop="description" style="font-size:1.1em;color:#ddd;margin:16px 0">${htmlEscape(article.excerpt)}</p>`:""}<div itemprop="articleBody" style="margin-top:20px">${content}</div></article><p style="margin-top:28px"><a href="/news" style="color:#ff8a2b">← Back to NileSoniQ News</a></p></main>`;
+  const schema={"@context":"https://schema.org","@type":"NewsArticle","headline":title,"description":desc,"image":article.image_url?[image]:undefined,"datePublished":published||undefined,"dateModified":modified||undefined,"mainEntityOfPage":canonical,"publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}};
+  const tags=[`<title>${htmlEscape(title)} | NileSoniQ News</title>`,`<meta name="description" content="${htmlEscape(desc)}">`,`<link rel="canonical" href="${htmlEscape(canonical)}">`,`<meta name="robots" content="index,follow,max-image-preview:large">`,`<meta property="og:type" content="article">`,`<meta property="og:site_name" content="NileSoniQ">`,`<meta property="og:title" content="${htmlEscape(title)}">`,`<meta property="og:description" content="${htmlEscape(desc)}">`,`<meta property="og:url" content="${htmlEscape(canonical)}">`,`<meta property="og:image" content="${htmlEscape(image)}">`,`<meta name="twitter:card" content="summary_large_image">`,`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`].join("\\n");
+  let output=replaceSeoHead(await shell.text(),tags);
+  output=output.replace(/<body([^>]*)>/i,`<body$1>${articleHtml}`);
+  return new Response(output,{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=300"}});
 }
 
 async function dynamicSitemap(request, env, url) {
@@ -7500,6 +7530,9 @@ export default {
         if (!response) response = error("Method not allowed", 405);
       } else if (path.startsWith("/artist/")) {
         response = await artistSharePreview(request, env, url);
+        if (!response) response = error("Method not allowed", 405);
+      } else if (path.startsWith("/news/")) {
+        response = await newsSharePreview(request, env, url);
         if (!response) response = error("Method not allowed", 405);
       } else if (path.startsWith("/song/")) {
         response = await songSharePreview(request, env, url);
