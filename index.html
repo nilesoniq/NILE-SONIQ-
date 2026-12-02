@@ -2232,6 +2232,10 @@ footer{
 <!-- Google AdSense -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7433567580005502"
      crossorigin="anonymous"></script>
+
+<script type="application/ld+json" id="nilesoniq-website-schema">
+{"@context":"https://schema.org","@type":"WebSite","@id":"https://nilesoniq.com/#website","url":"https://nilesoniq.com/","name":"NileSoniQ","alternateName":["Nile SoniQ","NileSoniq","Nilesoniq"],"description":"NileSoniQ is an African digital music platform for artist profiles, music streaming, downloads, discovery and entertainment news.","publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}}
+</script>
 </head>
 
 <body>
@@ -10558,7 +10562,7 @@ function renderNewsArticles(articles){
     }else{
       container.innerHTML=items.map(article=>{
         const image=article.image_url ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(article.title || "NileSoniq News")}" loading="lazy" style="width:100%;height:190px;object-fit:cover;border-radius:12px;margin-bottom:2px;">` : "";
-        return `<article class="dashboard-card news-card"><a href="/news/${encodeURIComponent(article.slug)}" onclick="openNewsArticle('${escapeAttribute(article.slug)}');return false;" style="color:inherit;text-decoration:none;">${image}<div class="news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="news-excerpt">${escapeHtml(article.excerpt || "")}</div><div class="news-read">Read article →</div></a></article>`;
+        return `<article class="dashboard-card news-card"><a href="/news/${encodeURIComponent(article.slug)}"  style="color:inherit;text-decoration:none;">${image}<div class="news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="news-excerpt">${escapeHtml(article.excerpt || "")}</div><div class="news-read">Read article →</div></a></article>`;
       }).join("");
     }
   }
@@ -10571,7 +10575,7 @@ function renderNewsArticles(articles){
         const image=article.image_url
           ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(article.title || "NileSoniQ News")}" loading="lazy">`
           : `<div class="home-news-image-placeholder" aria-hidden="true">N</div>`;
-        return `<article class="home-news-card"><a href="/news/${encodeURIComponent(article.slug)}" onclick="openNewsArticle('${escapeAttribute(article.slug)}');return false;">${image}<div class="home-news-card-content"><div class="home-news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="home-news-excerpt">${escapeHtml(article.excerpt || "Read the latest update from NileSoniQ.")}</div><div class="home-news-read">Read article →</div></div></a></article>`;
+        return `<article class="home-news-card"><a href="/news/${encodeURIComponent(article.slug)}" >${image}<div class="home-news-card-content"><div class="home-news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(article.title || "Untitled News")}</h3><div class="home-news-excerpt">${escapeHtml(article.excerpt || "Read the latest update from NileSoniQ.")}</div><div class="home-news-read">Read article →</div></div></a></article>`;
       }).join("");
     }
   }
@@ -10636,11 +10640,8 @@ async function loadNews(){
 }
 
 function openNewsArticle(slug){
-  const url=`/news/${encodeURIComponent(slug)}`;
-  history.pushState({newsSlug:slug},"",url);
-  const article=window.__nileNewsRegistry?.[String(slug)];
-  if(article) showNewsArticleModal(article);
-  else loadNewsArticleBySlug(slug);
+  // Load the Worker-rendered public article URL, which includes crawlable article text and SEO metadata.
+  window.location.assign(`/news/${encodeURIComponent(slug)}`);
 }
 
 function showNewsArticleModal(article){
