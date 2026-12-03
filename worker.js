@@ -6991,7 +6991,38 @@ async function newsSharePreview(request, env, url) {
   const published=article.published_at||article.created_at||"";
   const modified=article.updated_at||published;
   const content=htmlEscape(article.content||article.excerpt||"").replace(/\\r?\\n/g,"<br>");
-  const articleHtml=`<main style="max-width:900px;margin:24px auto;padding:20px;color:#fff;font-family:Arial,sans-serif;line-height:1.75"><nav><a href="/" style="color:#ff8a2b">NileSoniQ</a> / <a href="/news" style="color:#ff8a2b">News</a></nav><article itemscope itemtype="https://schema.org/NewsArticle">${article.image_url?`<img itemprop="image" src="${htmlEscape(image)}" alt="${htmlEscape(title)}" style="width:100%;max-height:440px;object-fit:cover;border-radius:14px;margin:18px 0">`:""}<h1 itemprop="headline" style="font-size:clamp(28px,5vw,42px);line-height:1.2;margin:18px 0">${htmlEscape(title)}</h1>${published?`<time itemprop="datePublished" datetime="${htmlEscape(published)}">${htmlEscape(String(published).slice(0,10))}</time>`:""}${article.excerpt?`<p itemprop="description" style="font-size:1.1em;color:#ddd;margin:16px 0">${htmlEscape(article.excerpt)}</p>`:""}<div itemprop="articleBody" style="margin-top:20px">${content}</div></article><p style="margin-top:28px"><a href="/news" style="color:#ff8a2b">← Back to NileSoniQ News</a></p></main>`;
+  const articleHtml=`<style>
+  .ns-news-article-wrap{max-width:1040px;margin:0 auto;padding:34px 22px 72px;color:#f7f7f7;font-family:Arial,sans-serif}
+  .ns-news-breadcrumb{display:flex;align-items:center;gap:9px;margin:0 0 24px;color:#929292;font-size:13px;letter-spacing:.02em}
+  .ns-news-breadcrumb a,.ns-news-back{color:#ff7417;text-decoration:none;font-weight:700}
+  .ns-news-breadcrumb a:hover,.ns-news-back:hover{text-decoration:underline}
+  .ns-news-article{overflow:hidden;background:#111;border:1px solid #292929;border-radius:22px;box-shadow:0 18px 55px rgba(0,0,0,.24)}
+  .ns-news-article-head{padding:34px 42px 25px;border-bottom:1px solid #282828;background:linear-gradient(135deg,#191919,#101010)}
+  .ns-news-kicker{display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;color:#ff7417;font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  .ns-news-kicker:before{content:"";width:22px;height:2px;background:#ff7417}
+  .ns-news-title{max-width:850px;margin:0;color:#fff;font-size:clamp(30px,4.5vw,48px);line-height:1.12;letter-spacing:-.035em;font-weight:850}
+  .ns-news-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:19px;color:#a5a5a5;font-size:14px}
+  .ns-news-meta-dot{width:4px;height:4px;border-radius:50%;background:#ff7417}
+  .ns-news-hero{margin:0;padding:28px 42px 0}
+  .ns-news-hero img{display:block;width:100%;max-height:560px;aspect-ratio:16/9;object-fit:cover;border-radius:15px;background:#202020}
+  .ns-news-body{max-width:790px;margin:0 auto;padding:30px 42px 46px;color:#dedede;font-size:18px;line-height:1.9;overflow-wrap:anywhere}
+  .ns-news-excerpt{margin:0 0 25px;padding:0 0 23px;border-bottom:1px solid #292929;color:#f0f0f0;font-size:21px;line-height:1.65;font-weight:500}
+  .ns-news-copy{white-space:normal}
+  .ns-news-copy p{margin:0 0 1.35em}
+  .ns-news-copy br{content:"";display:block;margin-top:.55em}
+  .ns-news-footer{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:30px;padding-top:22px;border-top:1px solid #292929}
+  .ns-news-back{display:inline-flex;align-items:center;gap:9px;font-size:15px}
+  .ns-news-brand{color:#777;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+  @media(max-width:640px){.ns-news-article-wrap{padding:18px 12px 48px}.ns-news-breadcrumb{margin:0 7px 16px}.ns-news-article{border-radius:18px}.ns-news-article-head{padding:25px 21px 21px}.ns-news-title{font-size:clamp(27px,8vw,36px);line-height:1.16}.ns-news-meta{font-size:13px;margin-top:15px}.ns-news-hero{padding:18px 18px 0}.ns-news-hero img{aspect-ratio:4/3;max-height:430px;border-radius:12px}.ns-news-body{padding:23px 21px 30px;font-size:17px;line-height:1.82}.ns-news-excerpt{font-size:18px;line-height:1.6;margin-bottom:21px;padding-bottom:19px}.ns-news-footer{align-items:flex-start;flex-direction:column}}
+  </style>
+  <main class="ns-news-article-wrap"><nav class="ns-news-breadcrumb" aria-label="Breadcrumb"><a href="/">NileSoniQ</a><span>›</span><a href="/news">News</a><span>›</span><span>Article</span></nav>
+  <article class="ns-news-article" itemscope itemtype="https://schema.org/NewsArticle">
+    <header class="ns-news-article-head"><div class="ns-news-kicker">NileSoniQ News</div><h1 class="ns-news-title" itemprop="headline">${htmlEscape(title)}</h1><div class="ns-news-meta">${published?`<time itemprop="datePublished" datetime="${htmlEscape(published)}">${htmlEscape(String(published).slice(0,10))}</time>`:""}<span class="ns-news-meta-dot" aria-hidden="true"></span><span>News &amp; Entertainment</span></div></header>
+    ${article.image_url?`<figure class="ns-news-hero"><img itemprop="image" src="${htmlEscape(image)}" alt="${htmlEscape(title)}" fetchpriority="high"></figure>`:""}
+    <div class="ns-news-body">${article.excerpt?`<p class="ns-news-excerpt" itemprop="description">${htmlEscape(article.excerpt)}</p>`:""}<div class="ns-news-copy" itemprop="articleBody">${content}</div>
+      <footer class="ns-news-footer"><a class="ns-news-back" href="/news">← Back to all news</a><span class="ns-news-brand">NileSoniQ · African stories</span></footer>
+    </div>
+  </article></main>`;
   const schema={"@context":"https://schema.org","@type":"NewsArticle","headline":title,"description":desc,"image":article.image_url?[image]:undefined,"datePublished":published||undefined,"dateModified":modified||undefined,"mainEntityOfPage":canonical,"publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}};
   const tags=[`<title>${htmlEscape(title)} | NileSoniQ News</title>`,`<meta name="description" content="${htmlEscape(desc)}">`,`<link rel="canonical" href="${htmlEscape(canonical)}">`,`<meta name="robots" content="index,follow,max-image-preview:large">`,`<meta property="og:type" content="article">`,`<meta property="og:site_name" content="NileSoniQ">`,`<meta property="og:title" content="${htmlEscape(title)}">`,`<meta property="og:description" content="${htmlEscape(desc)}">`,`<meta property="og:url" content="${htmlEscape(canonical)}">`,`<meta property="og:image" content="${htmlEscape(image)}">`,`<meta name="twitter:card" content="summary_large_image">`,`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`].join("\\n");
   let output=replaceSeoHead(await shell.text(),tags);
