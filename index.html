@@ -9,6 +9,8 @@
 <meta name="description"
 content="NileSoniQ connects African artists and listeners through music streaming, downloads, artist profiles, music discovery and entertainment news.">
 <link rel="canonical" href="https://nilesoniq.com/">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
+<link rel="sitemap" type="application/xml" href="https://nilesoniq.com/sitemap.xml">
 <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.png">
@@ -4377,6 +4379,14 @@ async () => {
   setupSearch();
 
   await checkUser();
+
+  // News article URLs are server-rendered by the Cloudflare Worker with the
+  // article text and page-specific SEO metadata already in the HTML. Keep that
+  // crawlable page intact and avoid loading the full homepage over it.
+  const initialPath=window.location.pathname.replace(/\/+$/,"") || "/";
+  if(/^\/news\/[^/]+$/i.test(initialPath) && document.querySelector(".ns-news-article")){
+    return;
+  }
 
   await loadSongs();
 
@@ -10670,14 +10680,43 @@ function showNewsArticleModal(article){
 }
 
 async function loadNewsArticleBySlug(slug){
+  // A direct /news/{slug} request is rendered by the Cloudflare Worker.
+  // Do not replace that server-rendered, indexable article with a client modal.
+  if(document.querySelector(".ns-news-article")) return;
+
   try{
-    const {data,error}=await sb.from("news").select("id,title,slug,excerpt,content,image_url,published,published_at,created_at").eq("slug",slug).eq("published",true).maybeSingle();
-    if(error) throw error;
-    if(!data){ alert("News article not found."); history.pushState({},"","/news"); await loadNews(); return; }
+    // SPA/history fallback: read the published article from the same
+    // Cloudflare/D1 public API used by the News listing, not the retired
+    // Supabase client.
+    const params=new URLSearchParams({
+      select:"id,title,slug,excerpt,content,image_url,published,published_at,created_at",
+      "eq.slug":String(slug || ""),
+      "eq.published":"1",
+      limit:"1"
+    });
+    const response=await fetch(`/api/db/news?${params.toString()}`,{
+      method:"GET",
+      credentials:"include",
+      headers:{Accept:"application/json"},
+      cache:"no-store"
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok || result.error) throw new Error(result.error || `News request failed (HTTP ${response.status}).`);
+    const data=Array.isArray(result.data) ? result.data.find(article=>String(article.slug)===String(slug)) : null;
+    if(!data){
+      alert("News article not found.");
+      history.pushState({},"","/news");
+      await showPage("news",false);
+      await loadNews();
+      return;
+    }
     window.__nileNewsRegistry=window.__nileNewsRegistry||{};
     window.__nileNewsRegistry[String(slug)]=data;
     showNewsArticleModal(data);
-  }catch(error){ console.error(error); alert("Could not load this News article."); }
+  }catch(error){
+    console.error("News article load error:",error);
+    alert(error.message || "Could not load this News article.");
+  }
 }
 
 async function loadAdminNews(){
