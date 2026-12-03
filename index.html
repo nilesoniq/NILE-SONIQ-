@@ -1839,19 +1839,19 @@ footer{
 /* Homepage latest-news cards */
 #homeNewsSection{padding-top:38px;padding-bottom:42px;}
 .home-news-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;}
-.home-news-card{min-width:0;overflow:hidden;background:var(--card);border:1px solid var(--border);border-radius:17px;transition:border-color .2s,transform .2s;}
+.home-news-card{min-width:0;min-height:390px;overflow:hidden;background:var(--card);border:1px solid var(--border);border-radius:17px;transition:border-color .2s,transform .2s;}
 .home-news-card:hover{border-color:rgba(255,106,0,.55);transform:translateY(-3px);}
-.home-news-card a{display:flex;flex-direction:column;height:100%;color:inherit;text-decoration:none;}
+.home-news-card a{display:flex;flex-direction:column;height:100%;min-height:390px;color:inherit;text-decoration:none;}
 .home-news-card img,.home-news-image-placeholder{display:flex;width:100%;height:185px;object-fit:cover;background:#202020;}
 .home-news-image-placeholder{align-items:center;justify-content:center;background:radial-gradient(circle at 25% 20%,rgba(255,106,0,.2),transparent 42%),linear-gradient(135deg,#262626,#101010);color:var(--orange);font-size:38px;font-weight:950;}
-.home-news-card-content{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:9px;padding:17px;}
+.home-news-card-content{display:flex;flex:1;min-height:205px;flex-direction:column;align-items:flex-start;gap:9px;padding:17px;}
 .home-news-date{color:#999;font-size:11px;font-weight:700;letter-spacing:.045em;text-transform:uppercase;}
-.home-news-card h3{margin:0;font-size:17px;line-height:1.35;}
-.home-news-excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:#aaa;font-size:13px;line-height:1.65;}
-.home-news-read{margin-top:auto;padding-top:7px;color:var(--orange);font-size:13px;font-weight:850;}
+.home-news-card h3{margin:0;min-height:46px;font-size:17px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.home-news-excerpt{min-height:64px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:#aaa;font-size:13px;line-height:1.65;}
+.home-news-read{margin-top:auto;margin-top:auto;padding-top:7px;color:var(--orange);font-size:13px;font-weight:850;}
 .home-news-empty{grid-column:1/-1;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:22px;text-align:center;color:#aaa;}
 @media(max-width:760px){#newsPageContainer{gap:14px}.news-card-content{padding:15px}.news-card-featured>a{grid-template-columns:1fr;}.news-card-featured .news-card-media{min-height:0;aspect-ratio:16/9}.news-card-featured .news-card-content{padding:19px}.news-card-featured h3{font-size:25px}.home-news-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.home-news-card img,.home-news-image-placeholder{height:145px}.home-news-card-content{padding:13px}.home-news-card h3{font-size:15px}}
-@media(max-width:520px){#newsPageContainer{grid-template-columns:1fr;gap:15px;margin-top:14px}.news-card{border-radius:16px}.news-card-content{padding:14px}.news-card h3{font-size:19px}.news-excerpt{font-size:13px}.news-card-featured .news-card-content{padding:17px}.news-card-featured h3{font-size:24px}.news-card-placeholder{min-height:175px}.home-news-grid{grid-template-columns:1fr}.home-news-card a{display:grid;grid-template-columns:112px minmax(0,1fr);min-height:124px}.home-news-card img,.home-news-image-placeholder{grid-column:1;grid-row:1;width:112px;height:100%;min-height:124px}.home-news-card-content{grid-column:2;grid-row:1;padding:11px;gap:6px}.home-news-card h3{font-size:14px}.home-news-excerpt{font-size:12px;-webkit-line-clamp:3}.home-news-read{font-size:12px;padding-top:2px}}
+@media(max-width:520px){.home-news-card{min-height:0}.home-news-card a{min-height:132px}.home-news-card-content{min-height:0}.home-news-card h3{min-height:0}.home-news-excerpt{min-height:0}#newsPageContainer{grid-template-columns:1fr;gap:15px;margin-top:14px}.news-card{border-radius:16px}.news-card-content{padding:14px}.news-card h3{font-size:19px}.news-excerpt{font-size:13px}.news-card-featured .news-card-content{padding:17px}.news-card-featured h3{font-size:24px}.news-card-placeholder{min-height:175px}.home-news-grid{grid-template-columns:1fr}.home-news-card a{display:grid;grid-template-columns:112px minmax(0,1fr);min-height:124px}.home-news-card img,.home-news-image-placeholder{grid-column:1;grid-row:1;width:112px;height:100%;min-height:124px}.home-news-card-content{grid-column:2;grid-row:1;padding:11px;gap:6px}.home-news-card h3{font-size:14px}.home-news-excerpt{font-size:12px;-webkit-line-clamp:3}.home-news-read{margin-top:auto;font-size:12px;padding-top:2px}}
 
 /* NILESONIQ_COMPACT_AUTH */
 @media(max-width:600px){
@@ -4987,11 +4987,8 @@ async function updateUI(){
    NAVIGATION
 ========================================================= */
 
+let publicPageLoadToken = 0;
 async function showPage(page, updateUrl=true){
-
-  if(page === "news"){
-    await loadNews();
-  }
 
   const pages = ["home","artists","songs","news","about","dashboard","admin"];
   if(!pages.includes(page)) page="home";
@@ -5049,24 +5046,21 @@ async function showPage(page, updateUrl=true){
   });
 
 
+  // Switch the visible page immediately. Network requests must never hold up
+  // navigation; older requests are allowed to finish without changing the page.
+  const loadToken = ++publicPageLoadToken;
+  if(page === "news"){
+    loadNews();
+  }
   if(page === "artists"){
-
-    await loadArtists();
-
+    loadArtists();
   }
   if(page === "songs"){
-    const container=document.getElementById("songsPageContainer");
-    if(container){
-      if(!currentSongs || !currentSongs.length){
-        await loadSongs();
-      }
-      renderSongCards(
-        currentSongs || [],
-        "songsPageContainer",
-        "No approved songs yet",
-        "New music will appear here after approval."
-      );
-    }
+    (async()=>{
+      if(!currentSongs || !currentSongs.length) await loadSongs();
+      if(loadToken !== publicPageLoadToken || page !== "songs") return;
+      renderSongCards(currentSongs || [],"songsPageContainer","No approved songs yet","New music will appear here after approval.");
+    })();
   }
 
   if(page === "about"){
