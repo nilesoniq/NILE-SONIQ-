@@ -6877,8 +6877,10 @@ function replaceSeoHead(html, tags) {
   let updated = html.replace(/<title>[\s\S]*?<\/title>/i, "");
   updated = updated.replace(/<meta\s+name=["']description["'][^>]*>/i, "");
   updated = updated.replace(/<link\s+rel=["']canonical["'][^>]*>/i, "");
+  updated = updated.replace(/<meta\s+name=["']robots["'][^>]*>/gi, "");
   updated = updated.replace(/<meta\s+property=["']og:[^>]*>/gi, "");
   updated = updated.replace(/<meta\s+name=["']twitter:[^>]*>/gi, "");
+  updated = updated.replace(/<script\s+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi, "");
   return updated.replace(/<head[^>]*>/i, match => `${match}\n${tags}`);
 }
 
@@ -6908,52 +6910,72 @@ async function artistSharePreview(request, env, url) {
   catch { return new Response(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, follow" } }); }
 
   let artist = null;
-  let lookupFailed = false;
+  let artistSongs = [];
   try {
     const result = await env.DB.prepare(`
-      SELECT id, name, bio, avatar_url, location, verified, is_premium, created_at
+      SELECT id, user_id, name, bio, avatar_url, location, verified, is_premium, created_at
       FROM artists
       WHERE NOT EXISTS (
         SELECT 1 FROM copyright_removals cr
         WHERE cr.content_type = 'artist'
           AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)
       )
-      ORDER BY created_at DESC, rowid DESC LIMIT 1000
+      ORDER BY created_at DESC, rowid DESC LIMIT 5000
     `).all();
     const wanted = artistSlugForShare(requestedSlug);
     artist = (result.results || []).find(item => artistSlugForShare(item.name) === wanted) || null;
+    if (artist) {
+      const songs = await env.DB.prepare(`
+        SELECT id, title, artist, description, cover_url, created_at
+        FROM songs
+        WHERE approved = 1 AND lower(trim(artist)) = lower(trim(?))
+          AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type='song' AND cr.content_id=songs.id)
+        ORDER BY rowid DESC LIMIT 30
+      `).bind(artist.name).all();
+      artistSongs = songs.results || [];
+    }
   } catch (e) {
-    lookupFailed = true;
     console.error("Artist share preview lookup failed:", e.message);
+    return new Response("Artist page temporarily unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
-  if (lookupFailed) {
-    return new Response("Artist page temporarily unavailable", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-    });
-  }
-
-  if (!artist) {
-    return new Response(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, follow" } });
-  }
+  if (!artist) return new Response(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, follow" } });
 
   const assetResponse = await fetchVercelSiteShell(request, url);
-  if (!assetResponse.ok) {
-    return new Response("NileSoniq website temporarily unavailable", {
-      status: 502,
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-    });
-  }
-  const html = await assetResponse.text();
+  if (!assetResponse.ok) return new Response("NileSoniq website temporarily unavailable", { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+
   const name = String(artist.name || "Artist").trim();
   const title = `${name} | Artist Profile on NileSoniq`;
-  const description = String(artist.bio || `Discover music and songs by ${name} on NileSoniq.`).replace(/\s+/g, " ").trim().slice(0, 155);
+  const bio = String(artist.bio || "").replace(/\s+/g, " ").trim();
+  const description = (bio || `Discover music, songs and the latest releases by ${name} on NileSoniq.`).slice(0, 155);
   const canonical = `https://nilesoniq.com/artist/${artistSlugForShare(name)}`;
   const image = absolutePublicImage(artist.avatar_url);
+  const songItems = artistSongs.map(song => {
+    const songTitle = String(song.title || "Untitled song");
+    const songUrl = `/song/${songSlugForShare(song)}`;
+    const cover = absolutePublicImage(song.cover_url);
+    return `<li class="ns-seo-song"><a href="${htmlEscape(songUrl)}"><img src="${htmlEscape(cover)}" alt="${htmlEscape(songTitle)} cover art" loading="lazy"><span><strong>${htmlEscape(songTitle)}</strong><small>${htmlEscape(song.artist || name)}</small></span></a></li>`;
+  }).join("");
+  const profileHtml = `<style>
+  .ns-seo-profile{max-width:1050px;margin:0 auto;padding:36px 20px 64px;color:#f4f4f4;font-family:Arial,sans-serif}
+  .ns-seo-profile-card{display:flex;align-items:center;gap:24px;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
+  .ns-seo-profile-avatar{width:148px;height:148px;flex:0 0 148px;border-radius:50%;object-fit:cover;background:#242424}
+  .ns-seo-profile h1{margin:0 0 10px;font-size:clamp(28px,5vw,42px);line-height:1.15;color:#fff}
+  .ns-seo-profile-bio{margin:0;color:#c8c8c8;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+  .ns-seo-profile-location{margin:12px 0 0;color:#aaa;font-size:14px}
+  .ns-seo-songs-heading{margin:34px 0 15px;font-size:23px;color:#fff}
+  .ns-seo-song-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;padding:0;list-style:none}
+  .ns-seo-song{min-width:0;background:#151515;border:1px solid #2b2b2b;border-radius:13px;overflow:hidden}
+  .ns-seo-song a{display:flex;align-items:center;gap:13px;padding:11px;color:inherit;text-decoration:none}
+  .ns-seo-song img{width:58px;height:58px;object-fit:cover;border-radius:9px;background:#242424}
+  .ns-seo-song span{display:grid;gap:5px;min-width:0}.ns-seo-song strong{overflow-wrap:anywhere}.ns-seo-song small{color:#aaa}
+  .ns-seo-empty{color:#aaa;line-height:1.7}
+  @media(max-width:560px){.ns-seo-profile{padding:20px 13px 45px}.ns-seo-profile-card{align-items:flex-start;gap:15px;padding:18px}.ns-seo-profile-avatar{width:88px;height:88px;flex-basis:88px}}
+  </style><main class="ns-seo-profile"><section class="ns-seo-profile-card"><img class="ns-seo-profile-avatar" src="${htmlEscape(image)}" alt="${htmlEscape(name)} artist profile" fetchpriority="high"><div><h1>${htmlEscape(name)}</h1><p class="ns-seo-profile-bio">${htmlEscape(bio || `Discover songs and music by ${name} on NileSoniq.`)}</p>${artist.location ? `<p class="ns-seo-profile-location">${htmlEscape(artist.location)}</p>` : ""}</div></section><h2 class="ns-seo-songs-heading">Songs by ${htmlEscape(name)}</h2>${songItems ? `<ul class="ns-seo-song-list">${songItems}</ul>` : `<p class="ns-seo-empty">No approved songs are currently listed for this artist. Check back for new music.</p>`}</main>`;
   const tags = [
     `<title>${htmlEscape(title)}</title>`,
     `<meta name="description" content="${htmlEscape(description)}">`,
+    `<meta name="robots" content="index,follow,max-image-preview:large">`,
     `<link rel="canonical" href="${htmlEscape(canonical)}">`,
     `<meta property="og:type" content="profile">`,
     `<meta property="og:site_name" content="NileSoniq">`,
@@ -6965,9 +6987,10 @@ async function artistSharePreview(request, env, url) {
     `<meta name="twitter:title" content="${htmlEscape(title)}">`,
     `<meta name="twitter:description" content="${htmlEscape(description)}">`,
     `<meta name="twitter:image" content="${htmlEscape(image)}">`,
-    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"Person","name":name,"description":description,"image":image,"url":canonical}).replace(/</g,"\\u003c")}</script>`
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicGroup","name":name,"description":description,"image":image,"url":canonical,"track":artistSongs.map(song=>({"@type":"MusicRecording","name":song.title,"url":`https://nilesoniq.com/song/${songSlugForShare(song)}`}))}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
-  return new Response(replaceSeoHead(html, tags), { status: assetResponse.status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+  const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${profileHtml}`);
+  return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
 }
 
 async function newsSharePreview(request, env, url) {
@@ -6986,7 +7009,7 @@ async function newsSharePreview(request, env, url) {
   if(!shell.ok) return new Response("NileSoniQ website temporarily unavailable",{status:502,headers:{"Content-Type":"text/plain; charset=utf-8"}});
   const title=String(article.title||"NileSoniQ News").trim();
   const canonical=`https://nilesoniq.com/news/${encodeURIComponent(String(article.slug||slug))}`;
-  const desc=String(article.excerpt||article.content||`Read ${title} on NileSoniQ.`).replace(/\\s+/g," ").trim().slice(0,155);
+  const desc=String(article.excerpt||article.content||`Read ${title} on NileSoniQ.`).replace(/\s+/g," ").trim().slice(0,155);
   const image=absolutePublicImage(article.image_url);
   const published=article.published_at||article.created_at||"";
   const modified=article.updated_at||published;
@@ -7024,7 +7047,7 @@ async function newsSharePreview(request, env, url) {
     </div>
   </article></main>`;
   const schema={"@context":"https://schema.org","@type":"NewsArticle","headline":title,"description":desc,"image":article.image_url?[image]:undefined,"datePublished":published||undefined,"dateModified":modified||undefined,"mainEntityOfPage":canonical,"publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}};
-  const tags=[`<title>${htmlEscape(title)} | NileSoniQ News</title>`,`<meta name="description" content="${htmlEscape(desc)}">`,`<link rel="canonical" href="${htmlEscape(canonical)}">`,`<meta name="robots" content="index,follow,max-image-preview:large">`,`<meta property="og:type" content="article">`,`<meta property="og:site_name" content="NileSoniQ">`,`<meta property="og:title" content="${htmlEscape(title)}">`,`<meta property="og:description" content="${htmlEscape(desc)}">`,`<meta property="og:url" content="${htmlEscape(canonical)}">`,`<meta property="og:image" content="${htmlEscape(image)}">`,`<meta name="twitter:card" content="summary_large_image">`,`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`].join("\\n");
+  const tags=[`<title>${htmlEscape(title)} | NileSoniQ News</title>`,`<meta name="description" content="${htmlEscape(desc)}">`,`<link rel="canonical" href="${htmlEscape(canonical)}">`,`<meta name="robots" content="index,follow,max-image-preview:large">`,`<meta property="og:type" content="article">`,`<meta property="og:site_name" content="NileSoniQ">`,`<meta property="og:title" content="${htmlEscape(title)}">`,`<meta property="og:description" content="${htmlEscape(desc)}">`,`<meta property="og:url" content="${htmlEscape(canonical)}">`,`<meta property="og:image" content="${htmlEscape(image)}">`,`<meta name="twitter:card" content="summary_large_image">`,`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`].join("\n");
   let output=replaceSeoHead(await shell.text(),tags);
   output=output.replace(/<body([^>]*)>/i,`<body$1>${articleHtml}`);
   return new Response(output,{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=300"}});
@@ -7054,7 +7077,7 @@ async function dynamicSitemap(request, env, url) {
       add(`/artist/${slug}`, a.created_at);
     }
     for (const song of songs.results || []) add(`/song/${songSlugForShare(song)}`, song.created_at);
-    for (const article of news.results || []) add(`/news/${slugForShare(article.slug)}`, article.updated_at || article.published_at || article.created_at);
+    for (const article of news.results || []) add(`/news/${encodeURIComponent(String(article.slug).trim())}`, article.updated_at || article.published_at || article.created_at);
   } catch (e) {
     console.error("Dynamic sitemap generation failed:", e.message);
     return new Response("Sitemap temporarily unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
@@ -7066,63 +7089,49 @@ async function dynamicSitemap(request, env, url) {
 async function songSharePreview(request, env, url) {
   if (request.method !== "GET" || !/^\/song\/[^/]+\/?$/i.test(url.pathname)) return null;
   let slug = "";
-  try {
-    slug = decodeURIComponent(url.pathname.split("/")[2] || "");
-  } catch {
-    return null;
-  }
+  try { slug = decodeURIComponent(url.pathname.split("/")[2] || ""); }
+  catch { return new Response(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, follow" } }); }
+
   let song = null;
-  let lookupFailed = false;
   try {
     const result = await env.DB.prepare(`
-      SELECT id, title, artist, description, cover_url
+      SELECT id, title, artist, description, cover_url, created_at
       FROM songs WHERE approved = 1
-        AND NOT EXISTS (
-          SELECT 1 FROM copyright_removals cr
-          WHERE cr.content_type = 'song' AND cr.content_id = songs.id
-        )
-      ORDER BY rowid DESC LIMIT 2000
+        AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id)
+      ORDER BY rowid DESC LIMIT 10000
     `).all();
     const requestedSlug = slugForShare(slug);
-    song = (result.results || []).find(item =>
-      songSlugForShare(item) === requestedSlug ||
-      slugForShare(item.title) === requestedSlug
-    ) || null;
+    song = (result.results || []).find(item => songSlugForShare(item) === requestedSlug || slugForShare(item.title) === requestedSlug) || null;
   } catch (e) {
-    lookupFailed = true;
     console.error("Song share preview lookup failed:", e.message);
+    return new Response("Song page temporarily unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
-
-  if (lookupFailed) {
-    return new Response("Song page temporarily unavailable", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-    });
-  }
-  if (!song) {
-    return new Response(notFoundHtml(), {
-      status: 404,
-      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, follow" }
-    });
-  }
+  if (!song) return new Response(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, follow" } });
 
   const assetResponse = await fetchVercelSiteShell(request, url);
-  if (!assetResponse.ok) {
-    return new Response("NileSoniq website temporarily unavailable", {
-      status: 502,
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-    });
-  }
-  const html = await assetResponse.text();
-  const title = `${song.title || "Song"} — ${song.artist || "NileSoniq"}`;
-  const description = "Get this song on NileSoniQ — Uganda’s first home for discovering, streaming and downloading music. Enjoy the sound of Uganda, discover new artists and support the music you love!";
-  // Artwork URLs may be stored as absolute URLs or site-relative R2/API paths.
-  // Resolve relative paths to absolute HTTPS URLs so WhatsApp can fetch them.
-  const image = song ? absolutePublicImage(song.cover_url) : "https://nilesoniq.com/favicon.png";
+  if (!assetResponse.ok) return new Response("NileSoniq website temporarily unavailable", { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+
+  const songTitle = String(song.title || "Untitled song").trim();
+  const artistName = String(song.artist || "Unknown artist").trim();
+  const title = `${songTitle} by ${artistName} | NileSoniq`;
+  const songDescription = String(song.description || "").replace(/\s+/g, " ").trim();
+  const description = (songDescription || `Listen to ${songTitle} by ${artistName} on NileSoniq. Discover and support music from Uganda and across Africa.`).slice(0, 155);
+  const image = absolutePublicImage(song.cover_url);
   const canonical = `https://nilesoniq.com/song/${songSlugForShare(song)}`;
+  const songHtml = `<style>
+  .ns-seo-song-page{max-width:1000px;margin:0 auto;padding:38px 20px 70px;color:#f5f5f5;font-family:Arial,sans-serif}
+  .ns-seo-song-card{display:grid;grid-template-columns:minmax(190px,320px) 1fr;gap:30px;align-items:center;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
+  .ns-seo-song-cover{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:15px;background:#242424}
+  .ns-seo-song-page h1{margin:0 0 10px;color:#fff;font-size:clamp(28px,5vw,42px);line-height:1.15;overflow-wrap:anywhere}
+  .ns-seo-song-artist{margin:0 0 18px;color:#ff8a35;font-size:18px;font-weight:700}
+  .ns-seo-song-description{margin:0;color:#ccc;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+  .ns-seo-song-breadcrumb{margin:0 0 18px;color:#999;font-size:14px}.ns-seo-song-breadcrumb a{color:#ff8a35;text-decoration:none}
+  @media(max-width:650px){.ns-seo-song-page{padding:20px 13px 45px}.ns-seo-song-card{grid-template-columns:1fr;gap:20px;padding:18px}.ns-seo-song-cover{max-width:320px;margin:auto}}
+  </style><main class="ns-seo-song-page"><nav class="ns-seo-song-breadcrumb"><a href="/">NileSoniq</a> / <a href="/songs">Songs</a> / ${htmlEscape(songTitle)}</nav><article class="ns-seo-song-card"><img class="ns-seo-song-cover" src="${htmlEscape(image)}" alt="${htmlEscape(songTitle)} by ${htmlEscape(artistName)} cover art" fetchpriority="high"><div><h1>${htmlEscape(songTitle)}</h1><p class="ns-seo-song-artist">${htmlEscape(artistName)}</p><p class="ns-seo-song-description">${htmlEscape(songDescription || `Listen to ${songTitle} by ${artistName} on NileSoniq.`)}</p><p><a href="/artist/${artistSlugForShare(artistName)}" style="color:#ff8a35;font-weight:700">View artist profile</a></p></div></article></main>`;
   const tags = [
     `<title>${htmlEscape(title)}</title>`,
     `<meta name="description" content="${htmlEscape(description)}">`,
+    `<meta name="robots" content="index,follow,max-image-preview:large">`,
     `<link rel="canonical" href="${htmlEscape(canonical)}">`,
     `<meta property="og:type" content="music.song">`,
     `<meta property="og:site_name" content="NileSoniq">`,
@@ -7131,16 +7140,15 @@ async function songSharePreview(request, env, url) {
     `<meta property="og:url" content="${htmlEscape(canonical)}">`,
     `<meta property="og:image" content="${htmlEscape(image)}">`,
     `<meta property="og:image:secure_url" content="${htmlEscape(image)}">`,
-    `<meta property="og:image:width" content="500">`,
-    `<meta property="og:image:height" content="500">`,
-    `<meta property="og:image:alt" content="${htmlEscape(title)} artwork">`,
+    `<meta property="og:image:alt" content="${htmlEscape(songTitle)} artwork">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${htmlEscape(title)}">`,
     `<meta name="twitter:description" content="${htmlEscape(description)}">`,
-    `<meta name="twitter:image" content="${htmlEscape(image)}">`
+    `<meta name="twitter:image" content="${htmlEscape(image)}">`,
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"byArtist":{"@type":"MusicGroup","name":artistName}}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
-  const updated = replaceSeoHead(html, tags);
-  return new Response(updated, { status: assetResponse.status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+  const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${songHtml}`);
+  return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
 }
 
 
