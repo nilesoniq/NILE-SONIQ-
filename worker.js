@@ -3912,22 +3912,6 @@ async function adminRoute(request, env, path) {
 // Additive, idempotent migrations for download identity and shared-IP fraud
 // protection. Existing download history is retained; old rows remain anonymous.
 async function ensureSongActivityTrackingSchema(env) {
-  // Keep qualified play timestamps available for rolling Top Charts rankings.
-  // This is additive and preserves all existing play history.
-  await env.DB.prepare(`
-    CREATE TABLE IF NOT EXISTS song_play_log (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      song_id TEXT NOT NULL,
-      ip_address TEXT NOT NULL,
-      played_at TEXT NOT NULL DEFAULT (datetime('now')),
-      user_id TEXT
-    )
-  `).run();
-  await env.DB.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_song_play_log_song_time
-    ON song_play_log(song_id, played_at)
-  `).run();
-
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS song_download_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4653,40 +4637,83 @@ async function uploadPreflightRoute(request, env) {
   }
 }
 
+
+async function ensureTopChartSnapshotSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS top_chart_daily_snapshots (
+    song_id TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    rank_position INTEGER NOT NULL,
+    performance_count INTEGER NOT NULL DEFAULT 0,
+    plays_count INTEGER NOT NULL DEFAULT 0,
+    downloads_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (song_id, snapshot_date)
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_top_chart_snapshots_date_rank
+    ON top_chart_daily_snapshots(snapshot_date, rank_position)`).run();
+}
+
 async function publicTopChartsRoute(request, env) {
   if (request.method !== "GET") return error("Method not allowed", 405);
-  try {
-    await ensureSongActivityTrackingSchema(env);
-    const result = await env.DB.prepare(`
-      SELECT
-        s.*,
-        (SELECT COUNT(*) FROM song_play_log pl
-          WHERE pl.song_id = s.id
-            AND datetime(pl.played_at) >= datetime('now', '-7 days')
-            AND datetime(pl.played_at) <= datetime('now')) AS plays_7d,
-        (SELECT COUNT(*) FROM song_download_log dl
-          WHERE dl.song_id = s.id
-            AND datetime(dl.downloaded_at) >= datetime('now', '-7 days')
-            AND datetime(dl.downloaded_at) <= datetime('now')) AS downloads_7d,
-        ((SELECT COUNT(*) FROM song_play_log pl
-          WHERE pl.song_id = s.id
-            AND datetime(pl.played_at) >= datetime('now', '-7 days')
-            AND datetime(pl.played_at) <= datetime('now'))
-         +
-         (SELECT COUNT(*) FROM song_download_log dl
-          WHERE dl.song_id = s.id
-            AND datetime(dl.downloaded_at) >= datetime('now', '-7 days')
-            AND datetime(dl.downloaded_at) <= datetime('now'))) AS performance_7d
-      FROM songs s
-      WHERE s.approved = 1
-      ORDER BY performance_7d DESC, datetime(s.created_at) DESC, s.id ASC
-      LIMIT 100
-    `).all();
-    return json({ data: result.results || [], error: null });
-  } catch (e) {
-    console.error("Public Top Charts query failed:", e?.message || e);
-    return error("Top charts are temporarily unavailable", 500);
+  await ensureSongActivityTrackingSchema(env);
+  await ensureTopChartSnapshotSchema(env);
+
+  const result = await env.DB.prepare(`
+    SELECT s.*,
+      (SELECT COUNT(*) FROM song_play_log pl
+        WHERE pl.song_id=s.id
+          AND datetime(pl.played_at)>=datetime('now','-7 days')
+          AND datetime(pl.played_at)<=datetime('now')) AS plays_7d,
+      (SELECT COUNT(*) FROM song_download_log dl
+        WHERE dl.song_id=s.id
+          AND datetime(dl.downloaded_at)>=datetime('now','-7 days')
+          AND datetime(dl.downloaded_at)<=datetime('now')) AS downloads_7d,
+      ((SELECT COUNT(*) FROM song_play_log pl
+        WHERE pl.song_id=s.id AND datetime(pl.played_at)>=datetime('now','-7 days')
+          AND datetime(pl.played_at)<=datetime('now')) +
+       (SELECT COUNT(*) FROM song_download_log dl
+        WHERE dl.song_id=s.id AND datetime(dl.downloaded_at)>=datetime('now','-7 days')
+          AND datetime(dl.downloaded_at)<=datetime('now'))) AS performance_7d
+    FROM songs s WHERE s.approved=1
+    ORDER BY performance_7d DESC, datetime(s.created_at) DESC, s.id ASC
+    LIMIT 100
+  `).all();
+  const songs = result.results || [];
+
+  // Store one chart position per song per UTC date. The prior-week snapshot is
+  // used only for movement labels; it never changes the ranking calculation.
+  const snapshotDate = await env.DB.prepare("SELECT date('now') AS d").first();
+  const today = String(snapshotDate?.d || new Date().toISOString().slice(0,10));
+  if (songs.length) {
+    const statements = songs.map((song, index) => env.DB.prepare(`
+      INSERT OR REPLACE INTO top_chart_daily_snapshots
+        (song_id,snapshot_date,rank_position,performance_count,plays_count,downloads_count)
+      VALUES (?,?,?,?,?,?)
+    `).bind(String(song.id),today,index+1,Number(song.performance_7d||0),Number(song.plays_7d||0),Number(song.downloads_7d||0)));
+    await env.DB.batch(statements);
   }
+
+  const previousDate = await env.DB.prepare(`
+    SELECT MAX(snapshot_date) AS d FROM top_chart_daily_snapshots
+    WHERE snapshot_date <= date('now','-6 days')
+      AND snapshot_date >= date('now','-14 days')
+  `).first();
+  let previousRanks = new Map();
+  if (previousDate?.d) {
+    const prior = await env.DB.prepare(`SELECT song_id,rank_position FROM top_chart_daily_snapshots WHERE snapshot_date=?`)
+      .bind(previousDate.d).all();
+    previousRanks = new Map((prior.results||[]).map(row => [String(row.song_id),Number(row.rank_position)]));
+  }
+
+  const data = songs.map((song,index) => {
+    const previousRank = previousRanks.get(String(song.id));
+    let movement = "new";
+    if (Number.isFinite(previousRank)) {
+      movement = index+1 < previousRank ? "rising" : index+1 > previousRank ? "dropping" : "steady";
+    }
+    return {...song, plays_7d:Number(song.plays_7d||0), downloads_7d:Number(song.downloads_7d||0),
+      performance_7d:Number(song.performance_7d||0), chart_rank:index+1, previous_rank:previousRank||null, chart_movement:movement};
+  });
+  return json({data,error:null});
 }
 
 async function publicAdsRoute(request, env) {
