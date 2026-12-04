@@ -7052,17 +7052,22 @@ async function loadTopCharts(){
   // Keep the section clean while songs are fetched; do not show a loading message.
 
   try {
-    const rows = await loadPublicTable("songs", { limit: 500 });
-    // Only approved songs qualify. Filter first, then rank every qualifying
-    // song by real play count so the next eligible song automatically fills
-    // any place left by a song that is no longer approved.
-    topChartSongs = rows
-      .filter(song =>
-        Number(song.approved) === 1 ||
-        String(song.approved).toLowerCase() === "true"
-      )
+    // The Worker ranks all approved songs by qualified plays recorded in
+    // the rolling seven-day window. Do not use lifetime plays for chart order.
+    const response = await fetch("/api/public/top-charts", {
+      method: "GET",
+      credentials: "include",
+      headers: { "Accept": "application/json" },
+      cache: "no-store"
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.error) {
+      throw new Error(result.error || `Could not load Top Charts (HTTP ${response.status}).`);
+    }
+    topChartSongs = (Array.isArray(result.data) ? result.data : [])
       .sort((a, b) =>
-        Number(b.plays || 0) - Number(a.plays || 0) ||
+        Number(b.performance_7d ?? (Number(b.plays_7d || 0) + Number(b.downloads_7d || 0))) -
+          Number(a.performance_7d ?? (Number(a.plays_7d || 0) + Number(a.downloads_7d || 0))) ||
         new Date(b.created_at || 0) - new Date(a.created_at || 0)
       )
       .slice(0, 100);
@@ -7178,7 +7183,7 @@ function renderSongCards(songs, containerId, emptyTitle, emptyText){
     const songId = escapeAttribute(song.id);
     const packageStyle = getNilePackageControlStyle(song);
     const cover = song.cover_url ? `<img src="${escapeAttribute(song.cover_url)}" alt="Open ${escapeAttribute(song.title || "song")}" loading="lazy">` : `<div class="cover-placeholder">♪</div>`;
-    return `<div class="song-card ${isPlaying ? "playing" : ""} ${packageStyle.className}" data-artist-package="${packageStyle.packageCode}"><div class="cover" style="position:relative;cursor:pointer;" role="link" tabindex="0" aria-label="Open song: ${escapeAttribute(song.title || "Untitled")}" onclick="openSongLink(window.__nileSongRegistry['${songId}'])" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSongLink(window.__nileSongRegistry['${songId}']);}">${Number(song.__rank) > 0 ? `<div class="chart-rank-badge">#${song.__rank}</div>` : ""}${cover}</div><button class="play-circle" aria-label="${packageStyle.playLabel}" title="${packageStyle.playLabel}" onclick="event.stopPropagation();playSong('${songId}')">${isPlaying && !document.getElementById("audioPlayer")?.paused ? "Ⅱ" : "▶▶"}</button><div class="song-info"><a class="song-title" style="cursor:pointer;" href="${escapeAttribute(songPublicUrl(song))}" onclick="event.preventDefault();openSongLink(window.__nileSongRegistry['${songId}'])">${escapeHtml(publicSongDisplayTitle(song))}</a><a class="artist-name" href="#" onclick="event.preventDefault();openSongArtistProfile('${songId}')">${escapeHtml(song.artist || "Unknown Artist")}</a><div class="song-meta"><span>${formatNumber(song.plays || 0)} plays</span><span>${formatNumber(song.downloads || 0)} downloads</span></div></div><button class="download-btn" aria-label="${packageStyle.downloadLabel}" title="${packageStyle.downloadLabel}" onclick="event.stopPropagation();downloadSong('${songId}')">${packageStyle.downloadLabel}</button></div>`;
+    return `<div class="song-card ${isPlaying ? "playing" : ""} ${packageStyle.className}" data-artist-package="${packageStyle.packageCode}"><div class="cover" style="position:relative;cursor:pointer;" role="link" tabindex="0" aria-label="Open song: ${escapeAttribute(song.title || "Untitled")}" onclick="openSongLink(window.__nileSongRegistry['${songId}'])" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSongLink(window.__nileSongRegistry['${songId}']);}">${Number(song.__rank) > 0 ? `<div class="chart-rank-badge">#${song.__rank}</div>` : ""}${cover}</div><button class="play-circle" aria-label="${packageStyle.playLabel}" title="${packageStyle.playLabel}" onclick="event.stopPropagation();playSong('${songId}')">${isPlaying && !document.getElementById("audioPlayer")?.paused ? "Ⅱ" : "▶▶"}</button><div class="song-info"><a class="song-title" style="cursor:pointer;" href="${escapeAttribute(songPublicUrl(song))}" onclick="event.preventDefault();openSongLink(window.__nileSongRegistry['${songId}'])">${escapeHtml(publicSongDisplayTitle(song))}</a><a class="artist-name" href="#" onclick="event.preventDefault();openSongArtistProfile('${songId}')">${escapeHtml(song.artist || "Unknown Artist")}</a><div class="song-meta"><span>${formatNumber(isCharts ? (song.plays_7d || 0) : (song.plays || 0))} ${isCharts ? "plays in 7 days" : "plays"}</span><span>${formatNumber(song.downloads || 0)} downloads</span></div></div><button class="download-btn" aria-label="${packageStyle.downloadLabel}" title="${packageStyle.downloadLabel}" onclick="event.stopPropagation();downloadSong('${songId}')">${packageStyle.downloadLabel}</button></div>`;
   }).join("");
   const canExpand = !isCharts && !isAllApprovedSongs && list.length > 5;
   const expanded = expandedSongLists.has(containerId);
