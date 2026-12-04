@@ -3912,6 +3912,22 @@ async function adminRoute(request, env, path) {
 // Additive, idempotent migrations for download identity and shared-IP fraud
 // protection. Existing download history is retained; old rows remain anonymous.
 async function ensureSongActivityTrackingSchema(env) {
+  // Keep qualified play timestamps available for rolling Top Charts rankings.
+  // This is additive and preserves all existing play history.
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS song_play_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      song_id TEXT NOT NULL,
+      ip_address TEXT NOT NULL,
+      played_at TEXT NOT NULL DEFAULT (datetime('now')),
+      user_id TEXT
+    )
+  `).run();
+  await env.DB.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_song_play_log_song_time
+    ON song_play_log(song_id, played_at)
+  `).run();
+
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS song_download_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4634,6 +4650,42 @@ async function uploadPreflightRoute(request, env) {
   } catch (e) {
     console.error("Artist upload preflight failed:", e.message);
     return error("We could not verify your package or upload count. No files were uploaded. Please try again shortly.", 503);
+  }
+}
+
+async function publicTopChartsRoute(request, env) {
+  if (request.method !== "GET") return error("Method not allowed", 405);
+  try {
+    await ensureSongActivityTrackingSchema(env);
+    const result = await env.DB.prepare(`
+      SELECT
+        s.*,
+        (SELECT COUNT(*) FROM song_play_log pl
+          WHERE pl.song_id = s.id
+            AND datetime(pl.played_at) >= datetime('now', '-7 days')
+            AND datetime(pl.played_at) <= datetime('now')) AS plays_7d,
+        (SELECT COUNT(*) FROM song_download_log dl
+          WHERE dl.song_id = s.id
+            AND datetime(dl.downloaded_at) >= datetime('now', '-7 days')
+            AND datetime(dl.downloaded_at) <= datetime('now')) AS downloads_7d,
+        ((SELECT COUNT(*) FROM song_play_log pl
+          WHERE pl.song_id = s.id
+            AND datetime(pl.played_at) >= datetime('now', '-7 days')
+            AND datetime(pl.played_at) <= datetime('now'))
+         +
+         (SELECT COUNT(*) FROM song_download_log dl
+          WHERE dl.song_id = s.id
+            AND datetime(dl.downloaded_at) >= datetime('now', '-7 days')
+            AND datetime(dl.downloaded_at) <= datetime('now'))) AS performance_7d
+      FROM songs s
+      WHERE s.approved = 1
+      ORDER BY performance_7d DESC, datetime(s.created_at) DESC, s.id ASC
+      LIMIT 100
+    `).all();
+    return json({ data: result.results || [], error: null });
+  } catch (e) {
+    console.error("Public Top Charts query failed:", e?.message || e);
+    return error("Top charts are temporarily unavailable", 500);
   }
 }
 
@@ -7509,6 +7561,8 @@ export default {
         path === "/api/admin/copyright-removal-songs"
       ) {
         response = await adminRoute(request, env, path);
+      } else if (path === "/api/public/top-charts") {
+        response = await publicTopChartsRoute(request, env);
       } else if (path === "/api/ads") {
         response = await publicAdsRoute(request, env);
       } else if (path.startsWith("/api/rpc/")) {
