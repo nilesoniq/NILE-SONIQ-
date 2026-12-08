@@ -1838,6 +1838,13 @@ footer{
 .news-card-featured .news-read{font-size:15px;}
 #newsPageContainer>.empty,#newsPageContainer>.dashboard-card{grid-column:1/-1;}
 .news-editor textarea{min-height:240px;resize:vertical;}
+/* Homepage news listings below New Releases */
+#homeNewsListingContainer.home-news-listing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch;margin-top:16px;}
+#homeNewsListingContainer .news-card{min-width:0;}
+#homeNewsListingContainer .news-card>a{min-height:100%;}
+@media(max-width:850px){#homeNewsListingContainer.home-news-listing-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:560px){#homeNewsListingContainer.home-news-listing-grid{grid-template-columns:1fr;gap:14px;}}
+
 /* Homepage news spotlight — single large image with readable overlay */
 #homeNewsSection{padding-top:30px;padding-bottom:34px;}
 #homeNewsSection .section-heading{margin-bottom:15px;}
@@ -2538,6 +2545,19 @@ class="song-grid">
   <button type="button" class="btn btn-dark" onclick="changeNewReleasesPage(1)" disabled>Next ›</button>
 </div>
 
+</section>
+
+<section id="homeNewsListingSection" class="section" aria-label="News listings">
+  <div class="section-heading">
+    <div>
+      <h2>More News</h2>
+      <p>Browse the latest stories, announcements and updates from NileSoniQ.</p>
+    </div>
+    <button type="button" class="btn btn-dark" onclick="showPage('news')">View all news</button>
+  </div>
+  <div id="homeNewsListingContainer" class="home-news-listing-grid" aria-live="polite">
+    <div class="home-news-empty">Loading news listings…</div>
+  </div>
 </section>
 
 <section id="homeFeaturedSongsSection" class="songs-feature-section" aria-label="Featured songs">
@@ -10602,6 +10622,7 @@ function renderNewsArticles(articles){
 
   const container=document.getElementById("newsPageContainer");
   const homepageContainer=document.getElementById("homeNewsContainer");
+  const homepageListingContainer=document.getElementById("homeNewsListingContainer");
   const items=Array.isArray(articles)?articles:[];
 
   if(container){
@@ -10615,6 +10636,20 @@ function renderNewsArticles(articles){
           : `<div class="news-card-placeholder" aria-label="NileSoniQ news image placeholder">N</div>`;
         const featuredClass=index===0 ? " news-card-featured" : "";
         return `<article class="dashboard-card news-card${featuredClass}"><a href="/news/${encodeURIComponent(article.slug)}"><div class="news-card-media">${image}</div><div class="news-card-content"><div class="news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(title)}</h3><div class="news-excerpt">${escapeHtml(article.excerpt || "Read the latest update from NileSoniQ.")}</div><div class="news-read">Read full story <span aria-hidden="true">→</span></div></div></a></article>`;
+      }).join("");
+    }
+  }
+
+  if(homepageListingContainer){
+    if(!items.length){
+      homepageListingContainer.innerHTML=`<div class="home-news-empty">No news has been published yet. Check back soon for NileSoniQ updates.</div>`;
+    }else{
+      homepageListingContainer.innerHTML=items.slice(0,6).map(article=>{
+        const title=article.title || "Untitled News";
+        const image=article.image_url
+          ? `<img src="${escapeAttribute(article.image_url)}" alt="${escapeAttribute(title)}" loading="lazy">`
+          : `<div class="news-card-placeholder" aria-label="NileSoniQ news image placeholder">N</div>`;
+        return `<article class="dashboard-card news-card"><a href="/news/${encodeURIComponent(article.slug)}"><div class="news-card-media">${image}</div><div class="news-card-content"><div class="news-date">${escapeHtml(formatNewsDate(article.published_at || article.created_at))}</div><h3>${escapeHtml(title)}</h3><div class="news-excerpt">${escapeHtml(article.excerpt || "Read the latest update from NileSoniQ.")}</div><div class="news-read">Read full story <span aria-hidden="true">→</span></div></div></a></article>`;
       }).join("");
     }
   }
@@ -10703,6 +10738,8 @@ async function loadNews(){
       </div>`;
     const homepageContainer=document.getElementById("homeNewsContainer");
     if(homepageContainer) homepageContainer.innerHTML='<div class="home-news-empty">News could not be loaded right now. Please try again later.</div>';
+    const homepageListingContainer=document.getElementById("homeNewsListingContainer");
+    if(homepageListingContainer) homepageListingContainer.innerHTML='<div class="home-news-empty">News listings could not be loaded right now. Please try again later.</div>';
   }
 }
 
