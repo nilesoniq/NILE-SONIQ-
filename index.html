@@ -3,6 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<script>
+/* Prevent the default homepage panel flashing while a deep link is resolved. */
+(function(){
+  var path=window.location.pathname.replace(/\/+$/, "") || "/";
+  if(path !== "/") document.documentElement.classList.add("route-pending");
+})();
+</script>
 
 <title>NileSoniQ — African Music Streaming, Artists &amp; Discovery</title>
 
@@ -204,6 +211,9 @@ nav button.active{
 
 .page.active{
   display:block;
+}
+html.route-pending .page{
+  visibility:hidden;
 }
 
 /* HERO */
@@ -4435,39 +4445,49 @@ let searchTimer = null;
 document.addEventListener(
 "DOMContentLoaded",
 async () => {
-
   setupAudioEvents();
-
   setupSearch();
-
   await checkUser();
 
-  // News article URLs are server-rendered by the Cloudflare Worker with the
-  // article text and page-specific SEO metadata already in the HTML. Keep that
-  // crawlable page intact and avoid loading the full homepage over it.
-  const initialPath=window.location.pathname.replace(/\/+$/,"") || "/";
-  if(/^\/news\/[^/]+$/i.test(initialPath) && document.querySelector(".ns-news-article")){
+  // News article pages are server-rendered by the Worker. Leave their HTML
+  // untouched; do not boot the SPA over the article.
+  const path=window.location.pathname.replace(/\/+$/, "") || "/";
+  if(/^\/news\/[^/]+$/i.test(path) && document.querySelector(".ns-news-article")){
+    document.documentElement.classList.remove("route-pending");
     return;
   }
 
-  await loadSongs();
+  // Resolve the requested destination BEFORE loading homepage/listing data.
+  // Previously five sequential data requests completed first, leaving the
+  // default homepage visible while the destination was still waiting.
+  try{
+    if(isShortPublicRoute()) await handleShortPublicRoute();
+    else if(["/about","/privacy","/terms","/contact","/dmca"].includes(path.toLowerCase())) await openPolicyRoute(path);
+    else if(path === "/artists" || path === "/songs" || path === "/news") await showPage(path.slice(1),false);
+    else if(path === "/dashboard") await showPage("dashboard",false);
+    else if(path === "/admin") await showPage("admin",false);
+    else await showPage("home",false);
+  }catch(routeError){
+    console.error("Initial route could not be opened:",routeError);
+    await showPage("home",false);
+  }finally{
+    document.documentElement.classList.remove("route-pending");
+  }
 
-  await loadNewReleases();
-
-  await loadTopCharts();
-
-  await loadArtists();
-
-  await loadNews();
-
-  const path=window.location.pathname.replace(/\/+$/,"") || "/";
-  if(isShortPublicRoute()) await handleShortPublicRoute();
-  else if(["/about","/privacy","/terms","/contact","/dmca"].includes(path.toLowerCase())) await openPolicyRoute(path);
-  else if(path === "/artists" || path === "/songs" || path === "/news") await showPage(path.slice(1),false);
-  else if(/^\/news\/[^/]+$/i.test(path)) await loadNewsArticleBySlug(path.split("/")[2]);
-  else if(path === "/" || !isShortPublicRoute()) await showPage("home",false);
+  // Load shared page data only after the requested destination is active.
+  // Independent reads run together instead of serially delaying navigation.
+  Promise.allSettled([
+    loadSongs(),
+    loadNewReleases(),
+    loadTopCharts(),
+    loadArtists(),
+    loadNews()
+  ]).then(results=>{
+    results.forEach((result,index)=>{
+      if(result.status==="rejected") console.warn("Background page data load failed:",index,result.reason);
+    });
+  });
 });
-
 
 /* =========================================================
    SEARCH SETUP
