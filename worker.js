@@ -3032,6 +3032,13 @@ async function dbRoute(request, env, path) {
     return error("Method not allowed", 405);
   } catch (e) {
     console.error("Database write failed:", e.message);
+    if (table === "news") {
+      const detail = String(e?.message || e || "Unknown database error")
+        .replace(/[\r\n]+/g, " ")
+        .slice(0, 240);
+      console.error("News database diagnostic:", method, detail);
+      return error(`News database error: ${detail}`, 500);
+    }
     if (table === "withdrawal_requests" && method === "POST" && !isAdmin) {
       const detail = String(e?.message || e || "Unknown error").replace(/[\\r\\n]+/g, " ").slice(0, 220);
       console.error("Artist withdrawal diagnostic:", withdrawalDiagnosticStage, detail);
