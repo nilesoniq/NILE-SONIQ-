@@ -3543,7 +3543,7 @@ class="dashboard-card hidden news-editor">
 
 <div class="table-wrap" style="margin-top:25px;">
 <table>
-<thead><tr><th>Headline</th><th>Status</th><th>Updated</th><th>Action</th></tr></thead>
+<thead><tr id="adminNewsTableHead"><th>Headline</th><th>Status</th><th>Updated</th><th>Action</th></tr></thead>
 <tbody id="adminNewsTable"></tbody>
 </table>
 </div>
@@ -10810,16 +10810,39 @@ async function loadNewsArticleBySlug(slug){
 async function loadAdminNews(){
   if(!await isCurrentUserAdmin()) return;
   const tbody=document.getElementById("adminNewsTable");
+  const head=document.getElementById("adminNewsTableHead");
   if(!tbody) return;
-  tbody.innerHTML=`<tr><td colspan="4"><div class="loading">Loading News...</div></td></tr>`;
+
+  // News view totals are private analytics and are shown only to the Super Admin.
+  const canViewNewsViews=isCurrentUserSuperAdmin();
+  if(head){
+    head.innerHTML=canViewNewsViews
+      ? "<th>Headline</th><th>Status</th><th>Views</th><th>Updated</th><th>Action</th>"
+      : "<th>Headline</th><th>Status</th><th>Updated</th><th>Action</th>";
+  }
+  const columnCount=canViewNewsViews?5:4;
+  tbody.innerHTML=`<tr><td colspan="${columnCount}"><div class="loading">Loading News...</div></td></tr>`;
+
   try{
-    const {data,error}=await sb.from("news").select("id,title,slug,excerpt,content,image_url,published,published_at,created_at,updated_at").order("updated_at",{ascending:false});
+    const fields="id,title,slug,excerpt,content,image_url,published,published_at,created_at,updated_at";
+    const query=canViewNewsViews
+      ? sb.from("news").select(fields+",views")
+      : sb.from("news").select(fields);
+    const {data,error}=await query.order("updated_at",{ascending:false});
     if(error) throw error;
-    if(!data?.length){ tbody.innerHTML=`<tr><td colspan="4"><div class="empty">No News articles yet.</div></td></tr>`; return; }
-    tbody.innerHTML=data.map(article=>`<tr><td>${escapeHtml(article.title || "Untitled")}</td><td><span class="status ${article.published ? "approved" : "pending"}">${article.published ? "Published" : "Draft"}</span></td><td>${escapeHtml(formatNewsDate(article.updated_at || article.created_at))}</td><td><button class="btn btn-orange" onclick="editNewsArticle('${escapeAttribute(article.id)}')">Edit</button> <button class="btn btn-danger" style="margin-left:5px;" onclick="deleteNewsArticle('${escapeAttribute(article.id)}')">Delete</button></td></tr>`).join("");
+    if(!data?.length){
+      tbody.innerHTML=`<tr><td colspan="${columnCount}"><div class="empty">No News articles yet.</div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML=data.map(article=>{
+      const viewsCell=canViewNewsViews
+        ? `<td>${Number(article.views||0).toLocaleString()}</td>`
+        : "";
+      return `<tr><td>${escapeHtml(article.title || "Untitled")}</td><td><span class="status ${article.published ? "approved" : "pending"}">${article.published ? "Published" : "Draft"}</span></td>${viewsCell}<td>${escapeHtml(formatNewsDate(article.updated_at || article.created_at))}</td><td><button class="btn btn-orange" onclick="editNewsArticle('${escapeAttribute(article.id)}')">Edit</button> <button class="btn btn-danger" style="margin-left:5px;" onclick="deleteNewsArticle('${escapeAttribute(article.id)}')">Delete</button></td></tr>`;
+    }).join("");
   }catch(error){
     console.error("Admin News error:",error);
-    tbody.innerHTML=`<tr><td colspan="4"><div class="empty">${escapeHtml(error.message || "Could not load News.")}</div></td></tr>`;
+    tbody.innerHTML=`<tr><td colspan="${columnCount}"><div class="empty">${escapeHtml(error.message || "Could not load News.")}</div></td></tr>`;
   }
 }
 
