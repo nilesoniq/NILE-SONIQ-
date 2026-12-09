@@ -2187,6 +2187,27 @@ function appendCondition(where, condition) {
     : ` WHERE (${condition})`;
 }
 
+async function ensureNewsViewsColumn(env) {
+  const readColumns = async () => {
+    const result = await env.DB.prepare("PRAGMA table_info(news)").all();
+    return new Set((result.results || []).map(column => String(column.name).toLowerCase()));
+  };
+
+  let columns = await readColumns();
+  if (!columns.size) {
+    throw new Error("The news table was not found or its schema could not be read");
+  }
+  if (columns.has("views")) return;
+
+  try {
+    await env.DB.prepare("ALTER TABLE news ADD COLUMN views INTEGER NOT NULL DEFAULT 0").run();
+  } catch (e) {
+    // Another request may have completed the same migration concurrently.
+    columns = await readColumns();
+    if (!columns.has("views")) throw e;
+  }
+}
+
 async function dbRoute(request, env, path) {
   const table = path.split("/")[3];
 
@@ -2216,6 +2237,16 @@ async function dbRoute(request, env, path) {
     return error("Admin Manager rank or higher is required for artist withdrawal operations.", 403);
   }
 
+  const canViewNewsViews = Boolean(admin && adminHasRank(admin, "super_admin"));
+  if (table === "news") {
+    try {
+      await ensureNewsViewsColumn(env);
+    } catch (e) {
+      console.error("News views schema check failed:", e.message);
+      return error("News database is temporarily unavailable", 503);
+    }
+  }
+
   const artistFinancialRead =
     ARTIST_OWNED_FINANCIAL_TABLES.has(table) &&
     method === "GET" &&
@@ -2243,6 +2274,10 @@ async function dbRoute(request, env, path) {
 
     const selectInput = url.searchParams.get("select") || "*";
     const columns = selectInput.split(",").map(x => x.trim());
+
+    if (table === "news" && !canViewNewsViews && columns.some(column => column.toLowerCase() === "views")) {
+      return error("News view counts are available to Super Admin only.", 403);
+    }
 
     if (
       !columns.length ||
@@ -2328,7 +2363,9 @@ async function dbRoute(request, env, path) {
     const effectiveColumns =
       publicArtistRead && columns.includes("*")
         ? "id, name, bio, avatar_url, location, total_plays, verified, is_premium, premium_expiry_date, created_at"
-        : columns.join(",");
+        : table === "news" && !canViewNewsViews && columns.includes("*")
+          ? "id, title, slug, excerpt, content, image_url, published, published_at, author_id, created_at, updated_at"
+          : columns.join(",");
 
     let query = `SELECT ${effectiveColumns} FROM ${table}${where}`;
 
@@ -2356,6 +2393,22 @@ async function dbRoute(request, env, path) {
     try {
       const result = await env.DB.prepare(query).bind(...values).all();
       let rows = result.results || [];
+
+      // The website opens an article by requesting one published news row by slug.
+      // Count that article-open request, but never count homepage/listing reads.
+      if (
+        table === "news" &&
+        !isAdmin &&
+        url.searchParams.has("eq.slug") &&
+        rows.length === 1 &&
+        rows[0]?.id
+      ) {
+        try {
+          await env.DB.prepare("UPDATE news SET views=COALESCE(views,0)+1 WHERE id=?").bind(rows[0].id).run();
+        } catch (e) {
+          console.error("News view count could not be recorded:", e.message);
+        }
+      }
 
       if (!isAdmin) {
         rows = redactSensitiveColumns(rows);
@@ -2442,6 +2495,10 @@ async function dbRoute(request, env, path) {
 
         if (!row) {
           return error("Invalid row supplied", 422);
+        }
+
+        if (table === "news" && Object.prototype.hasOwnProperty.call(row, "views")) {
+          return error("News view counts are system-managed and cannot be edited.", 422);
         }
 
         if (
@@ -2907,6 +2964,10 @@ async function dbRoute(request, env, path) {
           "Use the song approval endpoint to change song status.",
           403
         );
+      }
+
+      if (table === "news" && Object.prototype.hasOwnProperty.call(body || {}, "views")) {
+        return error("News view counts are system-managed and cannot be edited.", 422);
       }
 
       let withdrawalRows = [];
@@ -7084,6 +7145,13 @@ async function newsSharePreview(request, env, url) {
     return new Response("News page temporarily unavailable",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"}});
   }
   if(!article) return new Response(notFoundHtml(),{status:404,headers:{"Content-Type":"text/html; charset=utf-8","X-Robots-Tag":"noindex, follow"}});
+  try {
+    await ensureNewsViewsColumn(env);
+    await env.DB.prepare("UPDATE news SET views=COALESCE(views,0)+1 WHERE id=?").bind(article.id).run();
+  } catch (e) {
+    // Keep the article readable if the counter is temporarily unavailable.
+    console.error("News view count could not be recorded:", e.message);
+  }
   const shell=await fetchVercelSiteShell(request,url);
   if(!shell.ok) return new Response("NileSoniQ website temporarily unavailable",{status:502,headers:{"Content-Type":"text/plain; charset=utf-8"}});
   const title=String(article.title||"NileSoniQ News").trim();
