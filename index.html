@@ -4229,6 +4229,10 @@ function cfQuery(table, initial={}){
     order:(c,o={})=>{state.params.set("order",`${c}.${o.ascending===false?"desc":"asc"}`); return api;},
     limit:n=>{state.params.set("limit",String(n));return api;},
     maybeSingle:async()=>execute(true,true), single:async()=>execute(true,false),
+    // Make query chains awaitable, matching the Supabase-style API used throughout the site.
+    then:(resolve,reject)=>execute().then(resolve,reject),
+    catch:reject=>execute().catch(reject),
+    finally:callback=>execute().finally(callback),
     insert:row=>{state.method="POST";state.body=row;return api;},
     update:row=>{state.method="PATCH";state.body=row;return api;},
     delete:()=>{state.method="DELETE";return api;},
