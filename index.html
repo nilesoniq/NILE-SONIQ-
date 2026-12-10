@@ -5096,6 +5096,39 @@ async function updateUI(){
 ========================================================= */
 
 let publicPageLoadToken = 0;
+function updateNilePublicPageSeo(title, description, path){
+  const canonical = "https://nilesoniq.com" + path;
+  document.title = title;
+  let descriptionMeta = document.querySelector('meta[name="description"]');
+  if(!descriptionMeta){
+    descriptionMeta = document.createElement("meta");
+    descriptionMeta.name = "description";
+    document.head.appendChild(descriptionMeta);
+  }
+  descriptionMeta.content = description;
+  let canonicalMeta = document.querySelector('link[rel="canonical"]');
+  if(!canonicalMeta){
+    canonicalMeta = document.createElement("link");
+    canonicalMeta.rel = "canonical";
+    document.head.appendChild(canonicalMeta);
+  }
+  canonicalMeta.href = canonical;
+  const setMeta = (selector, property, value) => {
+    let element = document.querySelector(selector);
+    if(!element){
+      element = document.createElement("meta");
+      element.setAttribute(property === "property" ? "property" : "name", property === "property" ? selector.match(/property=[\"']([^\\"']+)/)?.[1] || "" : selector.match(/name=[\"']([^\\"']+)/)?.[1] || "");
+      document.head.appendChild(element);
+    }
+    element.content = value;
+  };
+  setMeta('meta[property="og:title"]', "property", title);
+  setMeta('meta[property="og:description"]', "property", description);
+  setMeta('meta[property="og:url"]', "property", canonical);
+  setMeta('meta[name="twitter:title"]', "name", title);
+  setMeta('meta[name="twitter:description"]', "name", description);
+}
+
 async function showPage(page, updateUrl=true){
 
   const pages = ["home","artists","songs","news","about","dashboard","admin"];
@@ -5109,6 +5142,17 @@ async function showPage(page, updateUrl=true){
     closePublicSongPage(false);
   }
 
+  const pageSeo = {
+    home: ["NileSoniQ — African Music Streaming, Artists & Discovery", "Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.", "/"],
+    artists: ["African Artists | Discover Artists on NileSoniQ", "Explore African musicians and artist profiles on NileSoniQ. Discover artists, biographies and their latest approved music.", "/artists"],
+    songs: ["African Music & Songs | Listen on NileSoniQ", "Discover and listen to approved African music on NileSoniQ. Explore songs and new releases from artists across Africa.", "/songs"],
+    news: ["African Music News & Entertainment | NileSoniQ", "Read music news, artist stories and entertainment updates from Uganda and across Africa on NileSoniQ.", "/news"],
+    about: ["About NileSoniQ | African Music Discovery", "Learn about NileSoniQ, a platform connecting African artists and listeners through music discovery and streaming.", "/about"]
+  };
+  if(pageSeo[page]){
+    const [seoTitle, seoDescription, seoPath] = pageSeo[page];
+    updateNilePublicPageSeo(seoTitle, seoDescription, seoPath);
+  }
 
   pages.forEach(name => {
 
@@ -12296,12 +12340,23 @@ document
 /* PUBLIC URL ROUTING */
 async function openPolicyRoute(path){
   const normalized=String(path || "").toLowerCase();
-  if(normalized === "/about"){ await showPage("home",false); showAbout(); return true; }
-  if(normalized === "/privacy"){ await showPage("home",false); showPrivacy(); return true; }
-  if(normalized === "/terms"){ await showPage("home",false); showTerms(); return true; }
-  if(normalized === "/contact"){ await showPage("home",false); showContact(); return true; }
-  if(normalized === "/dmca"){ await showPage("home",false); showDMCA(); return true; }
-  return false;
+  const policySeo = {
+    "/about": ["About NileSoniQ | African Music Discovery", "Learn about NileSoniQ and its mission to connect African artists and listeners.", "/about"],
+    "/privacy": ["Privacy Policy | NileSoniQ", "Read the NileSoniQ privacy policy and learn how personal information is handled.", "/privacy"],
+    "/terms": ["Terms of Service | NileSoniQ", "Read the terms and conditions for using the NileSoniQ website and services.", "/terms"],
+    "/contact": ["Contact NileSoniQ", "Contact the NileSoniQ team for support, artist enquiries and general questions.", "/contact"],
+    "/dmca": ["Copyright & DMCA | NileSoniQ", "Learn how to submit copyright notices and removal requests to NileSoniQ.", "/dmca"]
+  };
+  if(!policySeo[normalized]) return false;
+  const [title, description, canonicalPath] = policySeo[normalized];
+  await showPage("home",false);
+  updateNilePublicPageSeo(title, description, canonicalPath);
+  if(normalized === "/about") showAbout();
+  else if(normalized === "/privacy") showPrivacy();
+  else if(normalized === "/terms") showTerms();
+  else if(normalized === "/contact") showContact();
+  else if(normalized === "/dmca") showDMCA();
+  return true;
 }
 
 window.addEventListener("popstate", async () => {
