@@ -7062,7 +7062,8 @@ async function artistSharePreview(request, env, url) {
     const result = await env.DB.prepare(`
       SELECT id, user_id, name, bio, avatar_url, location, verified, is_premium, created_at
       FROM artists
-      WHERE NOT EXISTS (
+      WHERE COALESCE(TRIM(name), '') <> ''
+        AND NOT EXISTS (
         SELECT 1 FROM copyright_removals cr
         WHERE cr.content_type = 'artist'
           AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)
@@ -7216,10 +7217,15 @@ async function dynamicSitemap(request, env, url) {
     const loc = `${base}${path}`;
     if (!urls.has(loc)) urls.set(loc, lastmod ? String(lastmod).slice(0, 10) : "");
   };
-  add("/");
+  // Include the public navigation and policy pages as well as database-backed
+  // artist, song and news detail pages. These are canonical public destinations.
+  for (const path of [
+    "/", "/artists", "/songs", "/news",
+    "/about", "/privacy", "/terms", "/contact", "/dmca"
+  ]) add(path);
   try {
     const [artists, songs, news] = await Promise.all([
-      env.DB.prepare(`SELECT id, name, created_at FROM artists WHERE NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'artist' AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)) ORDER BY created_at DESC, rowid DESC LIMIT 2000`).all(),
+      env.DB.prepare(`SELECT id, name, created_at FROM artists WHERE COALESCE(TRIM(name), '') <> '' AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'artist' AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)) ORDER BY created_at DESC, rowid DESC LIMIT 2000`).all(),
       env.DB.prepare(`SELECT id, title, artist, created_at FROM songs WHERE approved = 1 AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id) ORDER BY rowid DESC LIMIT 5000`).all(),
       env.DB.prepare(`SELECT id, slug, updated_at, published_at, created_at FROM news WHERE published = 1 AND slug IS NOT NULL AND TRIM(slug) <> '' ORDER BY rowid DESC LIMIT 2000`).all()
     ]);
