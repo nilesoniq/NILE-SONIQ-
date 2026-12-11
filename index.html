@@ -8,6 +8,7 @@
 (function(){
   var path=window.location.pathname.replace(/\/+$/, "") || "/";
   if(path !== "/") document.documentElement.classList.add("route-pending");
+  else document.documentElement.classList.add("home-data-pending");
 })();
 </script>
 
@@ -2313,9 +2314,53 @@ footer{
 <script type="application/ld+json" id="nilesoniq-website-schema">
 {"@context":"https://schema.org","@type":"WebSite","@id":"https://nilesoniq.com/#website","url":"https://nilesoniq.com/","name":"NileSoniQ","alternateName":["Nile SoniQ","NileSoniq","Nilesoniq"],"description":"NileSoniQ is an African digital music platform for artist profiles, music streaming, downloads, discovery and entertainment news.","publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}}
 </script>
+
+<style>
+/* On the homepage, hold the WHOLE site until all initial data requests settle. */
+#homeDataLoadingScreen { display:none; }
+html.home-data-pending body > :not(#homeDataLoadingScreen) {
+  visibility:hidden !important;
+}
+html.home-data-pending #homeDataLoadingScreen {
+  display:flex;
+  visibility:visible !important;
+}
+#homeDataLoadingScreen {
+  position:fixed;
+  inset:0;
+  z-index:2147483647;
+  min-height:100vh;
+  min-height:100dvh;
+  box-sizing:border-box;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  gap:16px;
+  padding:24px;
+  background:#101010;
+  color:#f4f4f4;
+  text-align:center;
+  font:500 16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+.home-data-loader-spinner {
+  width:38px;
+  height:38px;
+  border:3px solid rgba(255,255,255,.2);
+  border-top-color:#ff8a00;
+  border-radius:50%;
+  animation:nileHomeSpin .8s linear infinite;
+}
+@keyframes nileHomeSpin { to { transform:rotate(360deg); } }
+</style>
+
 </head>
 
 <body>
+
+<div id="homeDataLoadingScreen" role="status" aria-live="polite" aria-label="Loading NileSoniQ">
+  <span class="home-data-loader-spinner" aria-hidden="true"></span>
+  <span>Getting NileSoniQ ready…</span>
+</div>
 
 <header>
 <div class="header-inner">
@@ -2839,15 +2884,6 @@ function toggleArtistKycForm(buttonId='toggleArtistKycForm'){
 <div id="artistKycTabPanel" class="hidden">
 <style>
 .kyc-phone-row{display:flex;gap:8px;align-items:stretch;width:100%}.kyc-phone-row select{flex:0 0 92px;width:92px;min-width:92px;max-width:92px;background:#171717;color:#fff;border:1px solid #555;border-radius:8px;padding:10px 5px;font-size:13px}.kyc-phone-row input{display:block;flex:1 1 auto;width:0;min-width:0;box-sizing:border-box;background:#171717;color:#fff;border:1px solid #555;border-radius:8px;padding:10px 12px}.kyc-document-note{font-size:12px;color:#aaa;margin-top:5px}
-/* Keep homepage data sections invisible until all homepage data has settled. */
-html.home-data-pending #trending,
-html.home-data-pending #homeNewsSection,
-html.home-data-pending #homeDiscoverArtistsSection,
-html.home-data-pending #newReleases,
-html.home-data-pending #topCharts,
-html.home-data-pending #homeNewsListingSection,
-html.home-data-pending #homeFeaturedSongsSection { visibility: hidden; }
-
 </style>
 <div id="dashboardIdentityPanel" class="dashboard-card" style="margin:0 0 16px;">
   <h2>Identity verification & contact details</h2>
@@ -4457,7 +4493,11 @@ async () => {
   if(isInitialHomePath) document.documentElement.classList.add("home-data-pending");
   setupAudioEvents();
   setupSearch();
-  await checkUser();
+  // A slow authentication lookup must not keep the public homepage hidden.
+  await Promise.race([
+    checkUser(),
+    new Promise(resolve => setTimeout(resolve, 8000))
+  ]);
 
   // News article pages are server-rendered by the Worker. Leave their HTML
   // untouched; do not boot the SPA over the article.
@@ -4494,9 +4534,10 @@ async () => {
     loadNews()
   ]);
   homepageDataResults.forEach((result,index)=>{
-    if(result.status==="rejected") console.warn("Background page data load failed:",index,result.reason);
+    if(result.status==="rejected") console.warn("Initial page data request failed:",index,result.reason);
   });
-  // Reveal the homepage sections together, never one-by-one while requests finish.
+  // Reveal the complete homepage in one step, only after every initial data
+  // request has finished (successfully or with an error).
   document.documentElement.classList.remove("home-data-pending");
 });
 
