@@ -2485,7 +2485,7 @@ Fresh music from NileSoniq artists.
 
 </div>
 
-<div id="homeTrendingSongTicker" class="trending-song-ticker" aria-live="polite"><div class="songs-feature-empty">Discover approved African music from NileSoniQ artists. <a href="/songs">Browse all songs</a>.</div></div>
+<div id="homeTrendingSongTicker" class="trending-song-ticker" aria-live="polite"></div>
 <div id="songsContainer" class="song-grid hidden" aria-hidden="true"></div>
 
 </section>
@@ -2498,9 +2498,7 @@ Fresh music from NileSoniq artists.
     </div>
     <button type="button" class="btn btn-dark" onclick="showPage('news')">View all news</button>
   </div>
-  <div id="homeNewsContainer" class="home-news-grid" aria-live="polite">
-    <div class="home-news-empty">Read music stories, artist features, release announcements and entertainment updates from NileSoniQ. <a href="/news">Explore all news</a>.</div>
-  </div>
+  <div id="homeNewsContainer" class="home-news-grid" aria-live="polite"></div>
 </section>
 
 
@@ -2532,7 +2530,7 @@ class="song-grid">
 
 <section id="homeDiscoverArtistsSection" aria-label="Discover featured artists">
   <div class="discover-heading"><div><h2>Discover Artists</h2><p>Discover your next favourite artist on NileSoniQ.</p></div></div>
-  <div class="featured-window"><div id="homeFeaturedArtistsTrack" class="featured-track"><div class="featured-empty" style="grid-column:1/-1;">Discover African music creators and their profiles on NileSoniQ. <a href="/artists">Browse all artists</a>.</div></div></div>
+  <div class="featured-window"><div id="homeFeaturedArtistsTrack" class="featured-track"></div></div>
   <div id="homeFeaturedArtistsControls" class="featured-controls" aria-label="Homepage featured artist controls">
     <button type="button" onclick="changeFeaturedArtists(-1)" aria-label="Previous featured artists">‹ Previous</button>
     <span id="homeFeaturedArtistsPage" class="featured-page" aria-live="polite">1 / 1</span>
@@ -2586,7 +2584,7 @@ class="song-grid">
 
 <section id="homeFeaturedSongsSection" class="songs-feature-section" aria-label="Featured songs">
   <div class="songs-feature-heading"><div><h2>⭐ Featured Songs</h2><p>Discover music from artists with an active paid package.</p></div></div>
-  <div class="featured-songs-window"><div id="homeFeaturedSongsTrack" class="featured-songs-track"><div class="songs-feature-empty" style="grid-column:1/-1">Explore new and featured music from NileSoniQ artists. <a href="/songs">Browse all songs</a>.</div></div></div>
+  <div class="featured-songs-window"><div id="homeFeaturedSongsTrack" class="featured-songs-track"></div></div>
   <div id="homeFeaturedSongsControls" class="featured-songs-controls" aria-label="Homepage featured songs controls">
     <button type="button" onclick="changeFeaturedSongs(-1)" aria-label="Previous featured songs">‹ Previous</button>
     <span id="homeFeaturedSongsPage" class="featured-songs-page" aria-live="polite">1 / 1</span>
@@ -2841,6 +2839,15 @@ function toggleArtistKycForm(buttonId='toggleArtistKycForm'){
 <div id="artistKycTabPanel" class="hidden">
 <style>
 .kyc-phone-row{display:flex;gap:8px;align-items:stretch;width:100%}.kyc-phone-row select{flex:0 0 92px;width:92px;min-width:92px;max-width:92px;background:#171717;color:#fff;border:1px solid #555;border-radius:8px;padding:10px 5px;font-size:13px}.kyc-phone-row input{display:block;flex:1 1 auto;width:0;min-width:0;box-sizing:border-box;background:#171717;color:#fff;border:1px solid #555;border-radius:8px;padding:10px 12px}.kyc-document-note{font-size:12px;color:#aaa;margin-top:5px}
+/* Keep homepage data sections invisible until all homepage data has settled. */
+html.home-data-pending #trending,
+html.home-data-pending #homeNewsSection,
+html.home-data-pending #homeDiscoverArtistsSection,
+html.home-data-pending #newReleases,
+html.home-data-pending #topCharts,
+html.home-data-pending #homeNewsListingSection,
+html.home-data-pending #homeFeaturedSongsSection { visibility: hidden; }
+
 </style>
 <div id="dashboardIdentityPanel" class="dashboard-card" style="margin:0 0 16px;">
   <h2>Identity verification & contact details</h2>
@@ -4445,6 +4452,9 @@ let searchTimer = null;
 document.addEventListener(
 "DOMContentLoaded",
 async () => {
+  const initialPath=window.location.pathname.replace(/\/+$/, "") || "/";
+  const isInitialHomePath=initialPath==="/" || initialPath.toLowerCase()==="/index.html";
+  if(isInitialHomePath) document.documentElement.classList.add("home-data-pending");
   setupAudioEvents();
   setupSearch();
   await checkUser();
@@ -4476,17 +4486,18 @@ async () => {
 
   // Load shared page data only after the requested destination is active.
   // Independent reads run together instead of serially delaying navigation.
-  Promise.allSettled([
+  const homepageDataResults=await Promise.allSettled([
     loadSongs(),
     loadNewReleases(),
     loadTopCharts(),
     loadArtists(),
     loadNews()
-  ]).then(results=>{
-    results.forEach((result,index)=>{
-      if(result.status==="rejected") console.warn("Background page data load failed:",index,result.reason);
-    });
+  ]);
+  homepageDataResults.forEach((result,index)=>{
+    if(result.status==="rejected") console.warn("Background page data load failed:",index,result.reason);
   });
+  // Reveal the homepage sections together, never one-by-one while requests finish.
+  document.documentElement.classList.remove("home-data-pending");
 });
 
 /* =========================================================
@@ -6969,7 +6980,7 @@ function renderTrendingSongTicker(){
   const tickers=["trendingSongTicker","homeTrendingSongTicker"].map(id=>document.getElementById(id)).filter(Boolean);
   if(!tickers.length)return;
   const list=(Array.isArray(currentSongs)?currentSongs:[]).slice().sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0));
-  if(!list.length){tickers.forEach(ticker=>ticker.innerHTML='<div class="songs-feature-empty">Trending songs will appear here when approved songs are available.</div>');return;}
+  if(!list.length){tickers.forEach(ticker=>ticker.innerHTML='');return;}
   trendingSongsIndex=((trendingSongsIndex%list.length)+list.length)%list.length;
   const song=list[trendingSongsIndex];
   window.__nileSongRegistry[String(song.id)]=song;
@@ -6996,7 +7007,7 @@ function renderFeaturedSongs(){
   const totalPages=Math.max(1,Math.ceil(featuredSongsList.length/FEATURED_SONGS_PER_PAGE));
   featuredSongsPageIndex=((featuredSongsPageIndex%totalPages)+totalPages)%totalPages;
   const visible=featuredSongsList.slice(featuredSongsPageIndex*FEATURED_SONGS_PER_PAGE,(featuredSongsPageIndex+1)*FEATURED_SONGS_PER_PAGE);
-  if(!visible.length){targets.forEach(({track,controls})=>{track.innerHTML='<div class="songs-feature-empty">Featured songs will appear here when artists have an active paid package.</div>';if(controls)controls.style.display='none';});return;}
+  if(!visible.length){targets.forEach(({track,controls})=>{track.innerHTML='';if(controls)controls.style.display='none';});return;}
   targets.forEach(({controls,page})=>{if(controls)controls.style.display=featuredSongsList.length>FEATURED_SONGS_PER_PAGE?'flex':'none';if(page)page.textContent=(featuredSongsPageIndex+1)+' / '+totalPages;});
   const cards=visible.map(song=>{
     window.__nileSongRegistry[String(song.id)]=song;
@@ -7076,7 +7087,7 @@ async function loadSongs(){
       );
 
     renderSongs(currentSongs);
-    loadSongsTabFeatures();
+    await loadSongsTabFeatures();
     renderSongCards(currentSongs, "songsPageContainer", "No approved songs yet", "New music will appear here after approval.");
 
     const searchInput = document.getElementById("searchInput");
@@ -9356,7 +9367,7 @@ function renderFeaturedArtists(){
   const visible = featuredArtistsList.slice(start, start + FEATURED_ARTISTS_PER_PAGE);
 
   if(!visible.length){
-    targets.forEach(({track,controls})=>{track.innerHTML = '<div class="featured-empty" style="grid-column:1/-1;">Featured artists will appear here when artists have an active paid package.</div>';if(controls) controls.style.display = "none";});
+    targets.forEach(({track,controls})=>{track.innerHTML = '';if(controls) controls.style.display = "none";});
     return;
   }
   targets.forEach(({page,controls})=>{if(controls) controls.style.display = featuredArtistsList.length > FEATURED_ARTISTS_PER_PAGE ? "flex" : "none";if(page) page.textContent = (featuredArtistsPageIndex + 1) + " / " + totalPages;});
