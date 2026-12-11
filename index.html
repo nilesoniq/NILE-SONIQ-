@@ -4512,7 +4512,7 @@ async () => {
   // default homepage visible while the destination was still waiting.
   try{
     if(isShortPublicRoute()) await handleShortPublicRoute();
-    else if(["/about","/privacy","/terms","/contact","/dmca"].includes(path.toLowerCase())) await openPolicyRoute(path);
+    else if(["/about","/privacy","/terms","/contact","/information-security","/dmca"].includes(path.toLowerCase())) await openPolicyRoute(path);
     else if(path === "/artists" || path === "/songs" || path === "/news") await showPage(path.slice(1),false);
     else if(path === "/dashboard") await showPage("dashboard",false);
     else if(path === "/admin") await showPage("admin",false);
@@ -12143,6 +12143,17 @@ function closePolicyModal(){
   const modal=document.getElementById("sitePolicyModal");
   if(modal) modal.remove();
   document.body.style.overflow="";
+  // The Information Security Policy has its own shareable URL. If its modal is
+  // closed directly, return the address bar to the homepage without adding a
+  // second history entry. Browser Back is handled by the popstate listener.
+  if((window.location.pathname.replace(/\/+$/,"" ) || "/").toLowerCase()==="/information-security"){
+    window.history.replaceState({page:"home"},"","/");
+    updateNilePublicPageSeo(
+      "NileSoniQ — African Music Streaming, Artists & Discovery",
+      "Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.",
+      "/"
+    );
+  }
 }
 
 function showAbout(){
@@ -12398,6 +12409,7 @@ async function openPolicyRoute(path){
     "/privacy": ["Privacy Policy | NileSoniQ", "Read the NileSoniQ privacy policy and learn how personal information is handled.", "/privacy"],
     "/terms": ["Terms of Service | NileSoniQ", "Read the terms and conditions for using the NileSoniQ website and services.", "/terms"],
     "/contact": ["Contact NileSoniQ", "Contact the NileSoniQ team for support, artist enquiries and general questions.", "/contact"],
+    "/information-security": ["Information and Data Security Policy | NileSoniQ", "Read how NileSoniQ protects personal data and confidential information.", "/information-security"],
     "/dmca": ["Copyright & DMCA | NileSoniQ", "Learn how to submit copyright notices and removal requests to NileSoniQ.", "/dmca"]
   };
   if(!policySeo[normalized]) return false;
@@ -12408,14 +12420,16 @@ async function openPolicyRoute(path){
   else if(normalized === "/privacy") showPrivacy();
   else if(normalized === "/terms") showTerms();
   else if(normalized === "/contact") showContact();
+  else if(normalized === "/information-security") showDataSecurityPolicy();
   else if(normalized === "/dmca") showDMCA();
   return true;
 }
 
 window.addEventListener("popstate", async () => {
   const currentPath=window.location.pathname.replace(/\/+$/,"") || "/";
-  if(["/about","/privacy","/terms","/contact","/dmca"].includes(currentPath.toLowerCase())){ await openPolicyRoute(currentPath); return; }
+  if(["/about","/privacy","/terms","/contact","/information-security","/dmca"].includes(currentPath.toLowerCase())){ await openPolicyRoute(currentPath); return; }
   if(isShortPublicRoute()){ await handleShortPublicRoute(); return; }
+  closePolicyModal();
   const modal=document.getElementById("artistProfileModal"); if(modal) modal.classList.remove("show");
   if(typeof closePublicSongPage === "function") closePublicSongPage();
   document.body.style.overflow="";
