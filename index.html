@@ -2316,51 +2316,20 @@ footer{
 </script>
 
 <style>
-/* On the homepage, hold the WHOLE site until all initial data requests settle. */
-#homeDataLoadingScreen { display:none; }
-html.home-data-pending body > :not(#homeDataLoadingScreen) {
+/* Keep the initial homepage visually atomic: no partial header or content flash.
+   The browser shows the site's dark canvas until its first data batch is ready. */
+html.home-data-pending,
+html.home-data-pending body {
+  background:#101010 !important;
+}
+html.home-data-pending body {
   visibility:hidden !important;
 }
-html.home-data-pending #homeDataLoadingScreen {
-  display:flex;
-  visibility:visible !important;
-}
-#homeDataLoadingScreen {
-  position:fixed;
-  inset:0;
-  z-index:2147483647;
-  min-height:100vh;
-  min-height:100dvh;
-  box-sizing:border-box;
-  align-items:center;
-  justify-content:center;
-  flex-direction:column;
-  gap:16px;
-  padding:24px;
-  background:#101010;
-  color:#f4f4f4;
-  text-align:center;
-  font:500 16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-}
-.home-data-loader-spinner {
-  width:38px;
-  height:38px;
-  border:3px solid rgba(255,255,255,.2);
-  border-top-color:#ff8a00;
-  border-radius:50%;
-  animation:nileHomeSpin .8s linear infinite;
-}
-@keyframes nileHomeSpin { to { transform:rotate(360deg); } }
 </style>
 
 </head>
 
 <body>
-
-<div id="homeDataLoadingScreen" role="status" aria-live="polite" aria-label="Loading NileSoniQ">
-  <span class="home-data-loader-spinner" aria-hidden="true"></span>
-  <span>Getting NileSoniQ ready…</span>
-</div>
 
 <header>
 <div class="header-inner">
@@ -4536,8 +4505,9 @@ async () => {
   homepageDataResults.forEach((result,index)=>{
     if(result.status==="rejected") console.warn("Initial page data request failed:",index,result.reason);
   });
-  // Reveal the complete homepage in one step, only after every initial data
-  // request has finished (successfully or with an error).
+  // Reveal the complete homepage in one step after the initial data batch settles.
+  // This is a one-time startup gate; showPage() navigation stays in the existing
+  // single-page app and does not rerun this batch or reload the document.
   document.documentElement.classList.remove("home-data-pending");
 });
 
