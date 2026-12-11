@@ -7631,8 +7631,6 @@ export default {
         response = await artistMessagesRoute(request, env);
       } else if (path === "/api/artist/post-interactions") {
         response = await artistPostInteractionsRoute(request, env);
-      } else if (path === "/api/artist/post-interactions") {
-        response = await artistPostInteractionsRoute(request, env);
       } else if (path === "/api/artist/follows") {
         response = await artistFollowsRoute(request, env);
       } else if (path === "/api/discover") {
