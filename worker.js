@@ -7073,13 +7073,21 @@ async function artistSharePreview(request, env, url) {
     const wanted = artistSlugForShare(requestedSlug);
     artist = (result.results || []).find(item => artistSlugForShare(item.name) === wanted) || null;
     if (artist) {
+      // Match the artist through the stable database IDs used by the music
+      // records, while retaining the artist-name fallback for older uploads.
+      // Some songs store artists.id and others store artists.user_id.
       const songs = await env.DB.prepare(`
-        SELECT id, title, artist, description, cover_url, created_at
+        SELECT id, title, artist, artist_id, description, cover_url, created_at
         FROM songs
-        WHERE approved = 1 AND lower(trim(artist)) = lower(trim(?))
+        WHERE approved = 1
+          AND (
+            CAST(artist_id AS TEXT) = ?
+            OR CAST(artist_id AS TEXT) = ?
+            OR lower(trim(COALESCE(artist, ''))) = lower(trim(?))
+          )
           AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type='song' AND cr.content_id=songs.id)
         ORDER BY rowid DESC LIMIT 30
-      `).bind(artist.name).all();
+      `).bind(String(artist.id || ''), String(artist.user_id || ''), artist.name).all();
       artistSongs = songs.results || [];
     }
   } catch (e) {
