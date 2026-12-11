@@ -96,9 +96,11 @@ header{
   position:sticky;
   top:0;
   z-index:1000;
-  background:rgba(10,10,10,.96);
+  /* Keep the sticky header opaque: live blur forces expensive repaints while scrolling on phones. */
+  background:#0a0a0a;
   border-bottom:1px solid var(--border);
-  backdrop-filter:blur(15px);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
 }
 
 .header-inner{
@@ -1879,10 +1881,10 @@ footer{
   width:100%;height:100%;min-height:0;
   border:1px solid rgba(255,255,255,.10);border-radius:20px;
   background:#151515;box-shadow:0 14px 38px rgba(0,0,0,.22);
-  opacity:0;transform:scale(1.012);
-  transition:opacity .8s ease,transform 1.2s ease;
+  opacity:0;transform:none;
+  transition:opacity .35s ease;
 }
-.home-news-slide.is-active{opacity:1;transform:scale(1);}
+.home-news-slide.is-active{opacity:1;transform:none;}
 .home-news-slide>a{position:absolute;inset:0;display:block;color:#fff;text-decoration:none;}
 .home-news-slide img,.home-news-slide .home-news-image-placeholder{
   position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
@@ -2305,6 +2307,35 @@ footer{
 .chart-movement-dropping{color:#ff7777;border-color:rgba(255,119,119,.45)}
 .chart-movement-steady{color:#d5dbe5;border-color:rgba(213,219,229,.35)}
 .chart-movement-new{color:#ffd166;border-color:rgba(255,209,102,.45)}
+
+/* MOBILE SCROLL PERFORMANCE: avoid hover transforms, large shadows and image zoom on touch screens. */
+@media (hover: none), (pointer: coarse) {
+  .artist-card,
+  .news-card,
+  :is(#discoverArtistsSection,#homeDiscoverArtistsSection) .featured-card {
+    transform:none !important;
+    box-shadow:none !important;
+    transition:border-color .15s ease !important;
+  }
+  .artist-card:hover,
+  .news-card:hover,
+  :is(#discoverArtistsSection,#homeDiscoverArtistsSection) .featured-card:hover {
+    transform:none !important;
+    box-shadow:none !important;
+  }
+  .news-card-media img,
+  .home-news-slide img {
+    transform:none !important;
+    transition:none !important;
+  }
+  .home-news-slide {
+    box-shadow:none;
+    transform:none !important;
+  }
+  .home-news-slide.is-active {
+    transform:none !important;
+  }
+}
 </style>
 
 <!-- Google AdSense -->
