@@ -1646,7 +1646,7 @@ async function identityRoute(request, env, path) {
 
   if (path === '/api/identity/profile' && request.method === 'GET') {
     const [kyc, contact] = await Promise.all([
-      env.DB.prepare(`SELECT id,account_type,legal_name,country,date_of_birth,company_name,document_type,document_number,status,provider_status,submitted_at,reviewed_at,reviewer_note FROM account_kyc WHERE user_id=?`).bind(user.id).first(),
+      env.DB.prepare(`SELECT id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,document_type,document_number,status,provider_status,submitted_at,reviewed_at,reviewer_note FROM account_kyc WHERE user_id=?`).bind(user.id).first(),
       env.DB.prepare(`SELECT whatsapp_number,sms_number,payment_number,notify_payment,notify_subscription,notify_reports,notify_news FROM account_contact_preferences WHERE user_id=?`).bind(user.id).first()
     ]);
     return json({success:true,account_type:accountType,kyc,contact:contact||{}});
@@ -1728,7 +1728,9 @@ async function identityRoute(request, env, path) {
   if (path === '/api/admin/kyc' || path.startsWith('/api/admin/kyc/')) {
     if (!admin || !adminHasRank(admin,'super_admin')) return error('Super Admin access required.',403);
     if (request.method==='GET' && path==='/api/admin/kyc') {
-      const rows=await env.DB.prepare(`SELECT k.id,k.user_id,k.account_type,k.legal_name,k.country,k.company_name,k.company_tin,k.personal_tin,k.document_type,k.document_number,k.status,k.provider_status,k.submitted_at,u.email FROM account_kyc k LEFT JOIN auth_users u ON u.id=k.user_id ORDER BY datetime(k.submitted_at) DESC LIMIT 300`).all();
+      // Reconcile previously approved artist KYC records with the public verified-artist badge.
+      await env.DB.prepare(`UPDATE artists SET verified=1 WHERE user_id IN (SELECT user_id FROM account_kyc WHERE account_type='artist' AND status='approved')`).run();
+      const rows=await env.DB.prepare(`SELECT k.id,k.user_id,k.account_type,k.legal_name,k.country,k.company_name,k.company_tin,k.personal_tin,k.document_type,k.document_number,k.status,k.provider_status,k.submitted_at,k.reviewed_at,k.reviewer_note,u.email FROM account_kyc k LEFT JOIN auth_users u ON u.id=k.user_id ORDER BY datetime(k.submitted_at) DESC LIMIT 300`).all();
       return json({success:true,applications:rows.results||[]});
     }
     const m=path.match(/^\/api\/admin\/kyc\/([^/]+)\/(decision|files)$/);
@@ -1743,13 +1745,22 @@ async function identityRoute(request, env, path) {
     if (m[2]==='decision' && request.method==='POST') {
       const b=await readBody(request); const action=String(b.action||'');
       if (!['approve','reject','request_info','revoke'].includes(action)) return error('Invalid KYC decision.',422);
-      const row=await env.DB.prepare(`SELECT id FROM account_kyc WHERE id=?`).bind(kycId).first(); if(!row) return error('KYC application not found.',404);
-      const status=action==='approve'?'approved':action==='revoke'?'revoked':action==='reject'?'rejected':'more_info';
+      if (!['approve','reject','request_info'].includes(action)) return error('Invalid KYC decision.',422);
+      const row=await env.DB.prepare(`SELECT id,user_id,account_type,status FROM account_kyc WHERE id=?`).bind(kycId).first();
+      if(!row) return error('KYC application not found.',404);
+      if(String(row.status||'').toLowerCase()==='approved') return error('This KYC application is already approved and permanently locked.',409);
+      const status=action==='approve'?'approved':action==='reject'?'rejected':'more_info';
       const note=String(b.note||'').trim().slice(0,1000)||null;
-      await env.DB.batch([
-        env.DB.prepare(`UPDATE account_kyc SET status=?,reviewer_user_id=?,reviewer_note=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=?`).bind(status,user.id,note,kycId),
+      const statements=[
+        env.DB.prepare(`UPDATE account_kyc SET status=?,reviewer_user_id=?,reviewer_note=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status<>'approved'`).bind(status,user.id,note,kycId),
         env.DB.prepare(`INSERT INTO account_kyc_audit(id,kyc_id,actor_user_id,action,note) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),kycId,user.id,action,note)
-      ]);
+      ];
+      if(action==='approve' && row.account_type==='artist'){
+        // KYC approval grants the normal verified-artist entitlement (public verified tick).
+        // This is independent of the paid Star-package verification flag.
+        statements.push(env.DB.prepare(`UPDATE artists SET verified=1 WHERE user_id=?`).bind(row.user_id));
+      }
+      await env.DB.batch(statements);
       return json({success:true,status,message:`KYC status updated to ${status}.`});
     }
   }
