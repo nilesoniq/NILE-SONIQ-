@@ -2347,14 +2347,17 @@ footer{
 </script>
 
 <style>
-/* Keep the initial homepage visually atomic: no partial header or content flash.
-   The browser shows the site's dark canvas until its first data batch is ready. */
+/* Never hide the document during startup or refresh.
+   The HTML shell remains visible while JavaScript and public data initialise. */
 html.home-data-pending,
-html.home-data-pending body {
-  background:#101010 !important;
+html.route-pending,
+html.home-data-pending body,
+html.route-pending body {
+  background:#101010;
 }
-html.home-data-pending body {
-  visibility:hidden !important;
+html.home-data-pending body,
+html.route-pending .page {
+  visibility:visible !important;
 }
 </style>
 
@@ -4493,9 +4496,13 @@ async () => {
   if(isInitialHomePath) document.documentElement.classList.add("home-data-pending");
   setupAudioEvents();
   setupSearch();
-  // A slow authentication lookup must not keep the public homepage hidden.
-  await Promise.race([
-    checkUser(),
+  // Public pages must not wait for authentication. Start the session check in
+  // the background; only private dashboard/admin destinations wait for it.
+  const authReady = Promise.race([
+    Promise.resolve().then(() => checkUser()).catch(error => {
+      console.warn("Session check failed during startup:", error);
+      return null;
+    }),
     new Promise(resolve => setTimeout(resolve, 8000))
   ]);
 
@@ -4511,6 +4518,7 @@ async () => {
   // Previously five sequential data requests completed first, leaving the
   // default homepage visible while the destination was still waiting.
   try{
+    if(path === "/dashboard" || path === "/admin") await authReady;
     if(isShortPublicRoute()) await handleShortPublicRoute();
     else if(["/about","/privacy","/terms","/contact","/information-security","/dmca"].includes(path.toLowerCase())) await openPolicyRoute(path);
     else if(path === "/artists" || path === "/songs" || path === "/news") await showPage(path.slice(1),false);
@@ -5187,6 +5195,23 @@ async function showPage(page, updateUrl=true){
   const pages = ["home","artists","songs","news","about","dashboard","admin"];
   if(!pages.includes(page)) page="home";
 
+  // A newer navigation cancels an older pending page switch.
+  const loadToken = ++publicPageLoadToken;
+
+  // Prepare public destination content while the current page remains visible.
+  // These loaders update the hidden destination's containers, then we reveal it.
+  try{
+    if(page === "news") await loadNews();
+    else if(page === "artists") await loadArtists();
+    else if(page === "songs"){
+      if(!currentSongs || !currentSongs.length) await loadSongs();
+      else renderSongCards(currentSongs,"songsPageContainer","No approved songs yet","New music will appear here after approval.");
+    }
+  }catch(pageLoadError){
+    console.warn("Destination page preparation failed:",pageLoadError);
+  }
+  if(loadToken !== publicPageLoadToken) return;
+
   if(updateUrl && ["home","artists","songs","news","about"].includes(page)){
     const target = page === "home" ? "/" : "/" + page;
     if(window.location.pathname !== target) window.history.pushState({page}, "", target);
@@ -5208,133 +5233,48 @@ async function showPage(page, updateUrl=true){
   }
 
   pages.forEach(name => {
-
-    const element =
-      document.getElementById(
-        name + "Page"
-      );
-
-    if(element){
-
-      element.classList.toggle(
-        "active",
-        name === page
-      );
-
-    }
-
+    const element = document.getElementById(name + "Page");
+    if(element) element.classList.toggle("active", name === page);
   });
 
-
-  document
-    .querySelectorAll(
-      "nav button[data-page]"
-    )
-    .forEach(button => {
-
-      button.classList.toggle(
-        "active",
-        button.dataset.page === page
-      );
-
-    });
-
-
-  document
-    .getElementById("mainNav")
-    .classList.remove("open");
-
-
-  window.scrollTo({
-    top:0,
-    behavior:"smooth"
+  document.querySelectorAll("nav button[data-page]").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === page);
   });
 
-
-  // Switch the visible page immediately. Network requests must never hold up
-  // navigation; older requests are allowed to finish without changing the page.
-  const loadToken = ++publicPageLoadToken;
-  if(page === "news"){
-    loadNews();
-  }
-  if(page === "artists"){
-    loadArtists();
-  }
-  if(page === "songs"){
-    (async()=>{
-      if(!currentSongs || !currentSongs.length) await loadSongs();
-      if(loadToken !== publicPageLoadToken || page !== "songs") return;
-      renderSongCards(currentSongs || [],"songsPageContainer","No approved songs yet","New music will appear here after approval.");
-    })();
-  }
+  document.getElementById("mainNav").classList.remove("open");
+  window.scrollTo({top:0,behavior:"smooth"});
 
   if(page === "about"){
     const modal=document.getElementById("sitePolicyModal");
     if(modal) modal.remove();
   }
 
-
-
-  if(page === "dashboard"){
-
-    if(currentUser){
-
-      await loadArtistProfile();
-      await refreshArtistUploadAllowance();
-
-      await loadMySongs();
-
-      await loadMyWithdrawals();
-
-    }
-
+  if(page === "dashboard" && currentUser){
+    await loadArtistProfile();
+    await refreshArtistUploadAllowance();
+    await loadMySongs();
+    await loadMyWithdrawals();
   }
-
 
   if(page === "admin"){
-
-    const denied =
-      document.getElementById("adminDenied");
-
-    const content =
-      document.getElementById("adminContent");
-
-
+    const denied = document.getElementById("adminDenied");
+    const content = document.getElementById("adminContent");
     if(!currentUser){
-
       denied.classList.remove("hidden");
-
       content.classList.add("hidden");
-
       return;
-
     }
-
-
-    const isAdmin =
-      await isCurrentUserAdmin();
-
-
+    const isAdmin = await isCurrentUserAdmin();
     if(isAdmin){
-
       denied.classList.add("hidden");
-
       content.classList.remove("hidden");
-
       updateAdminTabs();
-
       await showAdminTab(currentAdminHasRank("admin") ? "songs" : "referrals");
-
     }else{
-
       denied.classList.remove("hidden");
-
       content.classList.add("hidden");
-
     }
-
   }
-
 }
 
 
