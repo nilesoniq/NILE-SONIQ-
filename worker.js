@@ -2233,7 +2233,7 @@ async function dbRoute(request, env, path) {
   if (admin && ["platform_wallet","platform_deposits","platform_payouts"].includes(table) && adminLevel < ADMIN_RANK_LEVEL.super_admin) {
     return error("Only Super Admin can access platform financial records.", 403);
   }
-  if (admin && ["withdrawal_requests","withdrawals","artist_wallets","artist_payouts"].includes(table) && adminLevel < ADMIN_RANK_LEVEL.admin_manager) {
+  if (admin && ["withdrawal_requests","withdrawals","artist_wallets","artist_payouts"].includes(table) && adminLevel < ADMIN_RANK_LEVEL.admin_manager && !(table === "withdrawal_requests" && method === "POST")) {
     return error("Admin Manager rank or higher is required for artist withdrawal operations.", 403);
   }
 
@@ -2252,11 +2252,14 @@ async function dbRoute(request, env, path) {
     method === "GET" &&
     Boolean(user);
 
+  // Every signed-in artist must use the protected self-service withdrawal
+  // path, including accounts that also hold an administrator role. The
+  // handler overwrites artist_id with the authenticated user's ID, so this
+  // never lets an admin create a request for another artist.
   const artistWithdrawalCreate =
     table === "withdrawal_requests" &&
     method === "POST" &&
-    Boolean(user) &&
-    !isAdmin;
+    Boolean(user);
 
   if (
     ADMIN_TABLES.has(table) &&
@@ -2753,8 +2756,9 @@ async function dbRoute(request, env, path) {
           continue;
         }
 
-        if (table === "withdrawal_requests" && !isAdmin) {
-          // Force ownership server-side, regardless of client input.
+        if (table === "withdrawal_requests" && artistWithdrawalCreate) {
+          // Force ownership server-side, regardless of client input. This
+          // includes admins withdrawing their own artist earnings.
           row.artist_id = user.id;
 
           // Determine the withdrawal minimum from the provider-confirmed,
@@ -3039,7 +3043,7 @@ async function dbRoute(request, env, path) {
       console.error("News database diagnostic:", method, detail);
       return error(`News database error: ${detail}`, 500);
     }
-    if (table === "withdrawal_requests" && method === "POST" && !isAdmin) {
+    if (table === "withdrawal_requests" && method === "POST" && Boolean(user)) {
       const detail = String(e?.message || e || "Unknown error").replace(/[\\r\\n]+/g, " ").slice(0, 220);
       console.error("Artist withdrawal diagnostic:", withdrawalDiagnosticStage, detail);
       return error(`Withdrawal diagnostic at ${withdrawalDiagnosticStage}: ${detail}`, 500);
