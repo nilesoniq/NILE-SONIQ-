@@ -6162,6 +6162,7 @@ async function artistFollowsRoute(request, env) {
 async function discoverRoute(request, env) {
   if (request.method !== 'GET') return error('Method not allowed',405);
   try {
+    await ensureSongActivityTrackingSchema(env);
     await settleExpiredBoostCampaigns(env);
     const artists = await env.DB.prepare(`SELECT a.id,a.user_id,a.name,a.bio,a.location,a.avatar_url,a.verified,
       p.package_name,p.expires_at
@@ -6172,11 +6173,20 @@ async function discoverRoute(request, env) {
       ORDER BY datetime(p.paid_at) DESC LIMIT 100`).all();
     const songs = await env.DB.prepare(`SELECT DISTINCT s.id,s.title,s.artist,s.artist_id,s.genre,s.plays,s.cover_url,s.audio_url,s.file_url,s.created_at,
       CASE WHEN EXISTS(SELECT 1 FROM premium_subscriptions p JOIN artists a ON a.user_id=p.user_id WHERE (s.artist_id=a.user_id OR s.artist_id=a.id) AND lower(p.status)='active' AND p.expires_at IS NOT NULL AND datetime(p.expires_at)>datetime('now') AND lower(COALESCE(p.package_name,'free'))<>'free') THEN 1 ELSE 0 END upgraded_artist,
-      CASE WHEN EXISTS(SELECT 1 FROM song_boost_campaign_songs bs JOIN nilesoniq_feature_payments fp ON fp.id=bs.campaign_id WHERE bs.song_id=s.id AND lower(fp.status)='active' AND datetime(fp.expires_at)>datetime('now')) THEN 1 ELSE 0 END boosted
+      CASE WHEN EXISTS(SELECT 1 FROM song_boost_campaign_songs bs JOIN nilesoniq_feature_payments fp ON fp.id=bs.campaign_id WHERE bs.song_id=s.id AND lower(fp.status)='active' AND datetime(fp.expires_at)>datetime('now')) THEN 1 ELSE 0 END boosted,
+      COALESCE((SELECT MAX(
+        (MAX(0, COALESCE(bs.allocated_play_guarantee,0) * MIN(1,MAX(0,(julianday('now')-julianday(fp.paid_at))/NULLIF(julianday(fp.expires_at)-julianday(fp.paid_at),0))) -
+          (SELECT COUNT(*) FROM song_play_log pl WHERE pl.song_id=bs.song_id AND datetime(pl.played_at)>=datetime(fp.paid_at) AND datetime(pl.played_at)<=datetime('now')))
+          / MAX(1,COALESCE(bs.allocated_play_guarantee,0))) +
+        (MAX(0, COALESCE(bs.allocated_download_guarantee,0) * MIN(1,MAX(0,(julianday('now')-julianday(fp.paid_at))/NULLIF(julianday(fp.expires_at)-julianday(fp.paid_at),0))) -
+          (SELECT COUNT(*) FROM song_download_log dl WHERE dl.song_id=bs.song_id AND datetime(dl.downloaded_at)>=datetime(fp.paid_at) AND datetime(dl.downloaded_at)<=datetime('now')))
+          / MAX(1,COALESCE(bs.allocated_download_guarantee,0)))
+      ) FROM song_boost_campaign_songs bs JOIN nilesoniq_feature_payments fp ON fp.id=bs.campaign_id
+        WHERE bs.song_id=s.id AND lower(fp.status)='active' AND datetime(fp.expires_at)>datetime('now') AND fp.paid_at IS NOT NULL),0) boost_priority
       FROM songs s WHERE s.approved=1 AND (
         EXISTS(SELECT 1 FROM premium_subscriptions p JOIN artists a ON a.user_id=p.user_id WHERE (s.artist_id=a.user_id OR s.artist_id=a.id) AND lower(p.status)='active' AND p.expires_at IS NOT NULL AND datetime(p.expires_at)>datetime('now') AND lower(COALESCE(p.package_name,'free'))<>'free')
         OR EXISTS(SELECT 1 FROM song_boost_campaign_songs bs JOIN nilesoniq_feature_payments fp ON fp.id=bs.campaign_id WHERE bs.song_id=s.id AND lower(fp.status)='active' AND datetime(fp.expires_at)>datetime('now'))
-      ) ORDER BY boosted DESC, plays DESC, datetime(created_at) DESC LIMIT 200`).all();
+      ) ORDER BY boosted DESC, boost_priority DESC, plays DESC, datetime(created_at) DESC LIMIT 200`).all();
     return json({data:{artists:artists.results||[],songs:songs.results||[]}});
   } catch(e) {
     console.error('Discover feed failed:',e.message);
@@ -6203,22 +6213,23 @@ async function publicArtistStatsRoute(request, env) {
 }
 
 async function settleExpiredBoostCampaigns(env) {
+  await ensureSongActivityTrackingSchema(env);
   const campaigns=await env.DB.prepare(`SELECT * FROM nilesoniq_feature_payments WHERE payment_type='boost' AND lower(status)='active' AND expires_at IS NOT NULL AND datetime(expires_at)<=datetime('now')`).all();
   for(const campaign of campaigns.results||[]) {
-    const songs=await env.DB.prepare(`SELECT bs.*,COALESCE(s.plays,0) current_plays,COALESCE(s.downloads,0) current_downloads FROM song_boost_campaign_songs bs JOIN songs s ON s.id=bs.song_id WHERE bs.campaign_id=?`).bind(campaign.id).all();
+    const songs=await env.DB.prepare(`SELECT bs.*,
+      (SELECT COUNT(*) FROM song_play_log pl WHERE pl.song_id=bs.song_id AND datetime(pl.played_at)>=datetime(?) AND datetime(pl.played_at)<=datetime('now')) delivered_plays,
+      (SELECT COUNT(*) FROM song_download_log dl WHERE dl.song_id=bs.song_id AND datetime(dl.downloaded_at)>=datetime(?) AND datetime(dl.downloaded_at)<=datetime('now')) delivered_downloads
+      FROM song_boost_campaign_songs bs WHERE bs.campaign_id=?`).bind(campaign.paid_at,campaign.paid_at,campaign.id).all();
     for(const row of songs.results||[]) {
-      const deliveredPlays=Math.max(0,Number(row.current_plays)-Number(row.baseline_plays));
-      const deliveredDownloads=Math.max(0,Number(row.current_downloads)-Number(row.baseline_downloads));
+      const deliveredPlays=Math.max(0,Number(row.delivered_plays||0));
+      const deliveredDownloads=Math.max(0,Number(row.delivered_downloads||0));
       const playCredit=Math.max(0,Number(row.allocated_play_guarantee)-deliveredPlays);
       const downloadCredit=Math.max(0,Number(row.allocated_download_guarantee)-deliveredDownloads);
-      if(playCredit>0) await env.DB.batch([
-        env.DB.prepare(`INSERT OR IGNORE INTO song_promo_credit_ledger (event_key,campaign_id,song_id,credit_type,amount) VALUES (?, ?, ?, 'plays', ?)` ).bind(`boost-expiry:${campaign.id}:${row.song_id}:plays`,campaign.id,row.song_id,playCredit),
-        env.DB.prepare(`UPDATE songs SET plays=COALESCE(plays,0)+? WHERE id=? AND changes()>0`).bind(playCredit,row.song_id)
-      ]);
-      if(downloadCredit>0) await env.DB.batch([
-        env.DB.prepare(`INSERT OR IGNORE INTO song_promo_credit_ledger (event_key,campaign_id,song_id,credit_type,amount) VALUES (?, ?, ?, 'downloads', ?)` ).bind(`boost-expiry:${campaign.id}:${row.song_id}:downloads`,campaign.id,row.song_id,downloadCredit),
-        env.DB.prepare(`UPDATE songs SET downloads=COALESCE(downloads,0)+? WHERE id=? AND changes()>0`).bind(downloadCredit,row.song_id)
-      ]);
+      // Record any undelivered entitlement for reconciliation, but never add
+      // artificial plays/downloads to public song counters. Delivery is measured
+      // only from qualified activity log rows.
+      if(playCredit>0) await env.DB.prepare(`INSERT OR IGNORE INTO song_promo_credit_ledger (event_key,campaign_id,song_id,credit_type,amount) VALUES (?, ?, ?, 'plays', ?)` ).bind(`boost-expiry:${campaign.id}:${row.song_id}:plays`,campaign.id,row.song_id,playCredit).run();
+      if(downloadCredit>0) await env.DB.prepare(`INSERT OR IGNORE INTO song_promo_credit_ledger (event_key,campaign_id,song_id,credit_type,amount) VALUES (?, ?, ?, 'downloads', ?)` ).bind(`boost-expiry:${campaign.id}:${row.song_id}:downloads`,campaign.id,row.song_id,downloadCredit).run();
     }
     const completed = await env.DB.prepare(`UPDATE nilesoniq_feature_payments SET status='completed' WHERE id=? AND lower(status)='active'`).bind(campaign.id).run();
     if (Number(completed?.meta?.changes || 0) === 1) {
@@ -6226,8 +6237,8 @@ async function settleExpiredBoostCampaigns(env) {
       if (artist?.email) {
         const name = String(artist.name || 'Artist'); const safe = htmlEscape(name);
         const subject = 'Your NileSoniQ Song Boost campaign has ended';
-        const text = `Hello ${name},\n\nYour Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms. You can review the campaign and start another Boost from your artist dashboard.`;
-        const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your Song Boost campaign has ended</h2><p>Hello ${safe},</p><p>Your Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>`;
+        const text = `Hello ${name},\n\nYour Song Boost campaign has reached its expiry date. Your campaign delivery has been measured using qualified plays and downloads. Any undelivered entitlement has been recorded for review under the Boost terms. You can review the campaign from your artist dashboard.`;
+        const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Your Song Boost campaign has ended</h2><p>Hello ${safe},</p><p>Your Song Boost campaign has reached its expiry date. Your campaign delivery has been measured using qualified plays and downloads. Any undelivered entitlement has been recorded for review under the Boost terms.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>`;
         await sendFeatureEventEmail(env, `boost-expiry:${campaign.id}:artist`, artist.email, subject, text, html);
       }
     }
@@ -6238,8 +6249,22 @@ async function featurePaymentRoute(request, env) {
   const url = new URL(request.url);
   if (request.method === "GET" && url.searchParams.get("public") === "boosted") {
     await settleExpiredBoostCampaigns(env);
-    const rows = await env.DB.prepare(`SELECT DISTINCT bs.song_id FROM song_boost_campaign_songs bs JOIN nilesoniq_feature_payments p ON p.id=bs.campaign_id WHERE lower(p.status)='active' AND datetime(p.expires_at)>datetime('now')`).all();
-    return json({data:(rows.results||[]).map(x=>String(x.song_id))});
+    await ensureSongActivityTrackingSchema(env);
+    const rows = await env.DB.prepare(`SELECT s.*,
+      MAX(
+        MAX(0, COALESCE(bs.allocated_play_guarantee,0) * MIN(1,MAX(0,(julianday('now')-julianday(p.paid_at))/NULLIF(julianday(p.expires_at)-julianday(p.paid_at),0))) -
+          (SELECT COUNT(*) FROM song_play_log pl WHERE pl.song_id=bs.song_id AND datetime(pl.played_at)>=datetime(p.paid_at) AND datetime(pl.played_at)<=datetime('now')))
+          / MAX(1,COALESCE(bs.allocated_play_guarantee,0)) +
+        MAX(0, COALESCE(bs.allocated_download_guarantee,0) * MIN(1,MAX(0,(julianday('now')-julianday(p.paid_at))/NULLIF(julianday(p.expires_at)-julianday(p.paid_at),0))) -
+          (SELECT COUNT(*) FROM song_download_log dl WHERE dl.song_id=bs.song_id AND datetime(dl.downloaded_at)>=datetime(p.paid_at) AND datetime(dl.downloaded_at)<=datetime('now')))
+          / MAX(1,COALESCE(bs.allocated_download_guarantee,0))
+      ) AS boost_priority
+      FROM song_boost_campaign_songs bs JOIN nilesoniq_feature_payments p ON p.id=bs.campaign_id JOIN songs s ON s.id=bs.song_id
+      WHERE lower(p.status)='active' AND datetime(p.expires_at)>datetime('now')
+      GROUP BY bs.song_id ORDER BY boost_priority DESC`).all();
+    const boostedRows=rows.results||[];
+    if(url.searchParams.get('details')==='1') return json({data:boostedRows});
+    return json({data:boostedRows.map(x=>String(x.id))});
   }
   const user = await currentUser(request, env);
   if (!user) return error("Authentication required", 401);
@@ -7465,8 +7490,8 @@ async function processFeatureEmailTestRequests(env) {
         html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — You have a new subscriber!</h2><p>This is a test email; no real subscription was created.</p><p>Hello Test Artist,</p><p><strong>Test Listener</strong> has successfully subscribed to your artist profile.</p><p><strong>Subscription payment:</strong> UGX 5,000<br><strong>Payment date:</strong> Test event<br><strong>Subscription expiry:</strong> Test expiry date</p><p>Thank you for building your community on NileSoniQ.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>';
       } else if (request.event_type === 'boost_expiry') {
         subject = testLabel + 'Your NileSoniQ Song Boost campaign has ended';
-        text = 'TEST EMAIL — no real campaign expired and no balances were changed.\n\nHello Test Artist,\n\nYour Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms. You can review the campaign and start another Boost from your artist dashboard.';
-        html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Your Song Boost campaign has ended</h2><p>This is a test email; no real campaign expired and no balances were changed.</p><p>Hello Test Artist,</p><p>Your Song Boost campaign has reached its expiry date. Any eligible undelivered plays or downloads have been credited according to the Boost terms.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>';
+        text = 'TEST EMAIL — no real campaign expired and no balances were changed.\n\nHello Test Artist,\n\nYour Song Boost campaign has reached its expiry date. Your campaign delivery is measured using qualified plays and downloads. Any undelivered entitlement is recorded for review under the Boost terms. You can review the campaign from your artist dashboard.';
+        html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>TEST — Your Song Boost campaign has ended</h2><p>This is a test email; no real campaign expired and no balances were changed.</p><p>Hello Test Artist,</p><p>Your Song Boost campaign has reached its expiry date. Your campaign delivery is measured using qualified plays and downloads. Any undelivered entitlement is recorded for review under the Boost terms.</p><p><a href="https://nilesoniq.com/">Open artist dashboard</a></p></div>';
       } else {
         throw new Error('Unsupported feature email test type.');
       }
