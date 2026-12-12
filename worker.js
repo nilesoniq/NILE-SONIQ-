@@ -1660,7 +1660,7 @@ async function identityRoute(request, env, path) {
     return json({success:true,message:'Contact details and preferences saved. Phone ownership verification is not enabled yet; changing a number does not verify it.'});
   }
   if (path === '/api/identity/kyc' && request.method === 'POST') {
-    if (!env.KYC_BUCKET) return error('Private KYC storage is not configured.',503);
+    if (!env.KYC_BUCKET) return error('Private KYC storage is not configured. Please contact NileSoniq support; your ID files have not been uploaded.',503);
     const form=await request.formData();
     const legalName=String(form.get('legal_name')||'').trim().slice(0,160);
     if (legalName.length<2) return error('Enter your legal name.',422);
@@ -1669,29 +1669,49 @@ async function identityRoute(request, env, path) {
     const allowedDocumentTypes=new Set(['national_id','passport','driving_licence','voter_card','residence_permit','other_government_id']);
     if(!allowedDocumentTypes.has(documentType)) return error('Choose the identity document you are submitting.',422);
     if(documentType==='national_id'&&!documentNumber) return error('National ID number is required.',422);
+
+    // Validate every required image before changing the KYC record or uploading anything.
+    const fileSpecs=[
+      ['identity_front',form.get('identity_front')],
+      ['identity_back',form.get('identity_back')],
+      ['selfie',form.get('selfie')]
+    ];
+    const allowedImageTypes=new Set(['image/jpeg','image/png','image/webp']);
+    for (const [kind,file] of fileSpecs) {
+      if (!file || typeof file.arrayBuffer!=='function' || !file.size) return error(`Please upload the ${kind==='identity_front'?'front of your ID':kind==='identity_back'?'back of your ID':'selfie'} before submitting.`,422);
+      if (!allowedImageTypes.has(file.type) || file.size>10*1024*1024) return error('Each ID side and selfie must be a JPG, PNG or WEBP image no larger than 10 MB.',422);
+    }
+
     const prior=await env.DB.prepare(`SELECT id,status FROM account_kyc WHERE user_id=?`).bind(user.id).first();
     if (prior && prior.status==='approved') return error('Your KYC is already approved. Contact support if your details need updating.',409);
     const kycId=prior?.id||crypto.randomUUID();
     const companyTin=accountType==='label'?String(form.get('company_tin')||'').trim().slice(0,80)||null:null;
     const personalTin=accountType==='label'?String(form.get('personal_tin')||'').trim().slice(0,80)||null:null;
-    await env.DB.prepare(`INSERT INTO account_kyc(id,user_id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,document_type,document_number,status,provider_status,submitted_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending','not_configured',datetime('now'),datetime('now')) ON CONFLICT(user_id) DO UPDATE SET account_type=excluded.account_type,legal_name=excluded.legal_name,country=excluded.country,date_of_birth=excluded.date_of_birth,company_name=excluded.company_name,company_tin=excluded.company_tin,personal_tin=excluded.personal_tin,document_type=excluded.document_type,document_number=excluded.document_number,status='pending',provider_status='not_configured',reviewer_note=NULL,reviewer_user_id=NULL,submitted_at=datetime('now'),updated_at=datetime('now')`)
-      .bind(kycId,user.id,accountType,legalName,String(form.get('country')||'').trim().slice(0,80)||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin,documentType,documentNumber).run();
-    const allowed=new Set(['image/jpeg','image/png','image/webp','application/pdf']);
-    const fileSpecs=[['identity_document',form.get('identity_document')],['selfie',form.get('selfie')]];
-    for (const [kind,file] of fileSpecs) {
-      if (!file || typeof file.arrayBuffer!=='function' || !file.size) continue;
-      if (!allowed.has(file.type) || file.size>10*1024*1024) return error('Upload an ID image/PDF and selfie image, each no larger than 10 MB.',422);
-      if (kind==='selfie' && file.type==='application/pdf') return error('Selfie must be an image file.',422);
-      const key=`kyc/${user.id}/${kycId}/${kind}-${crypto.randomUUID()}`;
-      await env.KYC_BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type},customMetadata:{userId:user.id,kycId,kind}});
-      await env.DB.prepare(`INSERT INTO account_kyc_files(id,kyc_id,user_id,file_kind,object_key,content_type,size_bytes) VALUES(?,?,?,?,?,?,?)`)
-        .bind(crypto.randomUUID(),kycId,user.id,kind,key,file.type,file.size).run();
+    const uploaded=[];
+    try {
+      for (const [kind,file] of fileSpecs) {
+        const key=`kyc/${user.id}/${kycId}/${kind}-${crypto.randomUUID()}`;
+        await env.KYC_BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type},customMetadata:{userId:user.id,kycId,kind}});
+        uploaded.push({kind,key,file});
+      }
+      const oldFiles=await env.DB.prepare(`SELECT object_key FROM account_kyc_files WHERE kyc_id=?`).bind(kycId).all();
+      const statements=[
+        env.DB.prepare(`INSERT INTO account_kyc(id,user_id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,document_type,document_number,status,provider_status,submitted_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending','not_configured',datetime('now'),datetime('now')) ON CONFLICT(user_id) DO UPDATE SET account_type=excluded.account_type,legal_name=excluded.legal_name,country=excluded.country,date_of_birth=excluded.date_of_birth,company_name=excluded.company_name,company_tin=excluded.company_tin,personal_tin=excluded.personal_tin,document_type=excluded.document_type,document_number=excluded.document_number,status='pending',provider_status='not_configured',reviewer_note=NULL,reviewer_user_id=NULL,reviewed_at=NULL,submitted_at=datetime('now'),updated_at=datetime('now')`)
+          .bind(kycId,user.id,accountType,legalName,String(form.get('country')||'').trim().slice(0,80)||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin,documentType,documentNumber),
+        env.DB.prepare(`DELETE FROM account_kyc_files WHERE kyc_id=?`).bind(kycId)
+      ];
+      for (const item of uploaded) statements.push(env.DB.prepare(`INSERT INTO account_kyc_files(id,kyc_id,user_id,file_kind,object_key,content_type,size_bytes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),kycId,user.id,item.kind,item.key,item.file.type,item.file.size));
+      statements.push(env.DB.prepare(`INSERT INTO account_kyc_audit(id,kyc_id,actor_user_id,action,note) VALUES(?,?,?,'submitted','User submitted front and back of identity document plus selfie')`).bind(crypto.randomUUID(),kycId,user.id));
+      await env.DB.batch(statements);
+      // Old objects are removed only after the new metadata has committed successfully.
+      for (const old of oldFiles.results||[]) await env.KYC_BUCKET.delete(old.object_key).catch(()=>{});
+    } catch (uploadError) {
+      for (const item of uploaded) await env.KYC_BUCKET.delete(item.key).catch(()=>{});
+      console.error('KYC document save failed:',uploadError?.message||uploadError);
+      return error('We could not securely save your KYC documents. Please try again. If this continues, contact support.',500);
     }
-    const counts=await env.DB.prepare(`SELECT COUNT(DISTINCT file_kind) AS n FROM account_kyc_files WHERE kyc_id=?`).bind(kycId).first();
-    if ((counts?.n||0)<2) return error('Both an identity document and a selfie are required. Your uploaded file is kept privately; submit both files.',422);
-    await env.DB.prepare(`INSERT INTO account_kyc_audit(id,kyc_id,actor_user_id,action,note) VALUES(?,?,?,'submitted','User submitted KYC documents')`).bind(crypto.randomUUID(),kycId,user.id).run();
-    return json({success:true,status:'pending',provider_status:'not_configured',message:'KYC submitted for Super Admin review. Automatic document checks are not active until the identity provider is configured.'});
+    return json({success:true,status:'pending',provider_status:'not_configured',message:'KYC submitted successfully with the front and back of your ID and your selfie. Your documents are stored privately and are awaiting Super Admin review.'});
   }
   if (path === '/api/admin/kyc' || path.startsWith('/api/admin/kyc/')) {
     if (!admin || !adminHasRank(admin,'super_admin')) return error('Super Admin access required.',403);
