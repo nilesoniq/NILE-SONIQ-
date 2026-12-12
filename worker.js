@@ -1665,10 +1665,22 @@ async function identityRoute(request, env, path) {
     const legalName=String(form.get('legal_name')||'').trim().slice(0,160);
     if (legalName.length<2) return error('Enter your legal name.',422);
     const documentType=String(form.get('document_type')||'').trim().slice(0,40);
-    const documentNumber=String(form.get('document_number')||'').trim().slice(0,100)||null;
+    const country=String(form.get('country')||'').trim().slice(0,80);
+    const documentNumber=String(form.get('document_number')||'').toUpperCase().replace(/[\\s-]/g,'').slice(0,40)||null;
     const allowedDocumentTypes=new Set(['national_id','passport','driving_licence','voter_card','residence_permit','other_government_id']);
-    if(!allowedDocumentTypes.has(documentType)) return error('Choose the identity document you are submitting.',422);
-    if(documentType==='national_id'&&!documentNumber) return error('National ID number is required.',422);
+    if(!allowedDocumentTypes.has(documentType)) return error('Choose a supported government identity document.',422);
+    if(!documentNumber) return error('Document number is required.',422);
+    let documentPattern=null,documentError='This ID number or document type is not supported. Check the number and selected document type.';
+    if(documentType==='national_id'&&country==='Uganda'){
+      documentPattern=/^[A-Z0-9]{14}$/;
+      documentError='Ugandan National ID number must be the 14-character NIN, not the separate card serial number.';
+    } else if(documentType==='national_id') documentPattern=/^[A-Z0-9]{5,30}$/;
+    else if(documentType==='passport') documentPattern=/^[A-Z0-9]{1,9}$/;
+    else if(documentType==='driving_licence') documentPattern=/^[A-Z0-9]{5,20}$/;
+    else if(documentType==='voter_card') documentPattern=/^[A-Z0-9]{4,30}$/;
+    else if(documentType==='residence_permit') documentPattern=/^[A-Z0-9]{5,30}$/;
+    else if(documentType==='other_government_id') documentPattern=/^[A-Z0-9]{4,40}$/;
+    if(!documentPattern || !documentPattern.test(documentNumber)) return error(documentError,422);
 
     // Validate every required image before changing the KYC record or uploading anything.
     const fileSpecs=[
@@ -1698,7 +1710,7 @@ async function identityRoute(request, env, path) {
       const statements=[
         env.DB.prepare(`INSERT INTO account_kyc(id,user_id,account_type,legal_name,country,date_of_birth,company_name,company_tin,personal_tin,document_type,document_number,status,provider_status,submitted_at,updated_at)
           VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending','not_configured',datetime('now'),datetime('now')) ON CONFLICT(user_id) DO UPDATE SET account_type=excluded.account_type,legal_name=excluded.legal_name,country=excluded.country,date_of_birth=excluded.date_of_birth,company_name=excluded.company_name,company_tin=excluded.company_tin,personal_tin=excluded.personal_tin,document_type=excluded.document_type,document_number=excluded.document_number,status='pending',provider_status='not_configured',reviewer_note=NULL,reviewer_user_id=NULL,reviewed_at=NULL,submitted_at=datetime('now'),updated_at=datetime('now')`)
-          .bind(kycId,user.id,accountType,legalName,String(form.get('country')||'').trim().slice(0,80)||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin,documentType,documentNumber),
+          .bind(kycId,user.id,accountType,legalName,country||null,String(form.get('date_of_birth')||'').trim().slice(0,20)||null,String(form.get('company_name')||'').trim().slice(0,160)||null,companyTin,personalTin,documentType,documentNumber),
         env.DB.prepare(`DELETE FROM account_kyc_files WHERE kyc_id=?`).bind(kycId)
       ];
       for (const item of uploaded) statements.push(env.DB.prepare(`INSERT INTO account_kyc_files(id,kyc_id,user_id,file_kind,object_key,content_type,size_bytes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),kycId,user.id,item.kind,item.key,item.file.type,item.file.size));
