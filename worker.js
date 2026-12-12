@@ -338,7 +338,7 @@ async function adminReferralRoute(request, env, path) {
     const wallet = await env.DB.prepare(`SELECT balance FROM admin_wallets WHERE admin_id=?`).bind(admin.id).first();
     const totals = await env.DB.prepare(`SELECT COUNT(*) artists FROM artists WHERE referring_admin_id=?`).bind(admin.id).first();
     const earningsTotal = await env.DB.prepare(`SELECT COALESCE(SUM(amount),0) earnings FROM admin_referral_commissions WHERE admin_id=? AND status='posted'`).bind(admin.id).first();
-    const commissions = await env.DB.prepare(`SELECT c.*,COALESCE(l.name,a.name,c.entity_name) artist_name FROM admin_referral_commissions c LEFT JOIN artists a ON a.id=c.artist_id AND COALESCE(c.entity_type,'artist')='artist' LEFT JOIN labels l ON l.id=c.label_id WHERE c.admin_id=? ORDER BY datetime(c.created_at) DESC LIMIT 200`).bind(admin.id).all();
+    const commissions = await env.DB.prepare(`SELECT c.*,COALESCE(l.name,a.name,c.entity_name) artist_name FROM admin_referral_commissions c LEFT JOIN artists a ON (a.id=c.artist_id OR a.user_id=c.artist_id) AND COALESCE(c.entity_type,'artist')='artist' LEFT JOIN labels l ON l.id=c.label_id WHERE c.admin_id=? ORDER BY datetime(c.created_at) DESC LIMIT 200`).bind(admin.id).all();
     const referrals = await env.DB.prepare(`SELECT a.id,a.name,a.created_at FROM artists a WHERE a.referring_admin_id=? ORDER BY datetime(a.created_at) DESC LIMIT 500`).bind(admin.id).all();
     const referredLabels = await env.DB.prepare(`SELECT id,name,package_code,created_at FROM labels WHERE referring_admin_id=? ORDER BY datetime(created_at) DESC LIMIT 500`).bind(admin.id).all();
     const withdrawals = await env.DB.prepare(`SELECT * FROM admin_withdrawal_requests WHERE admin_id=? ORDER BY datetime(created_at) DESC LIMIT 100`).bind(admin.id).all();
@@ -4317,6 +4317,8 @@ async function rpcRoute(request, env, name) {
             if (labelOwner) {
               const amount = Number(labelOwner.earnings_rate || 0.5);
               await creditLabelWallet(env,{eventKey:`song-download:${downloadLogId}`,labelId:labelOwner.id,artistUserId:artistId,sourceType:'qualified_download',sourceId:String(downloadLogId),amount,note:`Qualified download credited at Label ${labelOwner.package_code} rate`});
+              const adminId=String(labelOwner.referring_admin_id||'').trim();
+              if(adminId) await creditAdminCommission(env,{eventKey:`stream-download:${downloadLogId}`,adminId,artistId,labelId:labelOwner.id,entityType:'label',entityName:labelOwner.name,sourceType:'qualified_download',sourceId:String(downloadLogId),gross:amount,rate:ADMIN_STREAM_COMMISSION_RATE,note:'5% of gross qualified download earnings for Label-represented Artist'});
             } else {
             const activePackage = await env.DB.prepare(`
               SELECT package_name
@@ -4349,18 +4351,22 @@ async function rpcRoute(request, env, name) {
               if (listenerSub) gross *= 2;
             }
 
-            const commission = Math.round(gross * ARTIST_COMMISSION_RATE * 1000) / 1000;
+            const artist = await env.DB.prepare('SELECT referring_admin_id FROM artists WHERE id=? OR user_id=? ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END LIMIT 1').bind(artistId,artistId,artistId).first();
+            const referralAdminId = String(artist?.referring_admin_id || '').trim();
+            const adminShare = referralAdminId ? Math.round(gross * ADMIN_STREAM_COMMISSION_RATE * 1000) / 1000 : 0;
+            const platformShare = Math.round(gross * (referralAdminId ? ARTIST_STREAM_PLATFORM_RATE : ARTIST_COMMISSION_RATE) * 1000) / 1000;
             const tax = Math.round(gross * ARTIST_TAX_ALLOCATION_RATE * 1000) / 1000;
-            const net = Math.round((gross - commission - tax) * 1000) / 1000;
+            const net = Math.round((gross - platformShare - tax - adminShare) * 1000) / 1000;
             await env.DB.prepare(`
               INSERT OR IGNORE INTO artist_earning_ledger
                 (event_key, artist_id, source_type, source_id, gross_amount,
                  commission_amount, tax_amount, pesajet_fee_amount, net_amount,
                  currency, status, note, occurred_at)
               VALUES (?, ?, 'qualified_download', ?, ?, ?, ?, 0, ?, 'UGX',
-                      'posted', 'Package-rate gross per qualified download; 20% commission and 5% tax allocation',
+                      'posted', 'Qualified download: 75% artist, 15% platform, 5% referring admin where assigned, 5% tax',
                       datetime('now'))
-            `).bind(`song-download:${downloadLogId}`,artistId,String(downloadLogId),gross,commission,tax,net).run();
+            `).bind(`song-download:${downloadLogId}`,artistId,String(downloadLogId),gross,platformShare,tax,net).run();
+            if (referralAdminId) await creditAdminCommission(env,{eventKey:`stream-download:${downloadLogId}`,adminId:referralAdminId,artistId,sourceType:'qualified_download',sourceId:String(downloadLogId),gross,rate:ADMIN_STREAM_COMMISSION_RATE,note:'5% of gross qualified download earnings'});
             }
           }
         }
@@ -4484,7 +4490,7 @@ async function rpcRoute(request, env, name) {
             const commission = Math.round(gross * ARTIST_COMMISSION_RATE * 1000) / 1000;
             const tax = Math.round(gross * ARTIST_TAX_ALLOCATION_RATE * 1000) / 1000;
             const artistNet = Math.round((gross - commission - tax) * 1000) / 1000;
-            const artist = await env.DB.prepare('SELECT referring_admin_id FROM artists WHERE id=? LIMIT 1').bind(artistId).first();
+            const artist = await env.DB.prepare('SELECT referring_admin_id FROM artists WHERE id=? OR user_id=? ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END LIMIT 1').bind(artistId,artistId,artistId).first();
             const referralAdminId = String(artist?.referring_admin_id || '').trim();
             const adminShare = referralAdminId ? Math.round(gross * ADMIN_STREAM_COMMISSION_RATE * 1000) / 1000 : 0;
             const platformShare = Math.round((gross * (referralAdminId ? ARTIST_STREAM_PLATFORM_RATE : ARTIST_COMMISSION_RATE)) * 1000) / 1000;
