@@ -2802,9 +2802,7 @@ Artist Login
 
 
 <script>
-// One shared KYC form is moved into whichever dashboard opens it.
-// Use a uniquely named window function to avoid element-ID name collisions.
-window.openNileSoniqKycForm = function(buttonId='toggleArtistKycForm'){
+function toggleArtistKycForm(buttonId='toggleArtistKycForm'){
   const panel=document.getElementById('artistKycTabPanel');
   const button=document.getElementById(buttonId)||document.getElementById('toggleArtistKycForm');
   if(!panel||!button)return;
@@ -2812,25 +2810,20 @@ window.openNileSoniqKycForm = function(buttonId='toggleArtistKycForm'){
   if(isAdminButton){
     const adminContent=document.getElementById('adminContent');
     const adminKycPanel=document.getElementById('adminKycPanel');
-    if(adminContent&&panel.parentElement!==adminContent){
-      adminContent.insertBefore(panel,adminKycPanel||null);
-    }
+    if(adminContent&&panel.parentElement!==adminContent)adminContent.insertBefore(panel,adminKycPanel||null);
   }else{
+    // Restore the shared panel to the artist dashboard if an administrator moved it.
     const dashboardContent=document.getElementById('dashboardContent');
-    const profileCard=document.getElementById('artistProfileSummaryCard');
-    if(dashboardContent&&profileCard&&panel.parentElement!==dashboardContent){
-      profileCard.insertAdjacentElement('afterend',panel);
-    }
+    const uploadNotice=document.getElementById('artistUploadLimitNotice');
+    if(dashboardContent&&panel.parentElement!==dashboardContent)dashboardContent.insertBefore(panel,uploadNotice||null);
   }
   const opening=panel.classList.contains('hidden');
   panel.classList.toggle('hidden',!opening);
   button.setAttribute('aria-expanded',String(opening));
-  button.textContent=opening?'Close KYC Verification':'Apply For KYC Verification';
-  if(opening){
-    panel.scrollIntoView({behavior:'smooth',block:'start'});
-    if(typeof window.loadNileSoniqIdentityProfile==='function')window.loadNileSoniqIdentityProfile();
-  }
-};
+  const approved=panel.dataset.kycApproved==='true';
+  button.textContent=approved?(opening?'Close KYC Details':'View KYC Details'):(opening?'Close KYC Verification':'Apply For KYC Verification');
+  if(opening){panel.scrollIntoView({behavior:'smooth',block:'start'});if(typeof window.loadNileSoniqIdentityProfile==='function')window.loadNileSoniqIdentityProfile();}
+}
 </script>
 <div id="labelDashboardContent" class="hidden" style="display:none;">
   <div class="dashboard-card" style="margin-bottom:16px;">
@@ -2901,7 +2894,7 @@ window.openNileSoniqKycForm = function(buttonId='toggleArtistKycForm'){
     <div id="artistProfileActionRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;">
       <button class="btn btn-orange" id="toggleWithdrawalForm" type="button" aria-expanded="false" onclick="toggleWithdrawalForm()">Request Withdrawal</button>
       <button class="btn btn-orange" id="toggleSongUpload" type="button" aria-expanded="false" onclick="toggleSongUpload()">Upload Song</button>
-      <button class="btn btn-orange" id="toggleArtistKycForm" type="button" aria-expanded="false" onclick="window.openNileSoniqKycForm()">Apply For KYC Verification</button>
+      <button class="btn btn-orange" id="toggleArtistKycForm" type="button" aria-expanded="false" onclick="toggleArtistKycForm()">Apply For KYC Verification</button>
       <button class="btn btn-orange" id="toggleArtistProfileEdit" type="button" aria-expanded="false" onclick="toggleArtistProfileEdit()">Edit Biography</button>
     </div>
   </div>
@@ -2915,6 +2908,11 @@ window.openNileSoniqKycForm = function(buttonId='toggleArtistKycForm'){
   <h2>Identity verification & contact details</h2>
   <p style="color:#aaa;font-size:13px;">For artists, label owners and administrators. Your identity documents are stored privately.</p>
   <div id="identityStatus" style="margin:10px 0;color:#ddd;">Loading account details…</div>
+  <div id="kycApprovedDetails" class="dashboard-card hidden" style="margin:12px 0;border-color:rgba(46,204,113,.35);">
+    <h3 style="color:#2ecc71;margin:0 0 12px;">KYC Verification Approved</h3>
+    <p style="color:#aaa;font-size:12px;margin:0 0 12px;">Your submitted identity details are shown below in read-only mode. This application is closed and cannot be edited or submitted again.</p>
+    <div id="kycApprovedDetailsContent" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;"></div>
+  </div>
   <form id="identityKycForm" class="form-grid" enctype="multipart/form-data">
     <div class="field"><label>Legal name</label><input name="legal_name" required maxlength="160" autocomplete="name"></div>
     <div class="field"><label for="kycCountry">Country of nationality</label><select name="country" id="kycCountry" required><option value="">Choose your country</option></select></div>
@@ -3026,8 +3024,55 @@ window.openNileSoniqKycForm = function(buttonId='toggleArtistKycForm'){
  const phoneFields=['whatsapp_number','sms_number','payment_number'];
  function splitPhone(value){const raw=String(value||'').trim().replace(/[()\-]/g,' ');const match=raw.match(/^\s*(\+\d{1,4})\s*(.*)$/);return match?{code:match[1],number:match[2].replace(/\s+/g,' ').trim()}:{code:'+256',number:raw.replace(/^0(?=\d)/,'')};}
  document.querySelectorAll('[data-phone-code]').forEach(sel=>{countryOptions.forEach(([flag,name,code])=>{const o=document.createElement('option');o.value=code;o.textContent=`${flag} ${code}`;sel.append(o)});sel.value='+256';});
- async function load(){try{const d=await api('/api/identity/profile');const isLabel=d.account_type==='label';document.getElementById('kycCompanyTinField').style.display=isLabel?'':'none';document.getElementById('kycPersonalTinField').style.display=isLabel?'':'none';const k=d.kyc;document.getElementById('identityStatus').textContent=k?`KYC status: ${k.status} • Automatic checks: ${k.provider_status}${k.reviewer_note?' • Reviewer note: '+k.reviewer_note:''}`:'KYC not submitted';if(k?.status==='approved'){kycForm.style.display='none';}const c=d.contact||{};for(const n of phoneFields){const parts=splitPhone(c[n]);const input=contactForm.elements[n],selector=contactForm.querySelector(`[data-phone-code="${n}"]`);if(selector){const found=[...selector.options].some(o=>o.value===parts.code);selector.value=found?parts.code:'+256';}input.value=parts.number;}for(const n of ['notify_payment','notify_subscription','notify_reports','notify_news'])contactForm.elements[n].checked=c[n]!==0; }catch(e){document.getElementById('identityStatus').textContent=e.message;}}
- async function loadReviews(){const d=await api('/api/admin/kyc');const box=document.getElementById('adminKycReviewList');box.innerHTML='';if(!d.applications.length){box.textContent='No KYC applications yet.';return;}d.applications.forEach(a=>{const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #333';const title=document.createElement('strong');title.textContent=`${a.legal_name} — ${a.account_type} (${a.status})`;const meta=document.createElement('p');meta.textContent=`${a.email||a.user_id} • ${a.account_type} • ${a.country||''} • ${a.document_type||'Document type not recorded'}${a.document_number?' • ID number: '+a.document_number:''}`;const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap';const view=document.createElement('button');view.type='button';view.className='btn';view.textContent='View ID front, back & selfie';view.onclick=async()=>{try{const files=await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/files`);if(!files.files.length){alert('No documents found.');return;}const w=window.open('','_blank');if(w){w.document.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>KYC documents</title><style>body{font:16px Arial,sans-serif;background:#111;color:#fff;padding:16px}section{margin:0 auto 24px;max-width:900px}img{display:block;max-width:100%;height:auto;border:1px solid #555;border-radius:8px}h2{font-size:18px}</style></head><body><h1>KYC documents</h1></body></html>');const labels={identity_front:'Front of ID',identity_back:'Back of ID',selfie:'Selfie'};files.files.forEach(f=>{const section=w.document.createElement('section');const heading=w.document.createElement('h2');heading.textContent=labels[f.kind]||f.kind;section.append(heading);if(f.content_type==='application/pdf'){const frame=w.document.createElement('iframe');frame.src=f.data_url;frame.style='width:100%;height:80vh;border:0';section.append(frame);}else{const img=w.document.createElement('img');img.src=f.data_url;img.alt=labels[f.kind]||f.kind;section.append(img);}w.document.body.append(section);});}}catch(e){alert(e.message)}};actions.append(view);[['approve','Approve'],['request_info','Request more info'],['reject','Reject'],['revoke','Revoke']].forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-orange';b.textContent=l;b.onclick=async()=>{const note=prompt('Reviewer note (optional):')||'';try{await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:v,note})});await loadReviews();}catch(e){alert(e.message)}};actions.append(b)});item.append(title,meta,actions);box.append(item)});}
+ function kycField(label,value){
+   const wrap=document.createElement('div');wrap.style.cssText='padding:9px 10px;background:#111;border:1px solid #292929;border-radius:9px;min-width:0';
+   const caption=document.createElement('div');caption.textContent=label;caption.style.cssText='font-size:11px;color:#999;margin-bottom:4px';
+   const content=document.createElement('div');content.textContent=value===null||value===undefined||value===''?'Not provided':String(value);content.style.cssText='font-size:13px;color:#fff;overflow-wrap:anywhere';
+   wrap.append(caption,content);return wrap;
+ }
+ function formatKycDate(value){if(!value)return 'Not recorded';const date=new Date(String(value).replace(' ','T')+'Z');return Number.isNaN(date.getTime())?String(value):date.toLocaleString();}
+ async function load(){try{
+   const d=await api('/api/identity/profile');
+   const isLabel=d.account_type==='label';
+   document.getElementById('kycCompanyTinField').style.display=isLabel?'':'none';
+   document.getElementById('kycPersonalTinField').style.display=isLabel?'':'none';
+   const k=d.kyc;
+   const status=document.getElementById('identityStatus');
+   const approvedDetails=document.getElementById('kycApprovedDetails');
+   const approvedContent=document.getElementById('kycApprovedDetailsContent');
+   const artistButton=document.getElementById('toggleArtistKycForm');
+   const adminButton=document.getElementById('adminApplyKycButton');
+   if(k){
+     const statusLabel=String(k.status||'pending').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+     status.textContent=`KYC status: ${statusLabel} • Automatic checks: ${k.provider_status||'not configured'}${k.reviewer_note?' • Reviewer note: '+k.reviewer_note:''}`;
+   }else status.textContent='KYC not submitted';
+   const isApproved=String(k?.status||'').toLowerCase()==='approved';
+   document.getElementById('artistKycTabPanel').dataset.kycApproved=isApproved?'true':'false';
+   if(artistButton)artistButton.textContent=isApproved?'View KYC Details':'Apply For KYC Verification';
+   if(adminButton)adminButton.textContent=isApproved?'View KYC Details':'Apply For KYC Verification';
+   if(isApproved){
+     kycForm.style.display='none';approvedDetails.classList.remove('hidden');approvedContent.replaceChildren();
+     const documentLabels={national_id:'National ID',passport:'Passport',driving_licence:'Driving licence',voter_card:"Voter's card",residence_permit:'Residence permit',other_government_id:'Other government-issued ID'};
+     const fields=[['Legal name',k.legal_name],['Country',k.country],['Document type',documentLabels[k.document_type]||k.document_type],['Document number',k.document_number],['Date of birth',k.date_of_birth],['Company / label name',k.company_name],['Company TIN',k.company_tin],['Personal TIN',k.personal_tin],['Submitted',formatKycDate(k.submitted_at)],['Approved on',formatKycDate(k.reviewed_at)],['Review note',k.reviewer_note]];
+     fields.forEach(([label,value])=>approvedContent.append(kycField(label,value)));
+   }else{
+     approvedDetails.classList.add('hidden');kycForm.style.display='';
+     if(k){
+       // Rejected or information-requested applications remain editable for correction/resubmission.
+       kycForm.elements.legal_name.value=k.legal_name||'';
+       kycForm.elements.country.value=k.country||'';
+       kycForm.elements.document_type.value=k.document_type||'';
+       kycForm.elements.document_number.value=k.document_number||'';
+       kycForm.elements.date_of_birth.value=k.date_of_birth||'';
+       kycForm.elements.company_name.value=k.company_name||'';
+       validateKycDocumentNumber(false);
+     }
+   }
+   const c=d.contact||{};
+   for(const n of phoneFields){const parts=splitPhone(c[n]);const input=contactForm.elements[n],selector=contactForm.querySelector(`[data-phone-code="${n}"]`);if(selector){const found=[...selector.options].some(o=>o.value===parts.code);selector.value=found?parts.code:'+256';}input.value=parts.number;}
+   for(const n of ['notify_payment','notify_subscription','notify_reports','notify_news'])contactForm.elements[n].checked=c[n]!==0;
+ }catch(e){document.getElementById('identityStatus').textContent=e.message;}}
+ async function loadReviews(){const d=await api('/api/admin/kyc');const box=document.getElementById('adminKycReviewList');box.innerHTML='';if(!d.applications.length){box.textContent='No KYC applications yet.';return;}d.applications.forEach(a=>{const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #333';const title=document.createElement('strong');title.textContent=`${a.legal_name} — ${a.account_type} (${a.status})`;const meta=document.createElement('p');meta.textContent=`${a.email||a.user_id} • ${a.account_type} • ${a.country||''} • ${a.document_type||'Document type not recorded'}${a.document_number?' • ID number: '+a.document_number:''}`;const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap';const view=document.createElement('button');view.type='button';view.className='btn';view.textContent='View ID front, back & selfie';view.onclick=async()=>{try{const files=await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/files`);if(!files.files.length){alert('No documents found.');return;}const w=window.open('','_blank');if(w){w.document.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>KYC documents</title><style>body{font:16px Arial,sans-serif;background:#111;color:#fff;padding:16px}section{margin:0 auto 24px;max-width:900px}img{display:block;max-width:100%;height:auto;border:1px solid #555;border-radius:8px}h2{font-size:18px}</style></head><body><h1>KYC documents</h1></body></html>');const labels={identity_front:'Front of ID',identity_back:'Back of ID',selfie:'Selfie'};files.files.forEach(f=>{const section=w.document.createElement('section');const heading=w.document.createElement('h2');heading.textContent=labels[f.kind]||f.kind;section.append(heading);if(f.content_type==='application/pdf'){const frame=w.document.createElement('iframe');frame.src=f.data_url;frame.style='width:100%;height:80vh;border:0';section.append(frame);}else{const img=w.document.createElement('img');img.src=f.data_url;img.alt=labels[f.kind]||f.kind;section.append(img);}w.document.body.append(section);});}}catch(e){alert(e.message)}};actions.append(view);if(String(a.status||'').toLowerCase()==='approved'){const approved=document.createElement('span');approved.className='status approved';approved.textContent='APPROVED';actions.append(approved);}else{[['approve','Approve'],['request_info','Request more info'],['reject','Reject']].forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-orange';b.textContent=l;b.onclick=async()=>{const note=prompt('Reviewer note (optional):')||'';try{await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:v,note})});await loadReviews();}catch(e){alert(e.message)}};actions.append(b)});}item.append(title,meta,actions);box.append(item)});}
  window.loadNileSoniqIdentityProfile=load;window.loadNileSoniqKycReviews=loadReviews;
  kycForm.addEventListener('submit',async e=>{e.preventDefault();if(!validateKycDocumentNumber(true)){docNumber.focus();document.getElementById('identityKycMessage').textContent=docNumberError.textContent;return;}const m=document.getElementById('identityKycMessage');m.textContent='Uploading securely…';try{const d=await api('/api/identity/kyc',{method:'POST',body:new FormData(kycForm)});m.textContent=d.message;await load();}catch(err){m.textContent=err.message;}});
  contactForm.addEventListener('submit',async e=>{e.preventDefault();const body={};phoneFields.forEach(n=>{const selector=contactForm.querySelector(`[data-phone-code="${n}"]`);const digits=String(contactForm.elements[n].value||'').trim().replace(/^0+/, '').replace(/\s+/g,'');body[n]=digits?(selector.value+' '+digits):'';});['notify_payment','notify_subscription','notify_reports','notify_news'].forEach(n=>body[n]=contactForm.elements[n].checked);const m=document.getElementById('identityContactMessage');try{const d=await api('/api/identity/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});m.textContent=d.message;}catch(err){m.textContent=err.message;}});
@@ -3543,7 +3588,7 @@ Banner Ads
 <button id="adminTabReferrals" onclick="showAdminTab('referrals')">Referrals & Admin Earnings</button>
 <button id="adminTabSupport" onclick="showAdminTab('support')">Support Centre</button>
 <button id="adminTabKyc" class="hidden" onclick="showAdminTab('kyc')">KYC Approvals</button>
-<button id="adminApplyKycButton" type="button" onclick="window.openNileSoniqKycForm('adminApplyKycButton')">Apply For KYC Verification</button>
+<button id="adminApplyKycButton" type="button" onclick="toggleArtistKycForm('adminApplyKycButton')">Apply For KYC Verification</button>
 
 </div>
 
