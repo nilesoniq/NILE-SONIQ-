@@ -6954,6 +6954,8 @@ async function loadPublicTable(table, params = {}) {
 let featuredSongsList = [];
 let featuredSongsPageIndex = 0;
 let featuredSongsTimer = null;
+let boostPriorityRefreshTimer = null;
+let currentBoostedSongIds = new Set();
 let trendingSongsTimer = null;
 let trendingSongsIndex = 0;
 const FEATURED_SONGS_PER_PAGE = 2;
@@ -7017,10 +7019,17 @@ async function loadSongsTabFeatures(){
   try{
     // Load a separate carousel pool. Do not derive featured songs from the
     // currently visible/paginated songs page, which may contain only 8 songs.
-    const [artists, songRows]=await Promise.all([
+    const [artists, songRows, boostedSongRows]=await Promise.all([
       loadPublicTable('artists',{limit:500}),
-      loadPublicTable('songs',{limit:500,order:'plays.desc'})
+      loadPublicTable('songs',{limit:500,order:'plays.desc'}),
+      fetch('/api/payments/feature-payment?public=boosted&details=1',{credentials:'include'})
+        .then(response=>response.ok?response.json():{})
+        .then(payload=>Array.isArray(payload.data)?payload.data:[])
+        .catch(()=>[])
     ]);
+    const boostedSongOrder=new Map(boostedSongRows.map((song,index)=>[String(song.id),index]));
+    currentBoostedSongIds=new Set(boostedSongRows.map(song=>String(song.id)));
+    const featuredSongRows=[...boostedSongRows,...songRows.filter(song=>!boostedSongOrder.has(String(song.id)))];
     nileArtistPackageRows=Array.isArray(artists)?artists:[];
     // Refresh the regular song lists now that each artist's package is known.
     renderSongs(currentSongs || []);
@@ -7031,19 +7040,54 @@ async function loadSongsTabFeatures(){
     const activePaidArtists=artists.filter(artist=>isArtistPremiumActive(artist));
     const artistIds=new Set(activePaidArtists.flatMap(artist=>[artist.id,artist.user_id].filter(Boolean).map(String)));
     const artistNames=new Set(activePaidArtists.map(artist=>normalizeSearchText(artist.name||'')).filter(Boolean));
-    featuredSongsList=songRows.filter(song=>{
+    featuredSongsList=featuredSongRows.filter(song=>{
       if(!(Number(song.approved)===1||String(song.approved).toLowerCase()==='true'))return false;
       const id=String(song.artist_id||'');
       const name=normalizeSearchText(song.artist||'');
-      return (id&&artistIds.has(id))||(!id&&name&&artistNames.has(name))||(id&&artistNames.has(name));
-    }).sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0));
-    featuredSongsPageIndex=0;renderFeaturedSongs();restartFeaturedSongsRotation();
+      return boostedSongOrder.has(String(song.id))||(id&&artistIds.has(id))||(!id&&name&&artistNames.has(name))||(id&&artistNames.has(name));
+    }).sort((a,b)=>{
+      const aBoosted=boostedSongOrder.has(String(a.id)),bBoosted=boostedSongOrder.has(String(b.id));
+      if(aBoosted&&bBoosted)return boostedSongOrder.get(String(a.id))-boostedSongOrder.get(String(b.id));
+      if(aBoosted!==bBoosted)return aBoosted?-1:1;
+      return Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0);
+    });
+    featuredSongsPageIndex=0;renderFeaturedSongs();restartFeaturedSongsRotation();startBoostPriorityRefresh();
   }catch(error){
     console.error('Featured songs load error:',error);
     featuredSongsList=[];renderFeaturedSongs();
   }
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){startTrendingSongsRotation();if(featuredSongsList.length>FEATURED_SONGS_PER_PAGE)restartFeaturedSongsRotation();}});
+async function refreshBoostedFeaturedSongs(){
+  try{
+    const response=await fetch('/api/payments/feature-payment?public=boosted&details=1',{credentials:'include'});
+    if(!response.ok)return;
+    const payload=await response.json();
+    const boostedRows=Array.isArray(payload.data)?payload.data:[];
+    const boostedOrder=new Map(boostedRows.map((song,index)=>[String(song.id),index]));
+    const paidArtists=(Array.isArray(nileArtistPackageRows)?nileArtistPackageRows:[]).filter(isArtistPremiumActive);
+    const paidArtistIds=new Set(paidArtists.flatMap(artist=>[artist.id,artist.user_id].filter(Boolean).map(String)));
+    const paidArtistNames=new Set(paidArtists.map(artist=>normalizeSearchText(artist.name||'')).filter(Boolean));
+    const stillEligible=featuredSongsList.filter(song=>{
+      const id=String(song.artist_id||'');const name=normalizeSearchText(song.artist||'');
+      const paid=(id&&paidArtistIds.has(id))||(!id&&name&&paidArtistNames.has(name))||(id&&paidArtistNames.has(name));
+      return !currentBoostedSongIds.has(String(song.id))||paid;
+    });
+    const merged=[...boostedRows,...stillEligible.filter(song=>!boostedOrder.has(String(song.id)))];
+    currentBoostedSongIds=new Set(boostedRows.map(song=>String(song.id)));
+    featuredSongsList=merged.filter(song=>Number(song.approved)===1||String(song.approved).toLowerCase()==='true').sort((a,b)=>{ 
+      const aBoosted=boostedOrder.has(String(a.id)),bBoosted=boostedOrder.has(String(b.id));
+      if(aBoosted&&bBoosted)return boostedOrder.get(String(a.id))-boostedOrder.get(String(b.id));
+      if(aBoosted!==bBoosted)return aBoosted?-1:1;
+      return Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0);
+    });
+    renderFeaturedSongs();
+  }catch(error){console.warn('Boost priority refresh skipped:',error);}
+}
+function startBoostPriorityRefresh(){
+  if(boostPriorityRefreshTimer)clearInterval(boostPriorityRefreshTimer);
+  boostPriorityRefreshTimer=setInterval(()=>{if(!document.hidden)refreshBoostedFeaturedSongs();},60000);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){startTrendingSongsRotation();if(featuredSongsList.length>FEATURED_SONGS_PER_PAGE)restartFeaturedSongsRotation();refreshBoostedFeaturedSongs();}});
 
 /* =========================================================
    SONGS
