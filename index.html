@@ -6012,7 +6012,8 @@ async function openLabelArtistWorkspace(artistId,artistName){
     const songs=data.songs||[];
     document.getElementById('labelWorkspaceContent').innerHTML=`<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;"><div><strong>${Number(data.stats?.plays||0).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Valid plays</div></div><div><strong>${Number(data.stats?.downloads||0).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Valid downloads</div></div></div><h4>Releases</h4>${songs.length?songs.map(song=>`<div style="padding:9px 0;border-bottom:1px solid #333;">${escapeHtml(song.title||'Untitled release')} <span style="color:#888;font-size:12px;">${escapeHtml(song.status||'')}</span></div>`).join(''):'<p style="color:#999;font-size:13px;">No releases found.</p>'}`;
   }catch(error){
-    document.getElementById('labelWorkspaceContent').innerHTML='<p style="color:#aaa;font-size:13px;">Artist workspaces require the matching secure Worker endpoints. Your artist and music records have not been changed.</p>';
+    const detail=String(error?.message||'Artist workspace is not available yet.');
+    document.getElementById('labelWorkspaceContent').innerHTML=`<p style="color:#aaa;font-size:13px;">${escapeHtml(detail)} Your artist and music records have not been changed.</p>`;
     showMessage('labelWorkspaceMessage',nileFriendlyError(error,'Artist workspace is not available yet.'),'error');
   }
 }
