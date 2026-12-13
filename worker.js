@@ -2729,16 +2729,26 @@ async function dbRoute(request, env, path) {
           const labelMembership = await env.DB.prepare(`SELECT l.id,l.package_code,l.grace_until,l.expires_at,la.created_at membership_started_at FROM label_artists la JOIN labels l ON l.id=la.label_id WHERE la.artist_user_id=? LIMIT 1`).bind(user.id).first();
           let entitlement;
           try {
-            entitlement = labelMembership ? null : await syncArtistPremiumEntitlement(env, user.id);
+            // Always resolve the artist's own provider-confirmed package first.
+            // Label membership is a management relationship, not a subscription
+            // replacement, and must never downgrade an artist's personal plan.
+            entitlement = await syncArtistPremiumEntitlement(env, user.id);
           } catch (entitlementError) {
             console.error("Could not verify artist package before upload:", entitlementError.message);
             return error("We could not verify your artist package right now. No song was uploaded. Please try again shortly.", 503);
           }
-          const labelActive = labelMembership && (labelMembership.package_code==='free' || (labelMembership.grace_until && new Date(labelMembership.grace_until).getTime()>Date.now()));
-          if (labelMembership && !labelActive) return error('The linked Label subscription is suspended. Ask the Label owner to renew before uploading.',403);
-          const packageCode = labelActive ? `label_${labelMembership.package_code}` : String(entitlement?.packageCode || 'free').toLowerCase();
-          const uploadLimit = labelActive ? (labelMembership.package_code==='free' ? 1 : Number.MAX_SAFE_INTEGER) : (ARTIST_PACKAGE_UPLOAD_LIMITS[packageCode] ?? ARTIST_PACKAGE_UPLOAD_LIMITS.free);
-          const anchorRow = labelActive ? {cycle_anchor: labelMembership.membership_started_at} : await env.DB.prepare(`
+          const labelActive = Boolean(labelMembership && (
+            labelMembership.package_code === 'free' ||
+            (labelMembership.grace_until && new Date(labelMembership.grace_until).getTime() > Date.now())
+          ));
+          const personalPackageCode = String(entitlement?.packageCode || 'free').toLowerCase();
+          const hasPersonalPaidEntitlement = Boolean(entitlement?.isPremium && personalPackageCode !== 'free');
+          const useLabelEntitlement = Boolean(labelActive && !hasPersonalPaidEntitlement);
+          const packageCode = useLabelEntitlement ? `label_${labelMembership.package_code}` : personalPackageCode;
+          const uploadLimit = useLabelEntitlement
+            ? (labelMembership.package_code === 'free' ? 1 : Number.MAX_SAFE_INTEGER)
+            : (ARTIST_PACKAGE_UPLOAD_LIMITS[packageCode] ?? ARTIST_PACKAGE_UPLOAD_LIMITS.free);
+          const anchorRow = useLabelEntitlement ? {cycle_anchor: labelMembership.membership_started_at} : await env.DB.prepare(`
             SELECT COALESCE(
               (SELECT COALESCE(paid_at, created_at) FROM premium_subscriptions
                WHERE user_id = ? AND lower(status) = 'active' AND expires_at IS NOT NULL
