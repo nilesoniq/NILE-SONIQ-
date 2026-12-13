@@ -975,6 +975,22 @@ async function labelRoute(request, env, path) {
   const label=owned||manager;
   if (!label) return error('Label account not found.',403);
   const isOwner=Boolean(owned);
+  // Read-only artist workspace for artists already linked to this Label.
+  // Membership is checked against the authenticated Label owner/manager before any data is returned.
+  const workspaceMatch = path.match(/^\/api\/label\/artists\/([A-Za-z0-9_-]+)\/workspace$/);
+  if (request.method==='GET' && workspaceMatch) {
+    const artistUserId = workspaceMatch[1];
+    const membership = await env.DB.prepare(`SELECT la.artist_user_id,la.created_at,a.id artist_id,a.name,a.avatar_url,a.location
+      FROM label_artists la LEFT JOIN artists a ON a.user_id=la.artist_user_id
+      WHERE la.label_id=? AND la.artist_user_id=? LIMIT 1`).bind(label.id,artistUserId).first();
+    if (!membership) return error('This Artist is not linked to your Label.',404);
+    const songRows = await env.DB.prepare(`SELECT id,title,approved,plays,downloads,created_at
+      FROM songs WHERE artist_id=? ORDER BY datetime(created_at) DESC LIMIT 100`).bind(artistUserId).all();
+    const totals = await env.DB.prepare(`SELECT COALESCE(SUM(plays),0) plays,COALESCE(SUM(downloads),0) downloads,COUNT(*) total_songs
+      FROM songs WHERE artist_id=?`).bind(artistUserId).first();
+    const songs = (songRows.results||[]).map(song=>({...song,status:Number(song.approved)===1?'Published':'Under review'}));
+    return json({success:true,artist:{id:membership.artist_id||artistUserId,user_id:artistUserId,name:membership.name||'Artist',avatar_url:membership.avatar_url||null,location:membership.location||'',status:'Linked artist'},songs,stats:totals||{plays:0,downloads:0,total_songs:0},permissions:{can_manage_artists:isOwner,read_only:!isOwner}});
+  }
   if (request.method==='GET' && path==='/api/label/dashboard') {
     const wallet=await env.DB.prepare(`SELECT balance,lifetime_earnings,lifetime_withdrawals,currency FROM label_wallets WHERE label_id=?`).bind(label.id).first();
     const artists=await env.DB.prepare(`SELECT la.artist_user_id,la.created_at,a.id artist_id,a.name,a.avatar_url,COALESCE((SELECT SUM(s.plays) FROM songs s WHERE s.artist_id=la.artist_user_id),0) plays,COALESCE((SELECT SUM(s.downloads) FROM songs s WHERE s.artist_id=la.artist_user_id),0) downloads FROM label_artists la LEFT JOIN artists a ON a.user_id=la.artist_user_id WHERE la.label_id=? ORDER BY datetime(la.created_at) DESC`).bind(label.id).all();
