@@ -7221,7 +7221,7 @@ async function artistSharePreview(request, env, url) {
     `<meta name="twitter:title" content="${htmlEscape(title)}">`,
     `<meta name="twitter:description" content="${htmlEscape(description)}">`,
     `<meta name="twitter:image" content="${htmlEscape(image)}">`,
-    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicGroup","name":name,"description":description,"image":image,"url":canonical,"track":artistSongs.map(song=>({"@type":"MusicRecording","name":song.title,"url":`https://nilesoniq.com/song/${songSlugForShare(song)}`}))}).replace(/</g,"\\u003c")}</script>`
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@graph":[{"@type":"ProfilePage","@id":`${canonical}#profile`,"url":canonical,"name":`${name} | Artist Profile on NileSoniq`,"mainEntity":{"@id":`${canonical}#artist`}},{"@type":"Person","@id":`${canonical}#artist`,"name":name,"description":description,"image":image,"url":canonical,"mainEntityOfPage":{"@id":`${canonical}#profile`},"jobTitle":"Recording Artist","knowsAbout":["Music","Songwriting","Recording"],"homeLocation":artist.location?{"@type":"Place","name":artist.location}:undefined,"subjectOf":artistSongs.map(song=>({"@type":"MusicRecording","name":song.title,"url":`https://nilesoniq.com/song/${songSlugForShare(song)}`,"byArtist":{"@id":`${canonical}#artist`}}))}]}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
   const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${profileHtml}`);
   return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
@@ -7391,7 +7391,7 @@ async function songSharePreview(request, env, url) {
     `<meta name="twitter:title" content="${htmlEscape(title)}">`,
     `<meta name="twitter:description" content="${htmlEscape(description)}">`,
     `<meta name="twitter:image" content="${htmlEscape(image)}">`,
-    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"byArtist":{"@type":"MusicGroup","name":artistName}}).replace(/</g,"\\u003c")}</script>`
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"byArtist":{"@type":"Person","name":artistName,"url":`https://nilesoniq.com/artist/${artistSlugForShare(artistName)}`}}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
   const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${songHtml}`);
   return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
