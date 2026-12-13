@@ -724,6 +724,16 @@ async function ensureLabelSchema(env) {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(label_id, artist_user_id), UNIQUE(artist_user_id)
     )`,
+    `CREATE TABLE IF NOT EXISTS label_managed_artists (
+      id TEXT PRIMARY KEY, label_id TEXT NOT NULL, artist_user_id TEXT NOT NULL UNIQUE,
+      artist_id TEXT NOT NULL, claimed_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS label_artist_invitations (
+      id TEXT PRIMARY KEY, label_id TEXT NOT NULL, artist_user_id TEXT NOT NULL,
+      artist_email TEXT NOT NULL, invited_by_user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      responded_at TEXT, UNIQUE(label_id, artist_user_id)
+    )`,
     `CREATE TABLE IF NOT EXISTS label_managers (
       id TEXT PRIMARY KEY, label_id TEXT NOT NULL, manager_user_id TEXT NOT NULL,
       invited_email TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'viewer',
@@ -970,6 +980,29 @@ async function labelRoute(request, env, path) {
   await ensureLabelSchema(env);
   const user=await currentUser(request,env);
   if (!user) return error('Authentication required',401);
+  // An existing artist accepts a pending invitation from their own signed-in account.
+  if (request.method==='POST' && path==='/api/label/invitations/accept') {
+    const body=await readBody(request);
+    const invitationId=String(body.invitation_id||'').trim();
+    if (!invitationId) return error('Invitation is required.',422);
+    const invite=await env.DB.prepare(`SELECT i.*,l.artist_limit,l.package_code,l.id label_id FROM label_artist_invitations i JOIN labels l ON l.id=i.label_id WHERE i.id=? AND i.artist_user_id=? AND i.status='pending' LIMIT 1`).bind(invitationId,user.id).first();
+    if (!invite) return error('This invitation is not available for your account.',404);
+    const artist=await env.DB.prepare(`SELECT id FROM artists WHERE user_id=? LIMIT 1`).bind(user.id).first();
+    if (!artist) return error('Create your Artist profile before accepting this invitation.',409);
+    const count=await env.DB.prepare(`SELECT COUNT(*) total FROM label_artists WHERE label_id=?`).bind(invite.label_id).first();
+    if (invite.artist_limit!==null && Number(count?.total||0)>=Number(invite.artist_limit)) return error('The Label has no available artist slots.',409);
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO label_artists(id,label_id,artist_user_id,artist_id,added_by_user_id) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),invite.label_id,user.id,artist.id,invite.invited_by_user_id),
+        env.DB.prepare(`UPDATE label_artist_invitations SET status='accepted',responded_at=datetime('now') WHERE id=? AND status='pending'`).bind(invitationId)
+      ]);
+    } catch(e) { return error('This Artist is already linked to a Label, or the invitation has already been used.',409); }
+    return json({success:true,message:'Invitation accepted. The Label can now manage your Artist profile.'});
+  }
+  if (request.method==='GET' && path==='/api/label/invitations') {
+    const rows=await env.DB.prepare(`SELECT i.id,i.artist_email,i.created_at,l.id label_id,l.name label_name FROM label_artist_invitations i JOIN labels l ON l.id=i.label_id WHERE i.artist_user_id=? AND i.status='pending' ORDER BY datetime(i.created_at) DESC`).bind(user.id).all();
+    return json({success:true,invitations:rows.results||[]});
+  }
   const owned=await getLabelForUser(env,user.id);
   const manager=owned?null:await env.DB.prepare(`SELECT l.*,CASE WHEN l.package_code='free' THEN 'active' WHEN datetime(l.expires_at)>datetime('now') THEN 'active' WHEN datetime(l.grace_until)>datetime('now') THEN 'grace' ELSE 'suspended' END subscription_state FROM label_managers m JOIN labels l ON l.id=m.label_id WHERE m.manager_user_id=? LIMIT 1`).bind(user.id).first();
   const label=owned||manager;
@@ -989,34 +1022,55 @@ async function labelRoute(request, env, path) {
     const totals = await env.DB.prepare(`SELECT COALESCE(SUM(plays),0) plays,COALESCE(SUM(downloads),0) downloads,COUNT(*) total_songs
       FROM songs WHERE artist_id=?`).bind(artistUserId).first();
     const songs = (songRows.results||[]).map(song=>({...song,status:Number(song.approved)===1?'Published':'Under review'}));
-    return json({success:true,artist:{id:membership.artist_id||artistUserId,user_id:artistUserId,name:membership.name||'Artist',avatar_url:membership.avatar_url||null,location:membership.location||'',status:'Linked artist'},songs,stats:totals||{plays:0,downloads:0,total_songs:0},permissions:{can_manage_artists:isOwner,read_only:!isOwner}});
+    const managed=await env.DB.prepare(`SELECT id FROM label_managed_artists WHERE label_id=? AND artist_user_id=? AND claimed_at IS NULL LIMIT 1`).bind(label.id,artistUserId).first();
+    return json({success:true,artist:{id:membership.artist_id||artistUserId,user_id:artistUserId,name:membership.name||'Artist',avatar_url:membership.avatar_url||null,location:membership.location||'',status:managed?'Label-managed — not yet claimed':'Linked artist'},songs,stats:totals||{plays:0,downloads:0,total_songs:0},permissions:{can_manage_artists:isOwner,read_only:!isOwner}});
   }
   if (request.method==='GET' && path==='/api/label/dashboard') {
     const wallet=await env.DB.prepare(`SELECT balance,lifetime_earnings,lifetime_withdrawals,currency FROM label_wallets WHERE label_id=?`).bind(label.id).first();
     const artists=await env.DB.prepare(`SELECT la.artist_user_id,la.created_at,a.id artist_id,a.name,a.avatar_url,COALESCE((SELECT SUM(s.plays) FROM songs s WHERE s.artist_id=la.artist_user_id),0) plays,COALESCE((SELECT SUM(s.downloads) FROM songs s WHERE s.artist_id=la.artist_user_id),0) downloads FROM label_artists la LEFT JOIN artists a ON a.user_id=la.artist_user_id WHERE la.label_id=? ORDER BY datetime(la.created_at) DESC`).bind(label.id).all();
     const ledger=await env.DB.prepare(`SELECT source_type,source_id,gross_amount,net_amount,note,created_at FROM label_wallet_ledger WHERE label_id=? ORDER BY datetime(created_at) DESC LIMIT 50`).bind(label.id).all();
     const managers=await env.DB.prepare(`SELECT m.invited_email,m.role,m.created_at FROM label_managers m WHERE m.label_id=? ORDER BY datetime(m.created_at) DESC`).bind(label.id).all();
+    const invitations=await env.DB.prepare(`SELECT id,artist_email,status,created_at FROM label_artist_invitations WHERE label_id=? AND status='pending' ORDER BY datetime(created_at) DESC`).bind(label.id).all();
     const counts=await env.DB.prepare(`SELECT COUNT(*) total_artists,COALESCE(SUM((SELECT COUNT(*) FROM songs s WHERE s.artist_id=la.artist_user_id)),0) total_songs,COALESCE(SUM((SELECT SUM(s.plays) FROM songs s WHERE s.artist_id=la.artist_user_id)),0) total_plays,COALESCE(SUM((SELECT SUM(s.downloads) FROM songs s WHERE s.artist_id=la.artist_user_id)),0) total_downloads FROM label_artists la WHERE la.label_id=?`).bind(label.id).first();
-    return json({label,wallet:wallet||{balance:0,lifetime_earnings:0},artists:artists.results||[],managers:managers.results||[],ledger:ledger.results||[],stats:counts||{},permissions:{owner:isOwner,can_manage_artists:isOwner,can_manage_managers:isOwner,can_withdraw:false}});
+    return json({label,wallet:wallet||{balance:0,lifetime_earnings:0},artists:artists.results||[],invitations:invitations.results||[],managers:managers.results||[],ledger:ledger.results||[],stats:counts||{},permissions:{owner:isOwner,can_manage_artists:isOwner,can_manage_managers:isOwner,can_withdraw:false}});
+  }
+  if (request.method==='POST' && path==='/api/label/artists/create') {
+    if (!isOwner) return error('Only the Label owner can create artist profiles.',403);
+    if (label.subscription_state==='suspended') return error('Your Label subscription is suspended. Renew to manage artists.',403);
+    const body=await readBody(request);
+    const name=String(body.name||'').trim().slice(0,100), location=String(body.location||'').trim().slice(0,120), bio=String(body.bio||'').trim().slice(0,2000);
+    if (!name) return error('Enter the artist name first.',422);
+    const count=await env.DB.prepare(`SELECT COUNT(*) total FROM label_artists WHERE label_id=?`).bind(label.id).first();
+    const limit=label.artist_limit===null?null:Number(label.artist_limit);
+    if (limit!==null&&Number(count?.total||0)>=limit) return error(`Your ${label.package_code} Label package allows up to ${limit} artists.`,409);
+    const artistUserId=crypto.randomUUID(), artistId=crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO artists (id,user_id,name,bio,location) VALUES (?,?,?,?,?)`).bind(artistId,artistUserId,name,bio,location),
+        env.DB.prepare(`INSERT INTO label_managed_artists(id,label_id,artist_user_id,artist_id) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),label.id,artistUserId,artistId),
+        env.DB.prepare(`INSERT INTO label_artists(id,label_id,artist_user_id,artist_id,added_by_user_id) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),label.id,artistUserId,artistId,user.id)
+      ]);
+    } catch(e) { console.error('Label-managed artist creation failed:',e?.message||e); return error('The Artist profile could not be created. No profile was added.',500); }
+    return json({success:true,artist:{id:artistId,user_id:artistUserId,name,location,bio,status:'Label-managed — not yet claimed'},message:`${name} profile created under your Label.`},201);
   }
   if (request.method==='POST' && path==='/api/label/artists') {
-    if (!isOwner) return error('Only the Label owner can manage artists.',403);
+    if (!isOwner) return error('Only the Label owner can invite artists.',403);
     if (label.subscription_state==='suspended') return error('Your Label subscription is suspended. Renew to manage artists.',403);
     const body=await readBody(request), email=String(body.email||'').trim().toLowerCase();
     if (!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid artist account email.',422);
     const artistUser=await env.DB.prepare(`SELECT id,email FROM auth_users WHERE lower(email)=? AND deleted_at IS NULL LIMIT 1`).bind(email).first();
-    if (!artistUser) return error('That artist must create an Artist account first.',404);
+    if (!artistUser) return error('That artist must create a NileSoniQ account first. Use Create a new artist profile if they do not have an account.',404);
     const artist=await env.DB.prepare(`SELECT id,name FROM artists WHERE user_id=? LIMIT 1`).bind(artistUser.id).first();
     if (!artist) return error('No Artist profile was found for that account.',404);
     const count=await env.DB.prepare(`SELECT COUNT(*) total FROM label_artists WHERE label_id=?`).bind(label.id).first();
     const limit=label.artist_limit===null?null:Number(label.artist_limit);
     if (limit!==null&&Number(count?.total||0)>=limit) return error(`Your ${label.package_code} Label package allows up to ${limit} artists.`,409);
-    try {
-      await env.DB.prepare(`INSERT INTO label_artists(id,label_id,artist_user_id,artist_id,added_by_user_id) VALUES(?,?,?,?,?)`)
-        .bind(crypto.randomUUID(),label.id,artistUser.id,artist.id,user.id).run();
-    } catch(e) { return error('This Artist is already linked to a Label, or is already on your roster.',409); }
-    try { await sendNileSoniQNotice(env, `label:${label.id}:artist-added:${artistUser.id}`, artistUser.email, 'label_artist_added', {name:artist.name||'Artist',item:label.name||'your Label'}); } catch(e) { console.error('Label artist-added email failed:',e?.message||e); }
-    return json({success:true,message:`${artist.name||email} was added to your Label.`},201);
+    const pending=await env.DB.prepare(`SELECT id FROM label_artist_invitations WHERE label_id=? AND artist_user_id=? AND status='pending'`).bind(label.id,artistUser.id).first();
+    if (pending) return error('An invitation is already pending for this Artist.',409);
+    try { await env.DB.prepare(`INSERT INTO label_artist_invitations(id,label_id,artist_user_id,artist_email,invited_by_user_id) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),label.id,artistUser.id,artistUser.email,user.id).run(); }
+    catch(e) { return error('This Artist is already linked to a Label, or already has an invitation.',409); }
+    try { await sendNileSoniQNotice(env, `label:${label.id}:artist-invitation:${artistUser.id}`, artistUser.email, 'label_artist_invitation', {name:artist.name||'Artist',item:label.name||'a Label'}); } catch(e) { console.error('Label invitation email failed:',e?.message||e); }
+    return json({success:true,message:`Invitation sent to ${artistUser.email}. They must accept it before appearing on your roster.`},201);
   }
   if (request.method==='DELETE' && path==='/api/label/artists') {
     if (!isOwner) return error('Only the Label owner can manage artists.',403);
