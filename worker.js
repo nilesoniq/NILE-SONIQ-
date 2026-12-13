@@ -4691,16 +4691,25 @@ async function uploadPreflightRoute(request, env) {
     if (!artist) return error("Artist profile not found.", 403);
     await ensureLabelSchema(env);
     const labelMembership=await env.DB.prepare(`SELECT l.id,l.package_code,l.grace_until,la.created_at membership_started_at FROM label_artists la JOIN labels l ON l.id=la.label_id WHERE la.artist_user_id=? LIMIT 1`).bind(user.id).first();
-    const labelActive=labelMembership&&(labelMembership.package_code==='free'||(labelMembership.grace_until&&new Date(labelMembership.grace_until).getTime()>Date.now()));
-    if(labelMembership&&!labelActive)return error('The linked Label subscription is suspended. Ask the Label owner to renew before uploading.',403);
-    const entitlement = labelActive ? null : await syncArtistPremiumEntitlement(env, user.id, artist.id);
-    const packageCode = labelActive ? `label_${labelMembership.package_code}` : String(entitlement?.packageCode || "free").toLowerCase();
-    const limit = labelActive ? (labelMembership.package_code==='free'?1:Number.MAX_SAFE_INTEGER) : (ARTIST_PACKAGE_UPLOAD_LIMITS[packageCode] ?? ARTIST_PACKAGE_UPLOAD_LIMITS.free);
+    const labelActive=Boolean(labelMembership&&(labelMembership.package_code==='free'||(labelMembership.grace_until&&new Date(labelMembership.grace_until).getTime()>Date.now())));
+
+    // A label relationship grants management/upload capacity; it must never
+    // replace or downgrade an artist's own paid subscription. Resolve the
+    // artist's personal package first, then use the label plan only when the
+    // artist has no active personal paid entitlement.
+    const entitlement = await syncArtistPremiumEntitlement(env, user.id, artist.id);
+    const personalPackageCode = String(entitlement?.packageCode || "free").toLowerCase();
+    const hasPersonalPaidEntitlement = Boolean(entitlement?.isPremium && personalPackageCode !== "free");
+    const useLabelEntitlement = Boolean(labelActive && !hasPersonalPaidEntitlement);
+    const packageCode = useLabelEntitlement ? `label_${labelMembership.package_code}` : personalPackageCode;
+    const limit = useLabelEntitlement
+      ? (labelMembership.package_code==='free'?1:Number.MAX_SAFE_INTEGER)
+      : (ARTIST_PACKAGE_UPLOAD_LIMITS[packageCode] ?? ARTIST_PACKAGE_UPLOAD_LIMITS.free);
 
     // Each artist's upload month is anchored to their own package activation
     // date. Free accounts use their account creation date; paid accounts use
     // the confirmed payment date of their current active package.
-    const anchorRow = labelActive ? {cycle_anchor:labelMembership.membership_started_at} : await env.DB.prepare(`
+    const anchorRow = useLabelEntitlement ? {cycle_anchor:labelMembership.membership_started_at} : await env.DB.prepare(`
       SELECT COALESCE(
         (SELECT COALESCE(paid_at, created_at) FROM premium_subscriptions
          WHERE user_id = ? AND lower(status) = 'active' AND expires_at IS NOT NULL
