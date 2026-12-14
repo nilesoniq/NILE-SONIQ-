@@ -2351,6 +2351,13 @@ footer{
     transform:none !important;
   }
 }
+
+/* Floating NILE SONIQ ASSISTANCE launcher */
+.nile-assistant-launcher{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:1800;display:flex;align-items:center;gap:9px;padding:13px 17px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:linear-gradient(115deg,#ff7900,#f15a24);color:#fff;font-weight:800;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.45);cursor:pointer}
+.nile-assistant-launcher span:first-child{font-size:19px;line-height:1}
+.nile-assistant-launcher:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media(max-width:600px){.nile-assistant-launcher{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));padding:12px 15px}}
+
 </style>
 
 <!-- Google AdSense -->
@@ -4131,23 +4138,26 @@ Admin
 </div>
 </footer>
 
-<!-- NILESONIQ SUPPORT CHAT -->
+<!-- NILE SONIQ ASSISTANCE launcher and chat -->
+<button id="nileAssistantLauncher" type="button" class="nile-assistant-launcher" onclick="openSupportCentre()" aria-label="Chat with NILE SONIQ ASSISTANCE">
+  <span aria-hidden="true">✦</span><span class="nile-assistant-launcher-label">Ask NileSoniq</span>
+</button>
 <div id="supportModal" class="modal" aria-hidden="true">
   <div class="modal-box support-modal-box support-chat-modal">
     <div class="modal-header">
-      <div><h2 style="margin:0;">NileSoniQ Support</h2>
-        <p style="color:#999;font-size:12px;margin-top:4px;">Send us a message and our team will reply here.</p></div>
+      <div><h2 style="margin:0;">NILE SONIQ ASSISTANCE</h2>
+        <p style="color:#999;font-size:12px;margin-top:4px;">Your NileSoniq AI assistant is ready to help. Human support is available when needed.</p></div>
       <button class="close-btn" type="button" onclick="closeSupportCentre()" aria-label="Close support">×</button>
     </div>
-    <p class="support-intro">Write your message below. You can close this window and return later using the same browser.</p>
+    <p class="support-intro">Ask about your account, payments, packages, music uploads or label dashboard. Sign in for private account checks.</p>
     <div class="support-note">For your safety, never send your password, mobile-money PIN, or one-time verification code.</div>
     <div id="supportChatMessage" class="message" role="status"></div>
     <div id="supportCustomerThread" class="support-thread support-chat-thread" aria-live="polite"><div class="support-empty">Loading your conversation…</div></div>
     <form id="supportChatForm" onsubmit="sendSupportChatMessage(event)" class="support-chat-compose">
       <textarea id="supportChatInput" maxlength="5000" rows="3" required placeholder="Type your message…"></textarea>
-      <button class="btn btn-orange" id="supportChatSend" type="submit">Send message</button>
+      <button class="btn btn-orange" id="supportChatSend" type="submit">Send</button>
     </form>
-    <p class="support-chat-footnote">Replies appear in this conversation. Keep using the same browser to return to your chat.</p>
+    <p class="support-chat-footnote">Never share your password, mobile-money PIN or one-time code. Chat history stays in this browser.</p>
   </div>
 </div>
 
@@ -12569,19 +12579,19 @@ async function sendSupportChatMessage(event){
   const input=document.getElementById("supportChatInput"),button=document.getElementById("supportChatSend");
   const message=input?.value.trim()||"";
   if(message.length<2){supportShowMessage("supportChatMessage","Please type a message before sending.");return;}
-  if(button){button.disabled=true;button.textContent="Sending…";}
+  if(button){button.disabled=true;button.textContent="Thinking…";}
   try{
     await supportRequest("/api/support/chat",{method:"POST",headers:{"Content-Type":"application/json",...supportChatHeaders()},body:JSON.stringify({message})});
     input.value="";await loadCustomerSupportChat();
   }catch(error){supportShowMessage("supportChatMessage",error.message||"Could not send your message.");}
-  finally{if(button){button.disabled=false;button.textContent="Send message";}}
+  finally{if(button){button.disabled=false;button.textContent="Send";}}
 }
 function renderSupportMessages(container,messages,showWelcome=false){
   if(!container)return;const rows=Array.isArray(messages)?messages:[];
-  const welcome=showWelcome?[{author_type:"admin",author_name:"NileSoniQ Support",message:"Hello! Welcome to NileSoniQ Support.\n\nHow can we help you? If you are having trouble logging into your account, please explain the problem here.\n\nThank you. An administrator will reply here shortly.",created_at:""}]:[];
+  const welcome=showWelcome?[{author_type:"admin",author_name:"NileSoniQ Support",message:"Hello! I’m NILE SONIQ ASSISTANCE, NileSoniq’s AI support assistant. I can help with accounts, payments, artist packages, uploads and label accounts. What can I help you with today?",created_at:""}]:[];
   const displayRows=[...welcome,...rows];
   container.innerHTML=displayRows.length?displayRows.map(item=>{
-    const who=item.author_type==="admin"?"NileSoniQ Support":(item.author_name||"You");
+    const who=item.author_type==="admin"?(item.author_name||"NILE SONIQ ASSISTANCE"):(item.author_name||"You");
     const time=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString():"";
     return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p>${escapeHtml(item.message||"")}</p></div>`;
   }).join(""):'<div class="support-empty">No messages yet.</div>';
