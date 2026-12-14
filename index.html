@@ -12623,7 +12623,13 @@ async function sendSupportChatMessage(event){
   if(message.length<2){supportShowMessage("supportChatMessage","Please type a message before sending.");return;}
   if(button){button.disabled=true;button.textContent="Sending…";}
   try{
-    const data=await supportRequest("/api/support/chat",{method:"POST",headers:{"Content-Type":"application/json",...supportChatHeaders()},body:JSON.stringify({message})});
+    const data=await supportRequest("/api/support/chat",{method:"POST",headers:{"Content-Type":"application/json",...supportChatHeaders()},body:JSON.stringify({
+      message,
+      ...(!currentUser ? {history:guestSupportMessages.slice(-8).map(item=>({
+        role:item.author_type==="admin"?"assistant":"user",
+        message:String(item.message||"").slice(0,1800)
+      }))} : {})
+    })});
     input.value="";
     if(!currentUser){
       guestSupportMessages.push({author_type:"customer",author_name:"You",message,created_at:""});
@@ -12644,7 +12650,8 @@ function renderSupportMessages(container,messages,showWelcome=false){
     const time=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString():"";
     const isLatestAssistant=index===displayRows.length-1 && item.author_type==="admin" && /NILE SONIQ ASSISTANCE/i.test(who);
     const feedback=isLatestAssistant?'<div class="assistant-answer-feedback"><small>Was this answer helpful?</small> <button type="button" onclick="submitAssistantFeedback(true)">Yes</button> <button type="button" onclick="submitAssistantFeedback(false)">Not quite</button></div>':'';
-    return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p>${escapeHtml(item.message||"")}</p>${feedback}</div>`;
+    const readableMessage=String(item.message||"").replace(/\\r\\n/g,"\\n").replace(/\\n/g,"\\n");
+    return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p style="white-space:pre-wrap">${escapeHtml(readableMessage)}</p>${feedback}</div>`;
   }).join(""):'<div class="support-empty">No messages yet.</div>';
   container.scrollTop=container.scrollHeight;
 }
