@@ -3506,44 +3506,44 @@ If the supplied account context is incomplete, say you cannot verify that detail
 }
 
 async function supportChatPublicRoute(request,env) {
-  await ensureSupportChatSchema(env);
-  const token=supportChatTokenFromRequest(request);
-  if(!token)return error('Your support chat session is unavailable. Please refresh the page and try again.',401);
-  const hash=await supportTokenHash(token);
-  if(request.method==='GET'){
-    const chat=await env.DB.prepare(`SELECT id,status,created_at,updated_at,last_message_at FROM support_chats WHERE token_hash=? LIMIT 1`).bind(hash).first();
-    if(!chat)return json({success:true,chat:null,messages:[]});
-    const messages=await env.DB.prepare(`SELECT author_type,author_name,message,created_at FROM support_chat_messages WHERE chat_id=? ORDER BY datetime(created_at),rowid`).bind(chat.id).all();
-    return json({success:true,chat,messages:messages.results||[]});
+  const account = await supportAssistantAccountContext(request, env);
+  if (request.method === "GET") {
+    if (!account.signedIn) return json({ success: true, chat: null, messages: [] });
+    await ensureSupportChatSchema(env);
+    const token = supportChatTokenFromRequest(request);
+    if (!token) return error("Your support chat session is unavailable. Please refresh the page and try again.", 401);
+    const hash = await supportTokenHash(token);
+    const chat = await env.DB.prepare("SELECT id,status,created_at,updated_at,last_message_at FROM support_chats WHERE token_hash=? LIMIT 1").bind(hash).first();
+    if (!chat) return json({ success: true, chat: null, messages: [] });
+    const messages = await env.DB.prepare("SELECT author_type,author_name,message,created_at FROM support_chat_messages WHERE chat_id=? ORDER BY datetime(created_at),rowid").bind(chat.id).all();
+    return json({ success: true, chat, messages: messages.results || [] });
   }
-  if(request.method==='POST'){
-    const body=await readBody(request),message=supportCleanText(body.message,5000);
-    if(message.length<2)return error('Please type a message before sending.',422);
-    await env.DB.prepare(`INSERT OR IGNORE INTO support_chats(id,token_hash,status) VALUES(?,?,'open')`).bind(crypto.randomUUID(),hash).run();
-    const chat=await env.DB.prepare(`SELECT id FROM support_chats WHERE token_hash=? LIMIT 1`).bind(hash).first();
-    if(!chat)return error('Could not open your support conversation. Please try again.',500);
-    const recent = await env.DB.prepare(`
-      SELECT author_type, message FROM support_chat_messages
-      WHERE chat_id=? ORDER BY datetime(created_at) DESC, rowid DESC LIMIT 12
-    `).bind(chat.id).all();
-    const hourCount = await env.DB.prepare(`
-      SELECT COUNT(*) AS total FROM support_chat_messages
-      WHERE chat_id=? AND author_type='customer' AND datetime(created_at) >= datetime('now','-1 hour')
-    `).bind(chat.id).first();
-    if (Number(hourCount?.total || 0) >= 30) return error('You have sent several messages recently. Please wait a little before sending another.',429);
-    await env.DB.prepare(`
-      INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message)
-      VALUES(?,?,'customer','Customer',?)
-    `).bind(crypto.randomUUID(),chat.id,message).run();
-    const account = await supportAssistantAccountContext(request, env);
-    const assistantReply = await generateNileSoniqAssistantReply(env, message, account);
+  if (request.method === "POST") {
+    const body = await readBody(request), message = supportCleanText(body.message, 5e3);
+    if (message.length < 2) return error("Please type a message before sending.", 422);
+    const token = supportChatTokenFromRequest(request);
+    if (!token) return error("Your support chat session is unavailable. Please refresh the page and try again.", 401);
+    if (!account.signedIn) {
+      const assistantReply = await generateNileSoniqAssistantReply(env, message, account, []);
+      return json({ success: true, message: "Reply received. This guest conversation is temporary and is not saved.", assistant_reply: assistantReply, temporary: true }, 201);
+    }
+    await ensureSupportChatSchema(env);
+    const hash = await supportTokenHash(token);
+    await env.DB.prepare("INSERT OR IGNORE INTO support_chats(id,token_hash,status) VALUES(?,?,'open')").bind(crypto.randomUUID(), hash).run();
+    const chat = await env.DB.prepare("SELECT id FROM support_chats WHERE token_hash=? LIMIT 1").bind(hash).first();
+    if (!chat) return error("Could not open your support conversation. Please try again.", 500);
+    const recent = await env.DB.prepare("SELECT author_type, message FROM support_chat_messages WHERE chat_id=? ORDER BY datetime(created_at) DESC, rowid DESC LIMIT 12").bind(chat.id).all();
+    const hourCount = await env.DB.prepare("SELECT COUNT(*) AS total FROM support_chat_messages WHERE chat_id=? AND author_type='customer' AND datetime(created_at) >= datetime('now','-1 hour')").bind(chat.id).first();
+    if (Number(hourCount?.total || 0) >= 30) return error("You have sent several messages recently. Please wait a little before sending another.", 429);
+    await env.DB.prepare("INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message) VALUES(?,?,'customer','Customer',?)").bind(crypto.randomUUID(), chat.id, message).run();
+    const assistantReply = await generateNileSoniqAssistantReply(env, message, account, recent.results || []);
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message) VALUES(?,?,'admin','NILE SONIQ ASSISTANCE',?)`).bind(crypto.randomUUID(),chat.id,assistantReply),
-      env.DB.prepare(`UPDATE support_chats SET status='waiting_customer',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(chat.id)
+      env.DB.prepare("INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message) VALUES(?,?,'admin','NILE SONIQ ASSISTANCE',?)").bind(crypto.randomUUID(), chat.id, assistantReply),
+      env.DB.prepare("UPDATE support_chats SET status='waiting_customer',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?").bind(chat.id)
     ]);
-    return json({success:true,message:'Reply received.',assistant_reply:assistantReply},201);
+    return json({ success: true, message: "Reply received.", assistant_reply: assistantReply }, 201);
   }
-  return error('Method not allowed',405);
+  return error("Method not allowed", 405);
 }
 async function adminSupportChatRoute(request,env,path) {
   const user=await currentUser(request,env);
