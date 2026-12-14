@@ -6015,12 +6015,123 @@ async function openLabelArtistWorkspace(artistId,artistName){
     document.getElementById('labelWorkspaceArtistName').textContent=artist.name||artistName||'Artist workspace';
     document.getElementById('labelWorkspaceArtistMeta').textContent=[artist.location,artist.status].filter(Boolean).join(' · ');
     const songs=data.songs||[];
-    document.getElementById('labelWorkspaceContent').innerHTML=`<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;"><div><strong>${Number(data.stats?.plays||0).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Valid plays</div></div><div><strong>${Number(data.stats?.downloads||0).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Valid downloads</div></div></div><h4>Releases</h4>${songs.length?songs.map(song=>`<div style="padding:9px 0;border-bottom:1px solid #333;">${escapeHtml(song.title||'Untitled release')} <span style="color:#888;font-size:12px;">${escapeHtml(song.status||'')}</span></div>`).join(''):'<p style="color:#999;font-size:13px;">No releases found.</p>'}`;
+    const canManage=Boolean(data.permissions?.can_manage_artists);
+    const safeArtistId=String(artist.user_id||artistId);
+    window.currentLabelWorkspaceArtist={id:safeArtistId,artist};
+    document.getElementById('labelWorkspaceContent').innerHTML=`
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px;">
+        <div><strong>${Number(data.stats?.plays||0).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Valid plays</div></div>
+        <div><strong>${Number(data.stats?.downloads||0).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Valid downloads</div></div>
+        <div><strong>${Number(data.stats?.total_songs||songs.length).toLocaleString()}</strong><div style="font-size:12px;color:#999;">Songs</div></div>
+      </div>
+      ${canManage?`
+      <section style="border:1px solid #444;border-radius:12px;padding:14px;margin:12px 0;">
+        <h4 style="margin:0 0 12px;">Edit artist profile</h4>
+        <div id="labelProfileMessage" class="message"></div>
+        <div class="form-grid">
+          <div class="field"><label>Artist name</label><input id="labelEditArtistName" maxlength="100" value="${escapeAttribute(artist.name||'')}"></div>
+          <div class="field"><label>Location</label><input id="labelEditArtistLocation" maxlength="120" value="${escapeAttribute(artist.location||'')}"></div>
+          <div class="field full"><label>Biography</label><textarea id="labelEditArtistBio" maxlength="2000" rows="4">${escapeHtml(artist.bio||'')}</textarea></div>
+          <div class="field full"><label>Change profile photo</label><input id="labelEditArtistPhoto" type="file" accept="image/*"></div>
+        </div>
+        <button class="btn btn-orange" type="button" onclick="saveLabelArtistProfile()">Save Artist Profile</button>
+      </section>
+      <section style="border:1px solid #444;border-radius:12px;padding:14px;margin:12px 0;">
+        <h4 style="margin:0 0 12px;">Upload music for ${escapeHtml(artist.name||'this artist')}</h4>
+        <p style="font-size:12px;color:#aaa;margin:0 0 10px;">Songs are submitted under this artist's profile and sent for admin approval. Confirm that the label has permission to distribute the recording.</p>
+        <div id="labelSongUploadMessage" class="message"></div>
+        <div class="form-grid">
+          <div class="field"><label>Song title *</label><input id="labelSongTitle" maxlength="160"></div>
+          <div class="field"><label>Genre *</label><input id="labelSongGenre" maxlength="100" placeholder="Afrobeats, Gospel…"></div>
+          <div class="field full"><label>About this song *</label><textarea id="labelSongDescription" rows="3" maxlength="5000"></textarea></div>
+          <div class="field"><label>Audio file (MP3, max 50 MB) *</label><input id="labelSongAudio" type="file" accept=".mp3,audio/mpeg"></div>
+          <div class="field"><label>Cover artwork (max 5 MB) *</label><input id="labelSongCover" type="file" accept="image/*"></div>
+          <div class="field"><label>Release date</label><input id="labelSongReleaseDate" type="date"></div>
+          <div class="field"><label>Producer</label><input id="labelSongProducer" maxlength="160"></div>
+          <div class="field"><label>Featured artists</label><input id="labelSongFeatured" maxlength="300"></div>
+          <div class="field"><label>Song location</label><input id="labelSongLocation" maxlength="120" value="${escapeAttribute(artist.location||'')}"></div>
+          <div class="field full"><label style="display:flex;gap:8px;align-items:flex-start;"><input id="labelSongTerms" type="checkbox" style="width:18px;height:18px;flex:0 0 auto;"> <span>I confirm that the Label has the necessary rights or permission to upload and publish this song under this artist's account.</span></label></div>
+        </div>
+        <button id="labelSongUploadButton" class="btn btn-orange" type="button" onclick="uploadLabelArtistSong()">Upload Song for Artist</button>
+      </section>`:''}
+      <h4>Releases</h4>
+      ${songs.length?songs.map(song=>`<div style="padding:9px 0;border-bottom:1px solid #333;">${escapeHtml(song.title||'Untitled release')} <span style="color:#888;font-size:12px;">${escapeHtml(song.status||'')}</span> · ${Number(song.plays||0).toLocaleString()} plays</div>`).join(''):'<p style="color:#999;font-size:13px;">No releases found.</p>'}
+      ${!canManage?'<p style="color:#999;font-size:12px;margin-top:12px;">This account has view-only access. Only the Label owner can edit profiles or upload music.</p>':''}`;
   }catch(error){
     const detail=String(error?.message||'Artist workspace is not available yet.');
     document.getElementById('labelWorkspaceContent').innerHTML=`<p style="color:#aaa;font-size:13px;">${escapeHtml(detail)} Your artist and music records have not been changed.</p>`;
     showMessage('labelWorkspaceMessage',nileFriendlyError(error,'Artist workspace is not available yet.'),'error');
   }
+}
+
+async function uploadLabelWorkspaceFile(bucket,artistUserId,file){
+  const safeName=String(file.name||'file').replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100);
+  const objectPath=`${artistUserId}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
+  const url=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(objectPath)}`;
+  const response=await fetch(url,{method:'POST',credentials:'include',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||`Could not upload ${bucket} file.`);
+  return `/api/storage/public/${bucket}/${objectPath.split('/').map(encodeURIComponent).join('/')}`;
+}
+async function saveLabelArtistProfile(){
+  const current=window.currentLabelWorkspaceArtist;if(!current?.id)return;
+  const message='labelProfileMessage';
+  const button=document.querySelector('#labelWorkspaceContent button[onclick="saveLabelArtistProfile()"]');
+  if(button){button.disabled=true;button.textContent='Saving…';}
+  try{
+    let avatar_url=current.artist.avatar_url||'';
+    const photo=document.getElementById('labelEditArtistPhoto')?.files?.[0];
+    if(photo)avatar_url=await uploadLabelWorkspaceFile('avatars',current.id,photo);
+    const body={
+      name:document.getElementById('labelEditArtistName').value.trim(),
+      location:document.getElementById('labelEditArtistLocation').value.trim(),
+      bio:document.getElementById('labelEditArtistBio').value.trim(),
+      avatar_url
+    };
+    const response=await fetch(`/api/label/artists/${encodeURIComponent(current.id)}/workspace`,{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Could not update artist profile.');
+    current.artist={...current.artist,...data.artist};window.currentLabelWorkspaceArtist=current;
+    showMessage(message,data.message||'Artist profile updated.','success');
+    document.getElementById('labelWorkspaceArtistName').textContent=body.name;
+    document.getElementById('labelWorkspaceArtistMeta').textContent=[body.location,current.artist.status].filter(Boolean).join(' · ');
+    await loadLabelDashboard();
+  }catch(e){showMessage(message,nileFriendlyError(e,'Could not update artist profile.'),'error');}
+  finally{if(button){button.disabled=false;button.textContent='Save Artist Profile';}}
+}
+async function uploadLabelArtistSong(){
+  const current=window.currentLabelWorkspaceArtist;if(!current?.id)return;
+  const button=document.getElementById('labelSongUploadButton');
+  const message='labelSongUploadMessage';
+  const audio=document.getElementById('labelSongAudio')?.files?.[0];
+  const cover=document.getElementById('labelSongCover')?.files?.[0];
+  const title=document.getElementById('labelSongTitle').value.trim();
+  const description=document.getElementById('labelSongDescription').value.trim();
+  const genre=document.getElementById('labelSongGenre').value.trim();
+  if(!title||!description||!genre||!audio||!cover||!document.getElementById('labelSongTerms').checked){
+    showMessage(message,'Complete all required fields, select audio and artwork, and confirm distribution rights.','error');return;
+  }
+  if(audio.size>50*1024*1024||cover.size>5*1024*1024){showMessage(message,'Audio must be 50 MB or less and artwork must be 5 MB or less.','error');return;}
+  if(button){button.disabled=true;button.textContent='Uploading…';}
+  try{
+    const [file_url,cover_url]=await Promise.all([
+      uploadLabelWorkspaceFile('audio',current.id,audio),
+      uploadLabelWorkspaceFile('covers',current.id,cover)
+    ]);
+    const body={
+      title,description,genre,file_url,cover_url,terms_accepted:true,
+      release_date:document.getElementById('labelSongReleaseDate').value,
+      producer:document.getElementById('labelSongProducer').value.trim(),
+      featured_artists:document.getElementById('labelSongFeatured').value.trim(),
+      location:document.getElementById('labelSongLocation').value.trim()
+    };
+    const response=await fetch(`/api/label/artists/${encodeURIComponent(current.id)}/songs`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Song submission failed.');
+    showMessage(message,data.message||'Song submitted for admin approval.','success');
+    ['labelSongTitle','labelSongDescription','labelSongGenre','labelSongAudio','labelSongCover','labelSongReleaseDate','labelSongProducer','labelSongFeatured'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+    document.getElementById('labelSongTerms').checked=false;
+    await openLabelArtistWorkspace(current.id,current.artist.name);
+  }catch(e){showMessage(message,nileFriendlyError(e,'Could not upload the song. Please try again.'),'error');}
+  finally{if(button){button.disabled=false;button.textContent='Upload Song for Artist';}}
 }
 async function addLabelArtist(){const email=document.getElementById('labelArtistEmail').value.trim();try{const r=await fetch(`/api/label/artists`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Could not add Artist.');document.getElementById('labelArtistEmail').value='';showMessage('labelArtistManageMessage',d.message||'Invitation sent. The artist must accept it first.','success');await loadLabelDashboard();}catch(e){showMessage('labelArtistManageMessage',nileFriendlyError(e,'We could not complete that Label action. Please try again.'),'error');}}
 async function removeLabelArtist(artist_user_id){if(!confirm('Remove this Artist from your Label? Their existing songs and recorded earnings will remain.'))return;try{const r=await fetch(`/api/label/artists`,{method:'DELETE',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({artist_user_id})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Could not remove Artist.');await loadLabelDashboard();}catch(e){showMessage('labelArtistManageMessage',nileFriendlyError(e,'We could not complete that Label action. Please try again.'),'error');}}
