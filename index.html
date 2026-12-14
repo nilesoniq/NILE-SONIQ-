@@ -12650,8 +12650,9 @@ function renderSupportMessages(container,messages,showWelcome=false){
     const time=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString():"";
     const isLatestAssistant=index===displayRows.length-1 && item.author_type==="admin" && /NILE SONIQ ASSISTANCE/i.test(who);
     const feedback=isLatestAssistant?'<div class="assistant-answer-feedback"><small>Was this answer helpful?</small> <button type="button" onclick="submitAssistantFeedback(true)">Yes</button> <button type="button" onclick="submitAssistantFeedback(false)">Not quite</button></div>':'';
-    const readableMessage=String(item.message||"").replace(/\\r\\n/g,"\\n").replace(/\\n/g,"\\n");
-    return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p style="white-space:pre-wrap">${escapeHtml(readableMessage)}</p>${feedback}</div>`;
+    const readableMessage=String(item.message||"").replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\r\n/g,"\n").replace(/\r/g,"\n");
+    const safeMessage=escapeHtml(readableMessage).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
+    return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p style="white-space:pre-wrap">${safeMessage}</p>${feedback}</div>`;
   }).join(""):'<div class="support-empty">No messages yet.</div>';
   container.scrollTop=container.scrollHeight;
 }
