@@ -1010,20 +1010,59 @@ async function labelRoute(request, env, path) {
   const isOwner=Boolean(owned);
   // Read-only artist workspace for artists already linked to this Label.
   // Membership is checked against the authenticated Label owner/manager before any data is returned.
-  const workspaceMatch = path.match(/^\/api\/label\/artists\/([A-Za-z0-9_-]+)\/workspace$/);
-  if (request.method==='GET' && workspaceMatch) {
+  const workspaceMatch = path.match(/^\/api\/label\/artists\/([A-Za-z0-9_-]+)\/(workspace|songs)$/);
+  if (workspaceMatch) {
     const artistUserId = workspaceMatch[1];
-    const membership = await env.DB.prepare(`SELECT la.artist_user_id,la.created_at,a.id artist_id,a.name,a.avatar_url,a.location
+    const membership = await env.DB.prepare(`SELECT la.artist_user_id,la.created_at,a.id artist_id,a.name,a.avatar_url,a.location,a.bio
       FROM label_artists la LEFT JOIN artists a ON a.user_id=la.artist_user_id
       WHERE la.label_id=? AND la.artist_user_id=? LIMIT 1`).bind(label.id,artistUserId).first();
     if (!membership) return error('This Artist is not linked to your Label.',404);
+    if (request.method==='GET') {
     const songRows = await env.DB.prepare(`SELECT id,title,approved,plays,downloads,created_at
       FROM songs WHERE artist_id=? ORDER BY datetime(created_at) DESC LIMIT 100`).bind(artistUserId).all();
     const totals = await env.DB.prepare(`SELECT COALESCE(SUM(plays),0) plays,COALESCE(SUM(downloads),0) downloads,COUNT(*) total_songs
       FROM songs WHERE artist_id=?`).bind(artistUserId).first();
     const songs = (songRows.results||[]).map(song=>({...song,status:Number(song.approved)===1?'Published':'Under review'}));
     const managed=await env.DB.prepare(`SELECT id FROM label_managed_artists WHERE label_id=? AND artist_user_id=? AND claimed_at IS NULL LIMIT 1`).bind(label.id,artistUserId).first();
-    return json({success:true,artist:{id:membership.artist_id||artistUserId,user_id:artistUserId,name:membership.name||'Artist',avatar_url:membership.avatar_url||null,location:membership.location||'',status:managed?'Label-managed — not yet claimed':'Linked artist'},songs,stats:totals||{plays:0,downloads:0,total_songs:0},permissions:{can_manage_artists:isOwner,read_only:!isOwner}});
+    return json({success:true,artist:{id:membership.artist_id||artistUserId,user_id:artistUserId,name:membership.name||'Artist',avatar_url:membership.avatar_url||null,location:membership.location||'',bio:membership.bio||'',status:managed?'Label-managed — not yet claimed':'Linked artist'},songs,stats:totals||{plays:0,downloads:0,total_songs:0},permissions:{can_manage_artists:isOwner,read_only:!isOwner}});
+    }
+    if (!isOwner) return error('Only the Label owner can edit or upload for linked artists.',403);
+    if (label.subscription_state==='suspended') return error('Your Label subscription is suspended. Renew to manage artists.',403);
+    if (request.method==='PUT') {
+      const body=await readBody(request);
+      const name=String(body.name||'').trim().slice(0,100);
+      const bio=String(body.bio||'').trim().slice(0,2000);
+      const location=String(body.location||'').trim().slice(0,120);
+      const avatar=body.avatar_url==null?'':String(body.avatar_url).trim().slice(0,1000);
+      if (!name) return error('Artist name is required.',422);
+      if (avatar && !avatar.startsWith('/api/storage/public/avatars/')) return error('Invalid artist photo URL.',422);
+      await env.DB.prepare(`UPDATE artists SET name=?,bio=?,location=?,avatar_url=? WHERE user_id=?`).bind(name,bio,location,avatar||null,artistUserId).run();
+      return json({success:true,artist:{id:membership.artist_id||artistUserId,user_id:artistUserId,name,bio,location,avatar_url:avatar||null},message:'Artist profile updated successfully.'});
+    }
+    const songMatch=path.match(/^\/api\/label\/artists\/([A-Za-z0-9_-]+)\/songs$/);
+    if (request.method==='POST' && songMatch) {
+      const body=await readBody(request);
+      const title=String(body.title||'').trim().slice(0,160);
+      const audio=String(body.file_url||'').trim().slice(0,1000);
+      const cover=String(body.cover_url||'').trim().slice(0,1000);
+      const description=String(body.description||'').trim().slice(0,5000);
+      const genre=String(body.genre||'').trim().slice(0,100);
+      if (!title || !audio || !cover || !description || !genre) return error('Complete the song title, audio, cover, description and genre.',422);
+      const expectedPrefix='/api/storage/public/audio/'+artistUserId+'/';
+      const expectedCover='/api/storage/public/covers/'+artistUserId+'/';
+      if (!audio.startsWith(expectedPrefix) || !cover.startsWith(expectedCover)) return error('Song files must be uploaded to this linked artist account.',422);
+      if (!(body.terms_accepted===true || body.terms_accepted===1)) return error('Confirm that the Label has permission to distribute this song.',422);
+      const labelLimit=label.package_code==='free'?1:Number.MAX_SAFE_INTEGER;
+      if (labelLimit===1) {
+        const used=await env.DB.prepare(`SELECT COUNT(*) total FROM songs WHERE artist_id=? AND COALESCE(lower(review_status),CASE WHEN approved=1 THEN 'approved' ELSE 'pending' END)!='rejected' AND strftime('%Y-%m',created_at)=strftime('%Y-%m','now')`).bind(artistUserId).first();
+        if (Number(used?.total||0)>=1) return error('The Free Label package allows one song submission per linked artist per calendar month.',429);
+      }
+      const songId=crypto.randomUUID();
+      await env.DB.prepare(`INSERT INTO songs (id,title,artist,artist_id,file_url,audio_url,cover_url,description,genre,release_date,producer,featured_artists,label,location,terms_accepted,terms_accepted_at,plays,likes,approved,review_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0,'pending')`)
+        .bind(songId,title,membership.name||'Artist',artistUserId,audio,audio,cover,description,genre,String(body.release_date||'').slice(0,30)||null,String(body.producer||'').slice(0,160)||null,String(body.featured_artists||'').slice(0,300)||null,label.name,String(body.location||membership.location||'').slice(0,120)||null,1,new Date().toISOString()).run();
+      return json({success:true,song:{id:songId,title,approved:0,status:'Under review'},message:'Song submitted for admin approval.'},201);
+    }
+    return error('Method not allowed',405);
   }
   if (request.method==='GET' && path==='/api/label/dashboard') {
     const wallet=await env.DB.prepare(`SELECT balance,lifetime_earnings,lifetime_withdrawals,currency FROM label_wallets WHERE label_id=?`).bind(label.id).first();
@@ -5080,14 +5119,17 @@ async function storageRoute(request, env, path) {
       return error("Upload not allowed", 403);
     }
 
-    if (
-      !admin &&
-      !objectPath.startsWith(`${user.id}/`)
-    ) {
-      return error(
-        "You may only upload files to your own folder",
-        403
-      );
+    let labelUploadAuthorized = false;
+    if (!admin && !objectPath.startsWith(`${user.id}/`) && ['audio','covers','avatars'].includes(bucket)) {
+      const targetUserId = objectPath.split('/')[0];
+      if (targetUserId && targetUserId !== user.id) {
+        await ensureLabelSchema(env);
+        const linked = await env.DB.prepare(`SELECT la.artist_user_id FROM label_artists la JOIN labels l ON l.id=la.label_id WHERE l.owner_user_id=? AND la.artist_user_id=? LIMIT 1`).bind(user.id,targetUserId).first();
+        labelUploadAuthorized = Boolean(linked);
+      }
+    }
+    if (!admin && !objectPath.startsWith(`${user.id}/`) && !labelUploadAuthorized) {
+      return error("You may only upload files to your own folder or an artist linked to your Label",403);
     }
 
     const contentLength = Number(request.headers.get("Content-Length") || 0);
