@@ -3520,10 +3520,12 @@ async function getNileSoniqPublicAssistantContext(env, message) {
 
   try {
     const question = norm(message);
-    const likelyName = question
-      .replace(/^(who is|who's|tell me about|about|artist profile for|find|search for|do you know)\s+/, "")
+    let likelyName = question
+      .replace(/^(who is|who's|tell me about|about|artist profile for|find|search for|do you know|artist)\s+/, "")
       .replace(/\s+(on|in)\s+nile ?soniq.*$/, "")
       .trim();
+    // Handle common spelling variation in the public artist name Heavenz Man.
+    likelyName = likelyName.replace(/\bheavens\b/g, "heavenz");
     if (likelyName.length >= 2) {
       const rows = await env.DB.prepare(`
         SELECT name,bio,location,id,user_id
@@ -3586,6 +3588,23 @@ async function getNileSoniqPublicAssistantContext(env, message) {
 function supportAssistantPublicDataReply(message, publicContext) {
   const text = String(message || "").toLowerCase();
   const fmt = value => Number(value || 0).toLocaleString("en-US");
+  if (/\b(how many|number of|total|count of|count)\b/.test(text) && /\b(artists?|musicians?|artist profiles?)\b/.test(text)) {
+    const count = publicContext?.counts?.publicArtists;
+    if (count === undefined || count === null) return "I couldn't retrieve the current public artist count just now, so I don't want to guess. Please try again shortly.";
+    return `NileSoniq currently has ${fmt(count)} public artist profiles listed on the platform. This is the live public profile count available to me, not a count of listeners or label accounts.`;
+  }
+  if (/\b(latest|recent|trending|newest|current)\b/.test(text) && /\b(news|stories|headlines|updates|articles)\b/.test(text)) {
+    const news = publicContext?.latestNews || [];
+    if (!news.length) return "I couldn't retrieve the latest published NileSoniq news just now. You can visit the Latest News section on the homepage or try again shortly.";
+    return "Here are the latest published stories on NileSoniq:\n\n" + news.slice(0, 5).map((item, index) => `${index + 1}. ${item.title}${item.publishedAt ? ` — ${String(item.publishedAt).slice(0, 10)}` : ""}${item.excerpt ? `\n   ${item.excerpt}` : ""}`).join("\n\n") + "\n\nYou can open any story from the Latest News section on the NileSoniq homepage.";
+  }
+  if (publicContext?.matchedArtist && (text.length <= 70 || /\b(artist|profile|bio|biography|songs|music|plays|downloads)\b/.test(text))) {
+    const artist = publicContext.matchedArtist;
+    const songs = artist.songs?.length
+      ? "\n\nSome of their approved songs:\n" + artist.songs.slice(0, 5).map(song => `• ${song.title} — ${fmt(song.plays)} plays, ${fmt(song.downloads)} downloads`).join("\n")
+      : "\n\nThere are no approved songs currently listed for this artist.";
+    return `${artist.name} is listed on NileSoniq${artist.location ? ` in ${artist.location}` : ""}. ${artist.bio || "A public biography has not been added to the profile yet."}\n\nTheir approved songs have recorded ${fmt(artist.plays)} plays and ${fmt(artist.downloads)} downloads across ${fmt(artist.approvedSongs)} songs.${songs}`;
+  }
   if (/\b(top|leading|best|popular|most played|most plays|highest plays|who has (the )?(most|more) plays)\b/.test(text) &&
       /\b(artist|artists|who|plays|play count)\b/.test(text) &&
       !/\b(song|songs|track|tracks)\b/.test(text)) {
@@ -3600,13 +3619,6 @@ function supportAssistantPublicDataReply(message, publicContext) {
     if (!songs.length) return "I couldn't retrieve the public song rankings just now. Please try again shortly.";
     return "The leading songs by the cumulative plays recorded on approved tracks are:\n\n" +
       songs.slice(0, 5).map((song, index) => `${index + 1}. ${song.title} — ${song.artist}: ${fmt(song.plays)} plays and ${fmt(song.downloads)} downloads`).join("\n");
-  }
-  if (/\b(who is|tell me about|artist profile|about)\b/.test(text) && publicContext?.matchedArtist) {
-    const artist = publicContext.matchedArtist;
-    const songs = artist.songs?.length
-      ? "\n\nSome of their approved songs:\n" + artist.songs.slice(0, 5).map(song => `• ${song.title} — ${fmt(song.plays)} plays, ${fmt(song.downloads)} downloads`).join("\n")
-      : "\n\nThere are no approved songs currently listed for this artist.";
-    return `${artist.name} is listed on NileSoniq${artist.location ? ` in ${artist.location}` : ""}. ${artist.bio || "A public biography has not been added to the profile yet."}\n\nTheir approved songs have recorded ${fmt(artist.plays)} plays and ${fmt(artist.downloads)} downloads across ${fmt(artist.approvedSongs)} songs.${songs}`;
   }
   if (/\b(increase|grow|boost|improve|more)\b/.test(text) && /\b(earning|earnings|income|money|revenue|paid)\b/.test(text)) {
     return "You can work towards higher earnings by growing genuine listener activity on your approved music. Try sharing direct song and artist-profile links, promoting new releases consistently, inviting listeners to stream and download through NileSoniq, and keeping your artist profile and release information complete. Review your dashboard to see which songs are getting activity, then focus promotion on the ones listeners respond to. Only eligible, valid activity counts under NileSoniq's rules, and earnings are not guaranteed. If you want me to check your own recorded earnings, sign in to your artist account.";
