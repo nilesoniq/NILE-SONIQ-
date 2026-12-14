@@ -2351,13 +2351,6 @@ footer{
     transform:none !important;
   }
 }
-
-/* Floating NILE SONIQ ASSISTANCE launcher */
-.nile-assistant-launcher{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:1800;display:flex;align-items:center;gap:9px;padding:13px 17px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:linear-gradient(115deg,#ff7900,#f15a24);color:#fff;font-weight:800;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.45);cursor:pointer}
-.nile-assistant-launcher span:first-child{font-size:19px;line-height:1}
-.nile-assistant-launcher:focus-visible{outline:3px solid #fff;outline-offset:3px}
-@media(max-width:600px){.nile-assistant-launcher{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));padding:12px 15px}}
-
 </style>
 
 <!-- Google AdSense -->
@@ -4138,26 +4131,23 @@ Admin
 </div>
 </footer>
 
-<!-- NILE SONIQ ASSISTANCE launcher and chat -->
-<button id="nileAssistantLauncher" type="button" class="nile-assistant-launcher" onclick="openSupportCentre()" aria-label="Chat with NILE SONIQ ASSISTANCE">
-  <span aria-hidden="true">✦</span><span class="nile-assistant-launcher-label">Ask NileSoniq</span>
-</button>
+<!-- NILESONIQ SUPPORT CHAT -->
 <div id="supportModal" class="modal" aria-hidden="true">
   <div class="modal-box support-modal-box support-chat-modal">
     <div class="modal-header">
-      <div><h2 style="margin:0;">NILE SONIQ ASSISTANCE</h2>
-        <p style="color:#999;font-size:12px;margin-top:4px;">Your NileSoniq AI assistant is ready to help. Human support is available when needed.</p></div>
+      <div><h2 style="margin:0;">NileSoniQ Support</h2>
+        <p style="color:#999;font-size:12px;margin-top:4px;">Ask questions about NileSoniq and get help from our AI support assistant.</p></div>
       <button class="close-btn" type="button" onclick="closeSupportCentre()" aria-label="Close support">×</button>
     </div>
-    <p class="support-intro">Ask about your account, payments, packages, music uploads or label dashboard. Sign in for private account checks.</p>
+    <p class="support-intro">Guests: your chat is temporary and will be cleared when you close it. Sign in to keep a support history.</p>
     <div class="support-note">For your safety, never send your password, mobile-money PIN, or one-time verification code.</div>
     <div id="supportChatMessage" class="message" role="status"></div>
     <div id="supportCustomerThread" class="support-thread support-chat-thread" aria-live="polite"><div class="support-empty">Loading your conversation…</div></div>
     <form id="supportChatForm" onsubmit="sendSupportChatMessage(event)" class="support-chat-compose">
       <textarea id="supportChatInput" maxlength="5000" rows="3" required placeholder="Type your message…"></textarea>
-      <button class="btn btn-orange" id="supportChatSend" type="submit">Send</button>
+      <button class="btn btn-orange" id="supportChatSend" type="submit">Send message</button>
     </form>
-    <p class="support-chat-footnote">Never share your password, mobile-money PIN or one-time code. Chat history stays in this browser.</p>
+    <p class="support-chat-footnote">Guest conversations are not saved. Sign in to keep your support history.</p>
   </div>
 </div>
 
@@ -12525,6 +12515,7 @@ function showDMCA(){
 
 /* NILESONIQ SUPPORT CHAT — customer and admin inbox */
 let supportChatToken=null,supportChatPollTimer=null,supportChatLoading=false,adminSupportPollTimer=null;
+let guestSupportMessages=[];
 let activeAdminSupportTicket=null,activeAdminSupportChat=null;
 function supportShowMessage(id,message,type="error"){
   const el=document.getElementById(id);if(!el)return;
@@ -12538,13 +12529,13 @@ async function supportRequest(url,options={}){
 }
 function getSupportChatToken(){
   if(supportChatToken)return supportChatToken;
-  const key="nilesoniq_support_chat_token_v1";
-  let token=localStorage.getItem(key);
+  const key=currentUser?`nilesoniq_support_chat_token_v1_${String(currentUser.id)}`:null;
+  let token=key?localStorage.getItem(key):null;
   if(!/^[a-f0-9]{64}$/i.test(token||"")){
     if(!window.crypto?.getRandomValues)throw new Error("Your browser cannot securely open support chat. Please update your browser.");
     const bytes=new Uint8Array(32);window.crypto.getRandomValues(bytes);
     token=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
-    localStorage.setItem(key,token);
+    if(key)localStorage.setItem(key,token);
   }
   supportChatToken=token.toLowerCase();return supportChatToken;
 }
@@ -12554,18 +12545,32 @@ function openSupportCentre(){
   modal.classList.add("show");modal.setAttribute("aria-hidden","false");
   const msg=document.getElementById("supportChatMessage");if(msg)msg.style.display="none";
   loadCustomerSupportChat();
-  if(supportChatPollTimer)clearInterval(supportChatPollTimer);
-  supportChatPollTimer=setInterval(()=>{if(document.getElementById("supportModal")?.classList.contains("show"))loadCustomerSupportChat(true);},12000);
+  if(currentUser){
+    if(supportChatPollTimer)clearInterval(supportChatPollTimer);
+    supportChatPollTimer=setInterval(()=>{if(document.getElementById("supportModal")?.classList.contains("show"))loadCustomerSupportChat(true);},12000);
+  }
 }
 function closeSupportCentre(){
   const modal=document.getElementById("supportModal");
   if(modal){modal.classList.remove("show");modal.setAttribute("aria-hidden","true");}
   if(supportChatPollTimer){clearInterval(supportChatPollTimer);supportChatPollTimer=null;}
+  if(!currentUser){
+    guestSupportMessages=[];
+    supportChatToken=null;
+    const thread=document.getElementById("supportCustomerThread");
+    if(thread)thread.innerHTML='<div class="support-empty">Your temporary chat has ended. Start a new conversation whenever you need help.</div>';
+    const input=document.getElementById("supportChatInput");if(input)input.value="";
+  }
 }
 async function loadCustomerSupportChat(silent=false){
   if(supportChatLoading)return;supportChatLoading=true;
   const thread=document.getElementById("supportCustomerThread");
   try{
+    if(!currentUser){
+      renderSupportMessages(thread,guestSupportMessages,true);
+      const msg=document.getElementById("supportChatMessage");if(msg&&!silent)msg.style.display="none";
+      return;
+    }
     const data=await supportRequest("/api/support/chat",{method:"GET",headers:supportChatHeaders()});
     renderSupportMessages(thread,data.messages||[],true);
     const msg=document.getElementById("supportChatMessage");if(msg&&!silent)msg.style.display="none";
@@ -12579,16 +12584,23 @@ async function sendSupportChatMessage(event){
   const input=document.getElementById("supportChatInput"),button=document.getElementById("supportChatSend");
   const message=input?.value.trim()||"";
   if(message.length<2){supportShowMessage("supportChatMessage","Please type a message before sending.");return;}
-  if(button){button.disabled=true;button.textContent="Thinking…";}
+  if(button){button.disabled=true;button.textContent="Sending…";}
   try{
-    await supportRequest("/api/support/chat",{method:"POST",headers:{"Content-Type":"application/json",...supportChatHeaders()},body:JSON.stringify({message})});
-    input.value="";await loadCustomerSupportChat();
+    const data=await supportRequest("/api/support/chat",{method:"POST",headers:{"Content-Type":"application/json",...supportChatHeaders()},body:JSON.stringify({message})});
+    input.value="";
+    if(!currentUser){
+      guestSupportMessages.push({author_type:"customer",author_name:"You",message,created_at:""});
+      guestSupportMessages.push({author_type:"admin",author_name:"NILE SONIQ ASSISTANCE",message:data.assistant_reply||"I’m sorry, I couldn’t prepare a reply. Please try again.",created_at:""});
+      renderSupportMessages(document.getElementById("supportCustomerThread"),guestSupportMessages,true);
+    }else{
+      await loadCustomerSupportChat();
+    }
   }catch(error){supportShowMessage("supportChatMessage",error.message||"Could not send your message.");}
-  finally{if(button){button.disabled=false;button.textContent="Send";}}
+  finally{if(button){button.disabled=false;button.textContent="Send message";}}
 }
 function renderSupportMessages(container,messages,showWelcome=false){
   if(!container)return;const rows=Array.isArray(messages)?messages:[];
-  const welcome=showWelcome?[{author_type:"admin",author_name:"NileSoniQ Support",message:"Hello! I’m NILE SONIQ ASSISTANCE, NileSoniq’s AI support assistant. I can help with accounts, payments, artist packages, uploads and label accounts. What can I help you with today?",created_at:""}]:[];
+  const welcome=showWelcome?[{author_type:"admin",author_name:"NILE SONIQ ASSISTANCE",message:"Hello! Welcome to NILE SONIQ ASSISTANCE. I can help with NileSoniq accounts, music uploads, artist profiles, label accounts, packages and general platform questions. What would you like help with today?",created_at:""}]:[];
   const displayRows=[...welcome,...rows];
   container.innerHTML=displayRows.length?displayRows.map(item=>{
     const who=item.author_type==="admin"?(item.author_name||"NILE SONIQ ASSISTANCE"):(item.author_name||"You");
