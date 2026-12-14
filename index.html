@@ -2300,6 +2300,10 @@ footer{
 .support-admin-detail{min-width:0;}
 .support-empty{padding:18px;text-align:center;color:#888;border:1px dashed #333;border-radius:10px;font-size:13px;}
 .support-access-code{font-family:monospace;overflow-wrap:anywhere;color:#ffb27d;}
+.nile-assistant-launcher{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:1800;display:flex;align-items:center;gap:9px;padding:13px 17px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:linear-gradient(115deg,#ff7900,#f15a24);color:#fff;font-weight:800;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.45);cursor:pointer}
+.nile-assistant-launcher span:first-child{font-size:19px;line-height:1}
+.nile-assistant-launcher:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media(max-width:600px){.nile-assistant-launcher{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));padding:12px 15px}}
 .support-chat-modal{width:min(480px,calc(100% - 24px));max-height:86dvh;overflow:auto;padding:18px;}
 .support-chat-thread{min-height:145px;max-height:min(32dvh,300px);margin:10px 0;padding:9px;gap:8px;}
 .support-chat-compose{display:grid;gap:7px;}
@@ -2309,6 +2313,11 @@ footer{
 .support-chat-footnote{font-size:11px;color:#777;margin-top:9px;text-align:center;}
 @media(max-width:650px){.support-modal-box{padding:15px}.support-admin-layout{grid-template-columns:1fr}.support-ticket-list{max-height:220px}.support-thread{max-height:250px}}
 
+
+
+.assistant-answer-feedback{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px;color:#aaa;font-size:11px;}
+.assistant-answer-feedback button{border:1px solid #555;background:#171717;color:#eee;border-radius:7px;padding:4px 9px;font-size:11px;cursor:pointer;}
+.assistant-answer-feedback button:hover{border-color:var(--orange);color:#fff;}
 
 /* Password visibility controls */
 .password-input-wrap{position:relative;width:100%;}
@@ -3648,6 +3657,29 @@ Banner Ads
     </div>
   </div>
   <div id="adminSupportMessage" class="message"></div>
+  <div class="divider" style="border-top:1px solid #333;margin:22px 0;"></div>
+  <section class="assistant-learning-admin">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div>
+        <h3 style="margin-bottom:4px;">NILE SONIQ ASSISTANCE — Learning Centre</h3>
+        <p style="color:#999;font-size:12px;">The assistant improves through customer feedback and guidance approved by administrators. It never trains itself on private chat histories.</p>
+      </div>
+      <button class="btn btn-dark" type="button" onclick="loadAssistantLearning()">Refresh learning data</button>
+    </div>
+    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin:12px 0;">
+      <div class="stat-card"><span>Feedback received</span><strong id="assistantFeedbackTotal">0</strong></div>
+      <div class="stat-card"><span>Helpful</span><strong id="assistantFeedbackHelpful">0</strong></div>
+      <div class="stat-card"><span>Needs improvement</span><strong id="assistantFeedbackNeedsWork">0</strong></div>
+    </div>
+    <h4>Teach the assistant an approved answer</h4>
+    <p style="font-size:12px;color:#999;">Add verified NileSoniq facts, procedures or customer-support answers. Published guidance may be used in future conversations.</p>
+    <div class="field"><label for="assistantLearningTitle">Topic / question</label><input id="assistantLearningTitle" maxlength="120" placeholder="e.g. How labels upload music for their artists"></div>
+    <div class="field"><label for="assistantLearningContent">Approved answer / guidance</label><textarea id="assistantLearningContent" maxlength="3000" rows="5" placeholder="Write the correct steps or information for the assistant to use…"></textarea></div>
+    <button class="btn btn-orange" type="button" onclick="saveAssistantLearning()">Publish approved guidance</button>
+    <div id="assistantLearningMessage" class="message"></div>
+    <h4 style="margin-top:20px;">Published knowledge</h4>
+    <div id="assistantLearningList" class="support-ticket-list"><div class="support-empty">Load learning data to view published guidance.</div></div>
+  </section>
 </div>
 
 <div id="adminKycPanel" class="dashboard-card hidden">
@@ -4130,6 +4162,10 @@ Admin
 </div>
 </div>
 </footer>
+
+<button id="nileAssistantLauncher" type="button" class="nile-assistant-launcher" onclick="openSupportCentre()" aria-label="Chat with NILE SONIQ ASSISTANCE">
+  <span aria-hidden="true">✦</span><span class="nile-assistant-launcher-label">Ask NileSoniq</span>
+</button>
 
 <!-- NILESONIQ SUPPORT CHAT -->
 <div id="supportModal" class="modal" aria-hidden="true">
@@ -5596,6 +5632,7 @@ async function showAdminTab(tab){
     if(supportPanel) supportPanel.classList.remove("hidden");
     if(supportTab) supportTab.classList.add("active");
     await loadAdminSupportTickets();
+    await loadAssistantLearning();
     adminSupportPollTimer=setInterval(()=>{
       if(supportPanel&&!supportPanel.classList.contains("hidden")&&document.getElementById("adminPage")?.classList.contains("active"))loadAdminSupportTickets();
     },15000);
@@ -12602,13 +12639,58 @@ function renderSupportMessages(container,messages,showWelcome=false){
   if(!container)return;const rows=Array.isArray(messages)?messages:[];
   const welcome=showWelcome?[{author_type:"admin",author_name:"NILE SONIQ ASSISTANCE",message:"Hello! Welcome to NILE SONIQ ASSISTANCE. I can help with NileSoniq accounts, music uploads, artist profiles, label accounts, packages and general platform questions. What would you like help with today?",created_at:""}]:[];
   const displayRows=[...welcome,...rows];
-  container.innerHTML=displayRows.length?displayRows.map(item=>{
+  container.innerHTML=displayRows.length?displayRows.map((item,index)=>{
     const who=item.author_type==="admin"?(item.author_name||"NILE SONIQ ASSISTANCE"):(item.author_name||"You");
     const time=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString():"";
-    return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p>${escapeHtml(item.message||"")}</p></div>`;
+    const isLatestAssistant=index===displayRows.length-1 && item.author_type==="admin" && /NILE SONIQ ASSISTANCE/i.test(who);
+    const feedback=isLatestAssistant?'<div class="assistant-answer-feedback"><small>Was this answer helpful?</small> <button type="button" onclick="submitAssistantFeedback(true)">Yes</button> <button type="button" onclick="submitAssistantFeedback(false)">Not quite</button></div>':'';
+    return `<div class="support-message ${item.author_type==="customer"?"customer":"admin"}"><small>${escapeHtml(who)}${time?" · "+escapeHtml(time):""}</small><p>${escapeHtml(item.message||"")}</p>${feedback}</div>`;
   }).join(""):'<div class="support-empty">No messages yet.</div>';
   container.scrollTop=container.scrollHeight;
 }
+
+async function submitAssistantFeedback(helpful){
+  try{
+    await supportRequest("/api/support/assistant-feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({helpful:!!helpful})});
+    const thread=document.getElementById("supportCustomerThread");
+    const feedback=thread?.querySelector(".assistant-answer-feedback");
+    if(feedback)feedback.innerHTML="<small>Thanks for letting us know.</small>";
+  }catch(error){supportShowMessage("supportChatMessage",error.message||"Could not send feedback.");}
+}
+async function loadAssistantLearning(){
+  const list=document.getElementById("assistantLearningList");
+  if(list)list.innerHTML='<div class="support-empty">Loading approved knowledge…</div>';
+  try{
+    const data=await supportRequest("/api/admin/support/assistant-learning");
+    const f=data.feedback||{};
+    document.getElementById("assistantFeedbackTotal").textContent=Number(f.total||0).toLocaleString();
+    document.getElementById("assistantFeedbackHelpful").textContent=Number(f.helpful||0).toLocaleString();
+    document.getElementById("assistantFeedbackNeedsWork").textContent=Number(f.not_helpful||0).toLocaleString();
+    const rows=data.knowledge||[];
+    if(list)list.innerHTML=rows.length?rows.map(item=>`<div class="support-ticket-item"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.status)} · Updated ${escapeHtml(item.updated_at||"")}</small><p style="white-space:pre-wrap;font-size:12px;color:#ddd;margin:8px 0;">${escapeHtml(item.content)}</p><button class="btn btn-dark" type="button" onclick="deleteAssistantLearning('${escapeAttribute(item.id)}')">Delete guidance</button></div>`).join(""):'<div class="support-empty">No approved guidance has been added yet.</div>';
+  }catch(error){if(list)list.innerHTML=`<div class="support-empty">${escapeHtml(error.message||"Could not load learning data.")}</div>`;}
+}
+async function saveAssistantLearning(){
+  const title=document.getElementById("assistantLearningTitle")?.value.trim()||"";
+  const content=document.getElementById("assistantLearningContent")?.value.trim()||"";
+  if(title.length<3||content.length<10){supportShowMessage("assistantLearningMessage","Add a topic and at least 10 characters of approved guidance.");return;}
+  try{
+    const data=await supportRequest("/api/admin/support/assistant-learning",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,content})});
+    document.getElementById("assistantLearningTitle").value="";
+    document.getElementById("assistantLearningContent").value="";
+    supportShowMessage("assistantLearningMessage",data.message||"Approved guidance published.","success");
+    await loadAssistantLearning();
+  }catch(error){supportShowMessage("assistantLearningMessage",error.message||"Could not publish guidance.");}
+}
+async function deleteAssistantLearning(id){
+  if(!confirm("Delete this approved guidance? The assistant will no longer use it."))return;
+  try{
+    await supportRequest(`/api/admin/support/assistant-learning/${encodeURIComponent(id)}`,{method:"DELETE"});
+    await loadAssistantLearning();
+    supportShowMessage("assistantLearningMessage","Guidance deleted.","success");
+  }catch(error){supportShowMessage("assistantLearningMessage",error.message||"Could not delete guidance.");}
+}
+
 /* Admin inbox contains new chats and legacy support tickets. */
 async function loadAdminSupportTickets(){
   const list=document.getElementById("adminSupportTicketList");
