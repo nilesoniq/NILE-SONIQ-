@@ -3472,8 +3472,8 @@ function supportAssistantFallback(message, account, recentMessages = []) {
   if (/what is (nile ?soniq|this platform)|tell me about (nile ?soniq|the platform)|what does nile ?soniq do|about nile ?soniq/.test(text)) {
     return "NileSoniq is an African music platform where listeners can discover music and artists, while artists can build a profile, share their music and reach more listeners. It also provides tools for artist and label accounts, music promotion and platform support. You can explore the public music and artist pages without signing in; signing in is needed for private account actions.";
   }
-  if (/how (do i|can i|to) (create|make|register for|sign up for) (an? )?(account|profile)|create (an? )?(account|profile)|register (on|for|with) nile ?soniq|sign ?up/.test(text)) {
-    return "Absolutely — you can create a NileSoniq account from the website. Open https://nilesoniq.com, open the site menu and choose the account registration or Sign Up option. Complete the details requested on the form and submit it. If you're registering as an artist or label, choose the matching account type if the form offers that choice. Follow any email-verification or on-screen instructions. If you tell me whether you're creating a listener, artist or label account, I can guide you more specifically. Never share your password or a verification code in this chat.";
+  if (isNileSoniqAccountCreationQuestion(text) || /how (do i|can i|to) (creat|create|make|register for|sign up for) (an? )?(account|profile)|creat(e)? (an? )?(account|profile)|register (on|for|with) nile ?soniq|sign ?up/.test(text)) {
+    return nileSoniqAccountCreationGuide()
   }
   if (/how (do|can) (artists|musicians|creators|labels|they) earn|how (do|can) i earn|earn money|make money on nile ?soniq|how does (an? )?artist earn|artist earnings|label earnings|how are artists paid/.test(text)) {
     if (/label/.test(text)) {
@@ -3545,7 +3545,27 @@ async function getPublishedAssistantKnowledge(env) {
   }
 }
 
+
+function nileSoniqAccountCreationGuide() {
+  return "Of course! You can create an account without signing in first. Here are the steps:\n\n1. Open https://nilesoniq.com.\n2. Open the site menu and choose **Login**.\n3. In the login window, select **Create Account**.\n4. Choose **Artist Account** if you are registering as a musician, or **Label Account** if you represent a music label.\n5. Complete the form with the details requested, including your email and a password. Artist registration also asks for your artist name, country and package selection.\n6. If you are an artist, you can choose the Free package (UGX 0) or a paid package. A paid package is activated only after its payment is confirmed.\n7. Submit the form and follow any on-screen instructions.\n\nIf you tell me whether you want an Artist Account or a Label Account, I can guide you through that specific form. Please do not send your password or verification code here.";
+}
+function isNileSoniqAccountCreationQuestion(value) {
+  const t = String(value || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  return /(?:how (?:do|can) i|how to|i want to|help me) (?:creat|create|mak|make|regist|register|sign up)(?:e|er)?(?: an?| my)? (?:new )?(?:nilesoniq )?(?:account|profile)/.test(t) ||
+    /^(?:creat|create|mak|make|register|sign up)(?:e)? (?:an? )?(?:new )?(?:account|profile)$/.test(t) ||
+    /\b(?:create|creat|register|registration|sign up)\b.*\baccount\b/.test(t);
+}
+function isAccountCreationFollowup(value) {
+  return /^(?:explain|explain more|step by step|show me|how|how so|tell me more|go on)[.!? ]*$/i.test(String(value || "").trim());
+}
+
 async function generateNileSoniqAssistantReply(env, message, account, recentMessages = []) {
+  const historyForIntent = Array.isArray(recentMessages) ? recentMessages : [];
+  const priorCreationQuestion = [...historyForIntent].reverse().find(item =>
+    item && item.author_type !== "admin" && isNileSoniqAccountCreationQuestion(item.message)
+  );
+  if (isNileSoniqAccountCreationQuestion(message)) return nileSoniqAccountCreationGuide();
+  if (isAccountCreationFollowup(message) && priorCreationQuestion) return nileSoniqAccountCreationGuide();
   const approvedKnowledge = await getPublishedAssistantKnowledge(env);
   const system = `You are NILE SONIQ ASSISTANCE, the official AI support assistant for NileSoniq (https://nilesoniq.com). Speak naturally and warmly, like a helpful, patient support person having a real conversation. You are an AI assistant: never claim or imply that you are a human employee.
 Default to English, but reply in the language the customer uses when you can do so reliably. Use everyday language, contractions where natural, and a calm, respectful tone. Acknowledge what the customer said before giving advice. Avoid stiff, robotic, overly formal, repetitive or scripted wording. Usually answer in 2–5 short paragraphs, but keep simple answers brief. Ask only one useful follow-up question at a time. Don't repeat greetings or the customer's question unnecessarily. Give clear steps when they are needed.
