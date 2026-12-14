@@ -4172,7 +4172,7 @@ Admin
   <div class="modal-box support-modal-box support-chat-modal">
     <div class="modal-header">
       <div><h2 style="margin:0;">NileSoniQ Support</h2>
-        <p style="color:#999;font-size:12px;margin-top:4px;">Ask questions about NileSoniq and get help from our AI support assistant.</p></div>
+        <p style="color:#999;font-size:12px;margin-top:4px;">Ask about artists, songs, charts, accounts, uploads, labels, packages, payments and how NileSoniq works.</p></div>
       <button class="close-btn" type="button" onclick="closeSupportCentre()" aria-label="Close support">×</button>
     </div>
     <p class="support-intro">Guests: your chat is temporary and will be cleared when you close it. Sign in to keep a support history.</p>
@@ -12643,7 +12643,7 @@ async function sendSupportChatMessage(event){
 }
 function renderSupportMessages(container,messages,showWelcome=false){
   if(!container)return;const rows=Array.isArray(messages)?messages:[];
-  const welcome=showWelcome?[{author_type:"admin",author_name:"NILE SONIQ ASSISTANCE",message:"Hello! Welcome to NILE SONIQ ASSISTANCE. I can help with NileSoniq accounts, music uploads, artist profiles, label accounts, packages and general platform questions. What would you like help with today?",created_at:""}]:[];
+  const welcome=showWelcome?[{author_type:"admin",author_name:"NILE SONIQ ASSISTANCE",message:"Hello! Welcome to NILE SONIQ ASSISTANCE. I can help you discover artists and songs, understand charts, create accounts, upload music, manage artist and label profiles, understand packages and payments, and troubleshoot NileSoniq. What would you like help with?",created_at:""}]:[];
   const displayRows=[...welcome,...rows];
   container.innerHTML=displayRows.length?displayRows.map((item,index)=>{
     const who=item.author_type==="admin"?(item.author_name||"NILE SONIQ ASSISTANCE"):(item.author_name||"You");
