@@ -3457,12 +3457,16 @@ function supportAssistantFallback(message, account, recentMessages = []) {
   const text = String(message || "").trim().toLowerCase();
   const previousCustomerMessage = [...(Array.isArray(recentMessages) ? recentMessages : [])]
     .reverse().find(item => item && item.author_type !== "admin" && String(item.message || "").trim());
+  if (isAssistantIdentityQuestion(text)) return "I'm NILE SONIQ ASSISTANCE, NileSoniq's AI support assistant. I can help with music discovery, accounts, artist and label profiles, uploads, packages, payments and general platform questions. What can I help you with?";
+  if (isNileSoniqAdminAccessQuestion(text)) return nileSoniqAdminAccessGuide();
+  if (isShortStepFollowup(text) && previousCustomerMessage && isNileSoniqAdminAccessQuestion(previousCustomerMessage.message)) return nileSoniqAdminAccessGuide();
   if (/^(explain|explain more|tell me more|what do you mean|how so)[.!? ]*$/.test(text)) {
     if (previousCustomerMessage) {
       return `Of course. You're asking about: “${String(previousCustomerMessage.message).slice(0, 240)}”. Which part would you like me to explain further? I can break it down step by step.`;
     }
     return "Of course — what would you like me to explain? You can tell me the topic or copy the part that was unclear, and I'll break it down step by step.";
   }
+  if (isShortStepFollowup(text) && previousCustomerMessage && isNileSoniqAccountCreationQuestion(previousCustomerMessage.message)) return nileSoniqAccountCreationGuide();
   if (/^(hi|hello|hey|good morning|good afternoon|good evening)[.!? ]*$/.test(text)) {
     return "Hello! Welcome to NileSoniq. What can I help you with today — finding music, creating an account, uploading songs, artist or label profiles, packages, or a payment question?";
   }
@@ -3486,12 +3490,12 @@ function supportAssistantFallback(message, account, recentMessages = []) {
   }
   if (/\b(pin|password|passcode|login code|can't log in|cannot log in|forgot.*(password|pin)|reset.*(password|pin))\b/.test(text)) {
     if (/\b(mobile money|momo|mobile wallet|wallet pin|bank pin|atm pin)\b/.test(text)) {
-      return "I understand. If you mean your mobile-money, bank or wallet PIN, that is managed by your provider, not NileSoniq. Please use your provider's official PIN-recovery process or contact their customer care. For your security, never send that PIN or an OTP here.\\n\\nIf you meant the password for signing in to NileSoniq, tell me and I'll walk you through resetting it.";
+      return "I understand. If you mean your mobile-money, bank or wallet PIN, that is managed by your provider, not NileSoniq. Please use your provider's official PIN-recovery process or contact their customer care. For your security, never send that PIN or an OTP here.\n\nIf you meant the password for signing in to NileSoniq, tell me and I'll walk you through resetting it.";
     }
     if (/\b(pin|passcode)\b/.test(text) && !/\b(password|login|sign.?in|account)\b/.test(text)) {
       return "I can help. Just to make sure I guide you safely: do you mean the password you use to sign in to NileSoniq, or a mobile-money/bank PIN? Please don't share the actual PIN or password here.";
     }
-    return "No worries — we can get you back into your account. NileSoniq sign-in uses your account password.\\n\\n1. Open the NileSoniq login window.\\n2. Select **Forgot password?**\\n3. Enter the email address linked to your account and request a reset link.\\n4. Check your inbox and spam/junk folder for the email, open the link, then choose a new password.\\n\\nIf you don't receive the email, check that you entered the correct account email. If you still need help, message our support team here or WhatsApp 0785823496. Please never send your password, mobile-money PIN or OTP in this chat.";
+    return "No worries — we can get you back into your account. NileSoniq sign-in uses your account password.\n\n1. Open the NileSoniq login window.\n2. Select **Forgot password?**\n3. Enter the email address linked to your account and request a reset link.\n4. Check your inbox and spam/junk folder for the email, open the link, then choose a new password.\n\nIf you don't receive the email, check that you entered the correct account email. If you still need help, message our support team here or WhatsApp 0785823496. Please never send your password, mobile-money PIN or OTP in this chat.";
   }
   if (/payment|paid|upgrade|subscription|transaction|reference/.test(text)) {
     if (!account.signedIn) return "I can help you work through a payment issue. To check a payment linked to your account, please sign in first. In the meantime, don't share your mobile-money PIN or one-time code here.";
@@ -3549,6 +3553,22 @@ async function getPublishedAssistantKnowledge(env) {
 function nileSoniqAccountCreationGuide() {
   return "Of course! You can create an account without signing in first. Here are the steps:\n\n1. Open https://nilesoniq.com.\n2. Open the site menu and choose **Login**.\n3. In the login window, select **Create Account**.\n4. Choose **Artist Account** if you are registering as a musician, or **Label Account** if you represent a music label.\n5. Complete the form with the details requested, including your email and a password. Artist registration also asks for your artist name, country and package selection.\n6. If you are an artist, you can choose the Free package (UGX 0) or a paid package. A paid package is activated only after its payment is confirmed.\n7. Submit the form and follow any on-screen instructions.\n\nIf you tell me whether you want an Artist Account or a Label Account, I can guide you through that specific form. Please do not send your password or verification code here.";
 }
+
+function isNileSoniqAdminAccessQuestion(value) {
+  const t = String(value || "").toLowerCase();
+  return /\b(admin|administrator|administration|super admin)\b/.test(t) &&
+    /\b(access|accessing|login|log in|sign in|sign-in|can't get in|cannot get in|locked out|forgot|password|permission|denied)\b/.test(t);
+}
+function nileSoniqAdminAccessGuide() {
+  return "I'm sorry you're having trouble accessing your admin account. I can guide you through the safe checks, but I can't unlock an account or change administrator permissions from this chat.\n\n1. Open the official NileSoniq website and use the administrator login option or page provided to you by NileSoniq.\n2. Make sure you're using the email address registered for your administrator account, not an artist or label account.\n3. Check that the password is entered correctly. If the admin login page offers **Forgot password?**, use that reset process and check your inbox and spam folder.\n4. If you see **Access denied**, **Not authorised**, or a permissions message, an authorised Super Admin needs to check that your administrator account is active and has the correct role. Resetting a password will not fix missing permissions.\n5. If the page is missing or keeps failing, contact NileSoniq human support on WhatsApp **0785823496** and describe the exact error.\n\nAre you seeing an incorrect-password message, an access-denied message, or can you not find the admin login page? Please don't send your password or OTP here.";
+}
+function isAssistantIdentityQuestion(value) {
+  return /^(?:who are you|who is this|what are you|are you a bot|are you human|is this an ai|what is your name)[.!? ]*$/i.test(String(value || "").trim());
+}
+function isShortStepFollowup(value) {
+  return /^(?:step by step|steps|show me step by step|explain step by step|walk me through it|guide me)[.!? ]*$/i.test(String(value || "").trim());
+}
+
 function isNileSoniqAccountCreationQuestion(value) {
   const t = String(value || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   return /(?:how (?:do|can) i|how to|i want to|help me) (?:creat|create|mak|make|regist|register|sign up)(?:e|er)?(?: an?| my)? (?:new )?(?:nilesoniq )?(?:account|profile)/.test(t) ||
@@ -3561,15 +3581,18 @@ function isAccountCreationFollowup(value) {
 
 async function generateNileSoniqAssistantReply(env, message, account, recentMessages = []) {
   const historyForIntent = Array.isArray(recentMessages) ? recentMessages : [];
-  const priorCreationQuestion = [...historyForIntent].reverse().find(item =>
-    item && item.author_type !== "admin" && isNileSoniqAccountCreationQuestion(item.message)
-  );
+  const customerHistory = [...historyForIntent].filter(item => item && item.author_type !== "admin" && String(item.message || "").trim());
+  const priorCreationQuestion = [...customerHistory].reverse().find(item => isNileSoniqAccountCreationQuestion(item.message));
+  const priorAdminAccessQuestion = [...customerHistory].reverse().find(item => isNileSoniqAdminAccessQuestion(item.message));
+  if (isAssistantIdentityQuestion(message)) return "I'm NILE SONIQ ASSISTANCE, NileSoniq's AI support assistant. I can help with music discovery, accounts, artist and label profiles, uploads, packages, payments and general platform questions. What can I help you with?";
+  if (isNileSoniqAdminAccessQuestion(message)) return nileSoniqAdminAccessGuide();
+  if (isShortStepFollowup(message) && priorAdminAccessQuestion) return nileSoniqAdminAccessGuide();
   if (isNileSoniqAccountCreationQuestion(message)) return nileSoniqAccountCreationGuide();
-  if (isAccountCreationFollowup(message) && priorCreationQuestion) return nileSoniqAccountCreationGuide();
+  if ((isAccountCreationFollowup(message) || isShortStepFollowup(message)) && priorCreationQuestion) return nileSoniqAccountCreationGuide();
   const approvedKnowledge = await getPublishedAssistantKnowledge(env);
   const system = `You are NILE SONIQ ASSISTANCE, the official AI support assistant for NileSoniq (https://nilesoniq.com). Speak naturally and warmly, like a helpful, patient support person having a real conversation. You are an AI assistant: never claim or imply that you are a human employee.
 Default to English, but reply in the language the customer uses when you can do so reliably. Use everyday language, contractions where natural, and a calm, respectful tone. Acknowledge what the customer said before giving advice. Avoid stiff, robotic, overly formal, repetitive or scripted wording. Usually answer in 2–5 short paragraphs, but keep simple answers brief. Ask only one useful follow-up question at a time. Don't repeat greetings or the customer's question unnecessarily. Give clear steps when they are needed.
-Answer the actual question first. Do not reply with a generic welcome/help-topic list when the customer has asked a specific question. Official company ownership and leadership: NileSoniq is owned by NILESONIQ LTD; the company is headed by Ogwokmu Patrick and Ocan Dickson, both Chief Executive Officers (CEOs); Kerlin Steve is the Managing Director. When asked who owns, founded, leads, runs or manages NileSoniq, state this clearly and directly. Do not confuse company ownership with domain registration. General questions about NileSoniq, how the platform works, account creation, artist/label features, music discovery and packages do NOT require sign-in. Only private account checks or actions require sign-in. Explain that NileSoniq is an African music platform for discovering music and artists, with artist and label tools for publishing/sharing music and reaching listeners. For account creation, give the website registration steps without pretending to know fields or buttons that are not verified; if the exact account-type flow is unclear, ask whether they want a listener, artist or label account. Use the recent conversation to understand short follow-ups such as “explain”, “why?”, “how?”, “that one” and “tell me more”; do not treat them as unrelated new conversations. If there is no previous context, ask one focused clarification. When the customer says “explain”, explain the immediately preceding answer rather than greeting them again.
+Answer the actual question first. Do not reply with a generic welcome/help-topic list when the customer has asked a specific question. If asked "Who is this?" or "Who are you?", identify yourself as NILE SONIQ ASSISTANCE, NileSoniq's AI support assistant. For administrator login/access problems, give safe troubleshooting: use the official admin login option provided by NileSoniq, use the registered administrator email, use the password-reset option only if the page offers it, distinguish password errors from access-denied/role-permission errors, and refer role activation or permission changes to an authorised Super Admin or human support. Never reveal admin login URLs, bypass authentication, unlock accounts, or change roles. Official company ownership and leadership: NileSoniq is owned by NILESONIQ LTD; the company is headed by Ogwokmu Patrick and Ocan Dickson, both Chief Executive Officers (CEOs); Kerlin Steve is the Managing Director. When asked who owns, founded, leads, runs or manages NileSoniq, state this clearly and directly. Do not confuse company ownership with domain registration. General questions about NileSoniq, how the platform works, account creation, artist/label features, music discovery and packages do NOT require sign-in. Only private account checks or actions require sign-in. Explain that NileSoniq is an African music platform for discovering music and artists, with artist and label tools for publishing/sharing music and reaching listeners. For account creation, give the website registration steps without pretending to know fields or buttons that are not verified; if the exact account-type flow is unclear, ask whether they want a listener, artist or label account. Use the recent conversation to understand short follow-ups such as “explain”, “why?”, “how?”, “that one” and “tell me more”; do not treat them as unrelated new conversations. If there is no previous context, ask one focused clarification. When the customer says “explain”, explain the immediately preceding answer rather than greeting them again.
 For forgotten PIN/password/login-access questions, do not repeat the welcome message. First clarify whether the customer means a NileSoniq sign-in password or a mobile-money/bank PIN if ambiguous. NileSoniq sign-in uses a password (not a mobile-money PIN): explain the actual website flow: open Login, choose "Forgot password?", enter the account email, request the reset link, check inbox and spam/junk, open the link and set a new password. Never ask for the old password, PIN or OTP. Mobile-money/bank PIN recovery must go through the relevant provider's official process.
 When someone asks where an answer or information came from, answer openly and specifically: explain that you use NileSoniq's configured support guidance and platform information; for a signed-in user, you may also use the limited details supplied from that user's own account records. The AI generates the wording of the response. Do not claim you searched Google, browsed the internet, read a document, or checked a live page unless that source was actually supplied to you. If you cannot identify the exact source for a detail, say so plainly and offer to have human support verify it. Distinguish platform guidance from verified account records and from general troubleshooting suggestions.
 Only use the supplied account context for private account facts. It belongs only to the currently signed-in customer. Never disclose another user's information. If the customer is not signed in, answer general questions normally; explain that only private, account-specific checks require sign-in. Never ask for passwords, mobile-money PINs, OTPs, API keys or full payment credentials.
