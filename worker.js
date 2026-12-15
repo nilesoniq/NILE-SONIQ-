@@ -39,14 +39,14 @@ const APP_TABLES = new Set([
   "news", "news_comments", "news_reactions",
   "copyright_removals", "song_play_log",
   "artist_payouts", "artist_wallets", "platform_deposits",
-  "platform_payouts", "platform_wallet",
+  "platform_payouts",
   "withdrawal_requests", "withdrawals"
 ]);
 
 const ADMIN_TABLES = new Set([
   "admins", "copyright_removals", "artist_payouts",
   "artist_wallets", "platform_deposits",
-  "platform_payouts", "platform_wallet",
+  "platform_payouts",
   "withdrawal_requests", "withdrawals"
 ]);
 
@@ -959,7 +959,6 @@ async function completePaidLabelPayment(env, reference, status, transactionId, a
       env.DB.prepare(`INSERT OR IGNORE INTO platform_financial_ledger(id,event_key,event_type,source_type,source_id,reference,amount_signed,currency,pesajet_fee_amount,status,note,occurred_at)
         VALUES(?,?,'collection','label_subscription',?,?,?,'UGX',?,?, CASE WHEN ?='fee_unverified' THEN 'Verified PesaJet Label payment; provider fee was not supplied and requires reconciliation' ELSE 'Verified PesaJet Label annual subscription' END,datetime('now'))`)
         .bind(crypto.randomUUID(),`label-payment:${reference}`,labelId,reference,net,feeNum,fee===null||fee===undefined||fee===''?'fee_unverified':'posted',fee===null||fee===undefined||fee===''?'fee_unverified':'posted'),
-      env.DB.prepare(`UPDATE platform_wallet SET balance=balance+?,updated_at=datetime('now') WHERE id=(SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1) AND changes()>0`).bind(net)
     ]);
     if (label?.referring_admin_id) {
       const labelName=(await env.DB.prepare('SELECT name FROM labels WHERE id=?').bind(labelId).first())?.name;
@@ -1658,9 +1657,8 @@ async function completePaidArtistSignup(env, reference, status, transactionId, a
         env.DB.prepare("INSERT INTO artists (id,user_id,name,referring_admin_id) VALUES (?,?,?,(SELECT id FROM admins WHERE upper(referral_code)=? AND active=1 AND suspended_at IS NULL LIMIT 1))").bind(artistId,userId,row.artist_name,String(row.referral_code||'')),
         env.DB.prepare(`INSERT INTO premium_subscriptions (id,user_id,artist_id,amount,currency,provider,phone_number,reference,status,created_at,paid_at,expires_at,provider_transaction_id,package_name,referring_admin_id) VALUES (?,?,?,?,'UGX',?,?,?,'active',datetime('now'),datetime('now'),?,?,?,(SELECT id FROM admins WHERE upper(referral_code)=? AND active=1 AND suspended_at IS NULL LIMIT 1))`).bind(subscriptionId,userId,artistId,row.amount,row.provider,row.phone_number,subscriptionReference,expiry,incomingTx,row.package_code,String(row.referral_code||'')),
         env.DB.prepare("UPDATE pending_artist_signups SET status='completed',provider_transaction_id=COALESCE(NULLIF(?,''),provider_transaction_id),completed_at=datetime('now'),user_id=? WHERE reference=? AND status='processing'").bind(incomingTx,userId,reference),
-        // Every confirmed paid artist signup/package contributes to the platform wallet.
-        // The unique ledger event is the idempotency gate; the following wallet
-        // update runs only when this batch inserted a new ledger row.
+        // Every confirmed paid artist signup/package is recorded in the platform financial ledger.
+        // The unique ledger event is the idempotency gate; the ledger insert remains the idempotency gate for recording revenue.
         env.DB.prepare(`
           INSERT OR IGNORE INTO platform_financial_ledger
             (event_key,event_type,source_type,source_id,reference,amount_signed,currency,
@@ -1675,14 +1673,8 @@ async function completePaidArtistSignup(env, reference, status, transactionId, a
           feeSupplied ? "posted" : "fee_unverified",
           feeSupplied
             ? "Confirmed paid artist registration/package. Wallet credited net of the PesaJet fee reported by the provider."
-            : "Confirmed paid artist registration/package. Provider fee was not supplied; wallet credited the confirmed amount and fee reconciliation is required."
-        ),
-        env.DB.prepare(`
-          UPDATE platform_wallet
-          SET balance=MAX(0,balance+?),updated_at=datetime('now')
-          WHERE id=(SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1)
-            AND changes()>0
-        `).bind(netWalletCredit)
+            : "Confirmed paid artist registration/package. Provider fee was not supplied; ledger records the confirmed amount and fee reconciliation is required."
+        )
       ]);
     } catch (e) {
       // Allow a retry if account/profile creation failed before the batch committed.
@@ -2382,7 +2374,7 @@ async function dbRoute(request, env, path) {
   if (admin && table === "admins" && adminLevel < ADMIN_RANK_LEVEL.super_admin) {
     return error("Only Super Admin can access administrator records.", 403);
   }
-  if (admin && ["platform_wallet","platform_deposits","platform_payouts"].includes(table) && adminLevel < ADMIN_RANK_LEVEL.super_admin) {
+  if (admin && ["platform_deposits","platform_payouts"].includes(table) && adminLevel < ADMIN_RANK_LEVEL.super_admin) {
     return error("Only Super Admin can access platform financial records.", 403);
   }
   if (admin && ["withdrawal_requests","withdrawals","artist_wallets","artist_payouts"].includes(table) && adminLevel < ADMIN_RANK_LEVEL.admin_manager && !(table === "withdrawal_requests" && method === "POST")) {
@@ -4886,103 +4878,37 @@ async function rpcRoute(request, env, name) {
       if (!admin || admin.role !== "super_admin") {
         return error("Super Admin access required", 403);
       }
-      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS platform_pesajet_balance (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        balance REAL NOT NULL,
-        currency TEXT NOT NULL DEFAULT 'UGX',
-        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-      )`).run();
-      const snapshot = await env.DB.prepare(`SELECT balance,currency,updated_at FROM platform_pesajet_balance WHERE id=1`).first();
-      return json({ data: snapshot ? {
-        confirmed: true,
-        balance: Number(snapshot.balance),
-        currency: snapshot.currency || "UGX",
-        updated_at: snapshot.updated_at || null
-      } : { confirmed: false, balance: null, currency: "UGX", updated_at: null }, error: null });
-    }
-
-    if (name === "get_platform_completed_total") {
-      if (!admin || admin.role !== "super_admin") {
-        return error("Super Admin access required", 403);
+      await ensurePesaJetBalanceSnapshotSchema(env);
+      const snapshot = await env.DB.prepare(`SELECT balance,currency,updated_at,reference,snapshot_status FROM platform_pesajet_balance WHERE id=1`).first();
+      if (!snapshot) {
+        return json({ data: { confirmed:false, balance:null, available_balance:null, currency:"UGX", updated_at:null, fresh:false, reserved_pending:0, completed_since_snapshot:0 }, error:null });
       }
-
-      const columns = await env.DB.prepare(
-        "PRAGMA table_info(platform_wallet)"
-      ).all();
-
-      const names = new Set(
-        (columns.results || []).map(c => c.name)
-      );
-
-      if (names.has("balance")) {
-        const result = await env.DB.prepare(
-          "SELECT COALESCE(SUM(balance), 0) AS total FROM platform_wallet"
-        ).first();
-        const reservedRows = await env.DB.prepare(`
-          SELECT amount FROM platform_payouts
-          WHERE lower(status) IN ('pending', 'processing')
-        `).all();
-        const reservedTotal = (reservedRows.results || []).reduce((sum, row) => {
-          const fee = getPesaJetDisbursementFee(row.amount);
-          return sum + Number(row.amount || 0) + Number(fee || 0);
-        }, 0);
-
-        return json({
-          data: Math.max(0, Number(result?.total || 0) - reservedTotal),
-          error: null
-        });
-      }
-
-      const depositColumns = await env.DB.prepare(
-        "PRAGMA table_info(platform_deposits)"
-      ).all();
-
-      const payoutColumns = await env.DB.prepare(
-        "PRAGMA table_info(platform_payouts)"
-      ).all();
-
-      const dc = new Set(
-        (depositColumns.results || []).map(c => c.name)
-      );
-
-      const pc = new Set(
-        (payoutColumns.results || []).map(c => c.name)
-      );
-
-      let deposits = 0;
-      let payouts = 0;
-
-      if (dc.has("amount")) {
-        const q = dc.has("status")
-          ? "SELECT COALESCE(SUM(amount),0) AS total FROM platform_deposits WHERE lower(status) IN ('completed','success','successful','paid')"
-          : "SELECT 0 AS total";
-
-        deposits = Number(
-          (await env.DB.prepare(q).first())?.total || 0
-        );
-      }
-
-      if (pc.has("amount")) {
-        const q = pc.has("status")
-          ? "SELECT COALESCE(SUM(amount),0) AS total FROM platform_payouts WHERE lower(status) IN ('completed','success','successful','paid')"
-          : "SELECT 0 AS total";
-
-        payouts = Number(
-          (await env.DB.prepare(q).first())?.total || 0
-        );
-        const completedPayoutRows = await env.DB.prepare(`
-          SELECT amount FROM platform_payouts
-          WHERE lower(status) IN ('completed','success','successful','paid')
-        `).all();
-        payouts += (completedPayoutRows.results || []).reduce(
-          (sum, row) => sum + Number(getPesaJetDisbursementFee(row.amount) || 0), 0
-        );
-      }
-
-      return json({
-        data: Math.max(0, deposits - payouts),
-        error: null
-      });
+      const pendingRows = await env.DB.prepare(`SELECT amount FROM platform_payouts WHERE lower(status) IN ('pending','processing')`).all();
+      const reservedPending = (pendingRows.results || []).reduce((sum,row) => sum + Number(row.amount || 0) + Number(getPesaJetDisbursementFee(row.amount) || 0), 0);
+      const completedRows = await env.DB.prepare(`
+        SELECT reference,amount FROM platform_payouts
+        WHERE lower(status) IN ('completed','success','successful','paid')
+          AND datetime(COALESCE(completed_at,created_at)) > datetime(?)
+      `).bind(snapshot.updated_at).all();
+      const snapshotAlreadyIncludesItsPayout = isSuccessfulPaymentStatus(snapshot.snapshot_status);
+      const completedSinceSnapshot = (completedRows.results || []).reduce((sum,row) => {
+        if (snapshotAlreadyIncludesItsPayout && snapshot.reference && String(row.reference) === String(snapshot.reference)) return sum;
+        return sum + Number(row.amount || 0) + Number(getPesaJetDisbursementFee(row.amount) || 0);
+      }, 0);
+      const ageSeconds = Math.max(0, Math.floor((Date.now() - new Date(String(snapshot.updated_at).replace(" ","T") + (String(snapshot.updated_at).endsWith("Z") ? "" : "Z")).getTime()) / 1000));
+      const fresh = Number.isFinite(ageSeconds) && ageSeconds <= 900;
+      const available = Math.max(0, Number(snapshot.balance || 0) - reservedPending - completedSinceSnapshot);
+      return json({ data: {
+        confirmed:true,
+        balance:Number(snapshot.balance),
+        available_balance:fresh ? available : null,
+        currency:snapshot.currency || "UGX",
+        updated_at:snapshot.updated_at || null,
+        fresh,
+        age_seconds:ageSeconds,
+        reserved_pending:reservedPending,
+        completed_since_snapshot:completedSinceSnapshot
+      }, error:null });
     }
 
     if (name === "get_platform_financial_summary") {
@@ -5891,7 +5817,7 @@ function isSuccessfulPaymentStatus(status) {
 }
 
 // PesaJet disbursement fee schedule confirmed by the NileSoniQ owner.
-// These fees are paid by the platform from its remaining wallet balance.
+// These fees are paid from the PesaJet merchant balance.
 function getPesaJetDisbursementFee(amount) {
   const value = Number(amount);
   if (!Number.isFinite(value) || value < 500) return null;
@@ -5942,16 +5868,6 @@ async function applyPlatformPaymentStatus(
           AND lower(status) NOT IN ('completed', 'success', 'successful', 'paid')
       `).bind(normalized.toLowerCase(), reference),
       env.DB.prepare(`
-        UPDATE platform_wallet
-        SET balance = MAX(0, balance + (
-          SELECT amount FROM platform_deposits WHERE reference = ?
-        )),
-        updated_at = datetime('now')
-        WHERE id = (SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1)
-          AND changes() > 0
-          AND ? IN ('COMPLETED', 'SUCCESS', 'SUCCESSFUL', 'PAID')
-      `).bind(reference, normalized),
-      env.DB.prepare(`
         INSERT OR IGNORE INTO platform_financial_ledger
           (event_key, event_type, source_type, source_id, reference,
            amount_signed, currency, pesajet_fee_amount, tax_liability_amount,
@@ -5977,7 +5893,7 @@ async function applyPlatformPaymentStatus(
         feeValue,
         ledgerStatus,
         feeKnown
-          ? "Successful collection. PesaJet collection fee is charged to the mobile-money balance, not deducted from the platform wallet."
+          ? "Successful collection. PesaJet collection fee is charged to the mobile-money balance, not deducted from a separate internal balance."
           : "Successful collection. PesaJet collection fee is charged to the mobile-money balance; provider fee detail was not supplied in this event.",
         reference,
         normalized
@@ -6000,16 +5916,6 @@ async function applyPlatformPaymentStatus(
       WHERE reference = ?
         AND lower(status) NOT IN ('completed', 'success', 'successful', 'paid')
     `).bind(normalized, transactionId, normalized, normalized, reference),
-    env.DB.prepare(`
-      UPDATE platform_wallet
-      SET balance = MAX(0, balance - (
-        SELECT amount FROM platform_payouts WHERE reference = ?
-      ) - ?),
-      updated_at = datetime('now')
-      WHERE id = (SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1)
-        AND changes() > 0
-        AND ? IN ('COMPLETED', 'SUCCESS', 'SUCCESSFUL', 'PAID')
-    `).bind(reference, feeValue, normalized),
     env.DB.prepare(`
       INSERT OR IGNORE INTO platform_financial_ledger
         (event_key, event_type, source_type, source_id, reference,
@@ -6511,9 +6417,9 @@ async function applyPremiumPaymentStatus(
     if (changed) {
       // Record Premium revenue once, keyed to the subscription row. Only use
       // a fee explicitly supplied by the signed provider event.
-      // The ledger insert is the idempotency gate for crediting the wallet.
+      // The ledger insert is the idempotency gate for recording the financial event.
       // Keep the provider-reported collection total in the ledger and credit
-      // the platform wallet net of the confirmed fee, matching other PesaJet
+      // the platform financial ledger with the confirmed fee, matching other PesaJet
       // collection handling. For UGX 5,125 less UGX 125, the wallet receives
       // UGX 5,000 while the artist's package price remains UGX 5,000.
       await env.DB.batch([
@@ -6533,14 +6439,7 @@ async function applyPremiumPaymentStatus(
           feeSupplied
             ? "Premium subscription confirmed. Actual PesaJet fee supplied by the confirmed provider event."
             : "Premium subscription confirmed. Actual PesaJet collection fee was not supplied by the confirmed transaction event; zero here does not mean fee-free."
-        ),
-        env.DB.prepare(`
-          UPDATE platform_wallet
-          SET balance = MAX(0, balance + ? - ?),
-              updated_at = datetime('now')
-          WHERE id = (SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1)
-            AND changes() > 0
-        `).bind(amount, feeSupplied ? feeValue : 0)
+        )
       ]);
       // An admin who initiated an assisted upgrade receives that upgrade's
       // package commission; otherwise credit the original referral owner.
@@ -7286,7 +7185,6 @@ async function applyFeaturePaymentStatus(env, reference, status, transactionId, 
       const note=payment.payment_type==='listener_subscription'?'Verified listener subscription fee retained by NileSoniQ; no artist share.':'Verified Song Boost campaign payment; package entitlement remains at its advertised fixed price.';
       await env.DB.batch([
         env.DB.prepare(`INSERT OR IGNORE INTO platform_financial_ledger (event_key,event_type,source_type,source_id,reference,amount_signed,currency,pesajet_fee_amount,tax_liability_amount,status,note,occurred_at) VALUES (?,'income',?,?,?,?,'UGX',?,0,?,?,?)`).bind(`${sourceType}:${payment.id}`,sourceType,payment.id,reference,confirmedAmount,feeAmount,feeKnown?'posted':'fee_unverified',note,now),
-        env.DB.prepare(`UPDATE platform_wallet SET balance=MAX(0,balance+?-?),updated_at=datetime('now') WHERE id=(SELECT id FROM platform_wallet ORDER BY created_at LIMIT 1) AND changes()>0`).bind(confirmedAmount,feeAmount)
       ]);
       try { await sendFeaturePaymentEmails(env, {...payment, paid_at: now, expires_at: expires}); }
       catch (e) { console.error('Feature payment notification processing failed:', payment.id, e?.message || e); }
@@ -7357,21 +7255,32 @@ function extractPesaJetCurrentBalance(payload) {
   return null;
 }
 
-async function savePesaJetBalanceSnapshot(env, payload) {
+async function ensurePesaJetBalanceSnapshotSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS platform_pesajet_balance (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    balance REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'UGX',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    reference TEXT,
+    snapshot_status TEXT
+  )`).run();
+  const columns = await env.DB.prepare("PRAGMA table_info(platform_pesajet_balance)").all();
+  const names = new Set((columns.results || []).map(column => column.name));
+  if (!names.has("reference")) await env.DB.prepare("ALTER TABLE platform_pesajet_balance ADD COLUMN reference TEXT").run();
+  if (!names.has("snapshot_status")) await env.DB.prepare("ALTER TABLE platform_pesajet_balance ADD COLUMN snapshot_status TEXT").run();
+}
+
+async function savePesaJetBalanceSnapshot(env, payload, reference = "", transactionStatus = "") {
   const balance = extractPesaJetCurrentBalance(payload);
   if (balance === null) return false;
   try {
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS platform_pesajet_balance (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      balance REAL NOT NULL,
-      currency TEXT NOT NULL DEFAULT 'UGX',
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    )`).run();
-    await env.DB.prepare(`INSERT INTO platform_pesajet_balance (id,balance,currency,updated_at)
-      VALUES (1,?,'UGX',datetime('now'))
+    await ensurePesaJetBalanceSnapshotSchema(env);
+    await env.DB.prepare(`INSERT INTO platform_pesajet_balance
+      (id,balance,currency,updated_at,reference,snapshot_status)
+      VALUES (1,?,'UGX',datetime('now'),?,?)
       ON CONFLICT(id) DO UPDATE SET balance=excluded.balance,currency=excluded.currency,
-        updated_at=datetime('now')`)
-      .bind(balance).run();
+        updated_at=datetime('now'),reference=excluded.reference,snapshot_status=excluded.snapshot_status`)
+      .bind(balance, String(reference || "").slice(0,120) || null, String(transactionStatus || "").toUpperCase() || null).run();
     return true;
   } catch (e) {
     // A snapshot-storage issue must never change the result of the actual payment.
@@ -7441,8 +7350,8 @@ async function paymentRoute(request, env, type) {
   const description = String(
     body.description ||
     (type === "collection"
-      ? "NileSoniq platform wallet deposit"
-      : "NileSoniq platform wallet withdrawal")
+      ? "NileSoniq PesaJet merchant account funding"
+      : "NileSoniq PesaJet merchant account withdrawal")
   ).slice(0, 250);
 
   try {
@@ -7466,44 +7375,69 @@ async function paymentRoute(request, env, type) {
       if (expectedDisbursementFee === null) {
         return error("PesaJet disbursement fee is not configured for this amount. Maximum supported amount is UGX 7,000,000.", 422);
       }
-      const requiredWalletBalance = amount + expectedDisbursementFee;
+      const requiredProviderBalance = amount + expectedDisbursementFee;
+      await ensurePesaJetBalanceSnapshotSchema(env);
       const reservation = await env.DB.prepare(`
         INSERT INTO platform_payouts
           (id, amount, currency, phone_number, provider, reference, description, status, created_by, created_at)
         SELECT ?, ?, 'UGX', ?, ?, ?, ?, 'PENDING', ?, datetime('now')
-        WHERE COALESCE(
-          (SELECT SUM(balance) FROM platform_wallet), 0
-        ) - COALESCE(
-          (SELECT SUM(amount + CASE
-             WHEN amount <= 2500 THEN 330
-             WHEN amount <= 5000 THEN 440
-             WHEN amount <= 15000 THEN 700
-             WHEN amount <= 30000 THEN 880
-             WHEN amount <= 45000 THEN 1210
-             WHEN amount <= 60000 THEN 1500
-             WHEN amount <= 125000 THEN 1925
-             WHEN amount <= 250000 THEN 3575
-             WHEN amount <= 500000 THEN 7000
-             WHEN amount <= 1000000 THEN 12500
-             WHEN amount <= 2000000 THEN 15000
-             WHEN amount <= 4000000 THEN 18000
-             WHEN amount <= 7000000 THEN 20000
-             ELSE 0 END) FROM platform_payouts
-           WHERE lower(status) IN ('pending', 'processing')), 0
-        ) >= ?
+        WHERE EXISTS (
+          SELECT 1 FROM platform_pesajet_balance b
+          WHERE b.id=1
+            AND datetime(b.updated_at) >= datetime('now','-15 minutes')
+            AND b.balance
+              - COALESCE((SELECT SUM(p.amount + CASE
+                  WHEN p.amount <= 2500 THEN 330
+                  WHEN p.amount <= 5000 THEN 440
+                  WHEN p.amount <= 15000 THEN 700
+                  WHEN p.amount <= 30000 THEN 880
+                  WHEN p.amount <= 45000 THEN 1210
+                  WHEN p.amount <= 60000 THEN 1500
+                  WHEN p.amount <= 125000 THEN 1925
+                  WHEN p.amount <= 250000 THEN 3575
+                  WHEN p.amount <= 500000 THEN 7000
+                  WHEN p.amount <= 1000000 THEN 12500
+                  WHEN p.amount <= 2000000 THEN 15000
+                  WHEN p.amount <= 4000000 THEN 18000
+                  WHEN p.amount <= 7000000 THEN 20000
+                  ELSE 0 END)
+                FROM platform_payouts p
+                WHERE lower(p.status) IN ('pending','processing')),0)
+              - COALESCE((SELECT SUM(p.amount + CASE
+                  WHEN p.amount <= 2500 THEN 330
+                  WHEN p.amount <= 5000 THEN 440
+                  WHEN p.amount <= 15000 THEN 700
+                  WHEN p.amount <= 30000 THEN 880
+                  WHEN p.amount <= 45000 THEN 1210
+                  WHEN p.amount <= 60000 THEN 1500
+                  WHEN p.amount <= 125000 THEN 1925
+                  WHEN p.amount <= 250000 THEN 3575
+                  WHEN p.amount <= 500000 THEN 7000
+                  WHEN p.amount <= 1000000 THEN 12500
+                  WHEN p.amount <= 2000000 THEN 15000
+                  WHEN p.amount <= 4000000 THEN 18000
+                  WHEN p.amount <= 7000000 THEN 20000
+                  ELSE 0 END)
+                FROM platform_payouts p
+                WHERE lower(p.status) IN ('completed','success','successful','paid')
+                  AND datetime(COALESCE(p.completed_at,p.created_at)) > datetime(b.updated_at)
+                  AND NOT (COALESCE(b.snapshot_status,'') IN ('COMPLETED','SUCCESS','SUCCESSFUL','PAID')
+                           AND COALESCE(b.reference,'') <> ''
+                           AND p.reference=b.reference)),0)
+              >= ?
+        )
       `).bind(
-        transactionId,
-        amount,
-        phone,
-        provider,
-        reference,
-        description,
-        user.id,
-        requiredWalletBalance
+        transactionId, amount, phone, provider, reference, description, user.id,
+        requiredProviderBalance
       ).run();
 
       if (Number(reservation?.meta?.changes || 0) === 0) {
-        return error(`Insufficient available platform wallet balance. Required including PesaJet fee: UGX ${requiredWalletBalance.toLocaleString("en-US")}.`, 409);
+        const snapshot = await env.DB.prepare(`SELECT balance,updated_at FROM platform_pesajet_balance WHERE id=1`).first();
+        if (!snapshot) return error("PesaJet has not yet confirmed its merchant balance. No withdrawal was sent.", 409);
+        if (new Date(String(snapshot.updated_at).replace(" ","T") + (String(snapshot.updated_at).endsWith("Z") ? "" : "Z")).getTime() < Date.now() - 15*60*1000) {
+          return error("The last PesaJet balance confirmation is older than 15 minutes. Please refresh the merchant balance with a new PesaJet transaction or confirm the balance in PesaJet before trying again.", 409);
+        }
+        return error(`Insufficient PesaJet merchant balance after pending reservations. Required including PesaJet fee: UGX ${requiredProviderBalance.toLocaleString("en-US")}.`, 409);
       }
     }
 
@@ -7532,7 +7466,6 @@ async function paymentRoute(request, env, type) {
       });
 
       result = await response.json().catch(() => ({}));
-      await savePesaJetBalanceSnapshot(env, result);
     } catch (e) {
       // The provider may have received the request even if the response was lost.
       // Leave it pending/reserved so a retry cannot silently double-spend funds.
@@ -7559,6 +7492,8 @@ async function paymentRoute(request, env, type) {
       ""
     );
 
+    await savePesaJetBalanceSnapshot(env, result, reference, status);
+
     if (!response.ok || result?.success === false) {
       const definitiveFailure =
         (response.status >= 400 && response.status < 500) ||
@@ -7582,7 +7517,7 @@ async function paymentRoute(request, env, type) {
       );
 
       // Keep the provider's exact rejection reason with the failed payout for audit/support.
-      // This does not touch the platform wallet balance or financial ledger.
+      // This does not alter any separate internal balance or the financial ledger.
       if (definitiveFailure && type === "disbursement") {
         try {
           await env.DB.prepare(`UPDATE platform_payouts
@@ -7620,7 +7555,7 @@ async function paymentRoute(request, env, type) {
   } catch (e) {
     console.error("Payment request processing failed:", e.message);
     return error(
-      "Could not safely record the payment request. Check the platform wallet and PesaJet dashboard before retrying.",
+      "Could not safely record the payment request. Check the PesaJet merchant balance and dashboard before retrying.",
       500
     );
   }
