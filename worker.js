@@ -887,6 +887,7 @@ async function labelSignupRoute(request, env) {
   try {
     response=await fetch(`${baseUrl}/payments`,{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':apiKey},body:JSON.stringify({type:'COLLECTION',amount:plan.price,currency:'UGX',phoneNumber:phone,provider,reference,description:`NileSoniQ Label ${packageCode} annual subscription`,idempotencyKey:`nilesoniq-${reference}`})});
     result=await response.json().catch(()=>({}));
+    await savePesaJetBalanceSnapshot(env,result,reference);
   } catch(e) { console.error('Label signup payment outcome uncertain:',e.message); return error(`Payment request outcome is uncertain. It remains pending; do not pay again. Reference: ${reference}`,502); }
   const data=result?.data&&typeof result.data==='object'?result.data:{};
   const tx=result?.transaction&&typeof result.transaction==='object'?result.transaction:(data?.transaction&&typeof data.transaction==='object'?data.transaction:data);
@@ -1139,7 +1140,7 @@ async function labelRoute(request, env, path) {
     const risk=await checkPesaJetCollectionRisk(request,env,phone,user.id,reference); if (risk.blocked) return error(risk.message,429);
     await env.DB.prepare(`INSERT INTO pending_label_payments(id,reference,payment_type,label_id,user_id,phone_number,provider,package_code,amount,currency,status) VALUES(?,?,'renewal',?,?,?,?,?,?,'UGX','pending')`)
       .bind(crypto.randomUUID(),reference,label.id,user.id,phone,provider,packageCode,plan.price).run();
-    let response,result; try { response=await fetch(`${baseUrl}/payments`,{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':apiKey},body:JSON.stringify({type:'COLLECTION',amount:plan.price,currency:'UGX',phoneNumber:phone,provider,reference,description:`NileSoniQ Label ${packageCode} annual renewal`,idempotencyKey:`nilesoniq-${reference}`})}); result=await response.json().catch(()=>({})); }
+    let response,result; try { response=await fetch(`${baseUrl}/payments`,{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':apiKey},body:JSON.stringify({type:'COLLECTION',amount:plan.price,currency:'UGX',phoneNumber:phone,provider,reference,description:`NileSoniQ Label ${packageCode} annual renewal`,idempotencyKey:`nilesoniq-${reference}`})}); result=await response.json().catch(()=>({})); await savePesaJetBalanceSnapshot(env,result,reference); }
     catch(e){console.error('Label renewal payment outcome uncertain:',e.message);return error(`Payment request outcome is uncertain. Reference: ${reference}`,502);}
     const data=result?.data&&typeof result.data==='object'?result.data:{}; const tx=result?.transaction&&typeof result.transaction==='object'?result.transaction:(data?.transaction&&typeof data.transaction==='object'?data.transaction:data);
     const states=[tx?.status,tx?.transactionStatus,data?.status,result?.status].filter(Boolean).map(v=>String(v).toUpperCase());
@@ -1595,6 +1596,7 @@ async function paidSignupRoute(request, env) {
   try {
     response = await fetch(`${baseUrl}/payments`, {method:"POST",headers:{"Content-Type":"application/json","X-API-Key":apiKey},body:JSON.stringify({type:"COLLECTION",amount,currency:"UGX",phoneNumber:phone,provider,reference,description,idempotencyKey:`nilesoniq-${reference}`})});
     result = await response.json().catch(()=>({}));
+    await savePesaJetBalanceSnapshot(env,result,reference);
   } catch (e) {
     console.error("Paid signup payment request outcome uncertain:",e.message);
     return error(`Payment request outcome is uncertain. It remains pending; do not pay again. Reference: ${reference}`,502);
@@ -6203,6 +6205,7 @@ async function premiumSubscriptionRoute(request, env) {
       body: JSON.stringify({ type: "COLLECTION", amount: packageAmount, currency: "UGX", phoneNumber: phone, provider, reference, description, idempotencyKey: `nilesoniq-${reference}` })
     });
     result = await response.json().catch(() => ({}));
+    await savePesaJetBalanceSnapshot(env,result,reference);
   } catch (e) {
     console.error("Premium payment outcome uncertain:", e.message);
     return error("Payment request outcome is uncertain. It remains pending; check provider status before retrying.", 502);
@@ -7014,7 +7017,7 @@ async function featurePaymentRoute(request, env) {
   await env.DB.prepare(`INSERT INTO nilesoniq_feature_payments (id,reference,payment_type,payer_user_id,artist_id,amount,currency,provider,phone_number,status,package_code,duration_days,play_guarantee,download_guarantee,song_ids_json) VALUES (?,?, ?,?,?,?,'UGX',?,?,'pending',?,?,?,?,?)`).bind(id,reference,type,user.id,artist.id,amount,provider,phone,packageCode,days,plays,downloads,JSON.stringify(songIds)).run();
   if(type==='listener_subscription') await env.DB.prepare(`INSERT INTO listener_artist_subscriptions (id,payment_id,listener_user_id,artist_id,status) VALUES (?,?,?,?,'pending')`).bind(crypto.randomUUID(),id,user.id,artist.id).run();
   let response,result;
-  try { response=await fetch(`${baseUrl}/payments`,{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':apiKey},body:JSON.stringify({type:'COLLECTION',amount,currency:'UGX',phoneNumber:phone,provider,reference,description,idempotencyKey:`nilesoniq-${reference}`})}); result=await response.json().catch(()=>({})); }
+  try { response=await fetch(`${baseUrl}/payments`,{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':apiKey},body:JSON.stringify({type:'COLLECTION',amount,currency:'UGX',phoneNumber:phone,provider,reference,description,idempotencyKey:`nilesoniq-${reference}`})}); result=await response.json().catch(()=>({})); await savePesaJetBalanceSnapshot(env,result,reference); }
   catch(e){ console.error('Feature payment request uncertain:',e.message); return error('Payment request outcome is uncertain; it remains pending.',502); }
   if(!response.ok || result?.success===false || result?.error){
     const msg=String(result?.message||result?.error?.message||'PesaJet rejected the payment request');
@@ -7376,64 +7379,16 @@ async function paymentRoute(request, env, type) {
       }
       const requiredProviderBalance = amount + expectedDisbursementFee;
       await ensurePesaJetBalanceSnapshotSchema(env);
-      const reservation = await env.DB.prepare(`
+      // Keep the payout reservation for duplicate/concurrency protection, but do not
+      // reject from a stored balance snapshot. PesaJet is the source of truth and
+      // must receive the request so its response can refresh the last confirmed balance.
+      await env.DB.prepare(`
         INSERT INTO platform_payouts
           (id, amount, currency, phone_number, provider, reference, description, status, created_by, created_at)
-        SELECT ?, ?, 'UGX', ?, ?, ?, ?, 'PENDING', ?, datetime('now')
-        WHERE EXISTS (
-          SELECT 1 FROM platform_pesajet_balance b
-          WHERE b.id=1
-            AND b.balance
-              - COALESCE((SELECT SUM(p.amount + CASE
-                  WHEN p.amount <= 2500 THEN 330
-                  WHEN p.amount <= 5000 THEN 440
-                  WHEN p.amount <= 15000 THEN 700
-                  WHEN p.amount <= 30000 THEN 880
-                  WHEN p.amount <= 45000 THEN 1210
-                  WHEN p.amount <= 60000 THEN 1500
-                  WHEN p.amount <= 125000 THEN 1925
-                  WHEN p.amount <= 250000 THEN 3575
-                  WHEN p.amount <= 500000 THEN 7000
-                  WHEN p.amount <= 1000000 THEN 12500
-                  WHEN p.amount <= 2000000 THEN 15000
-                  WHEN p.amount <= 4000000 THEN 18000
-                  WHEN p.amount <= 7000000 THEN 20000
-                  ELSE 0 END)
-                FROM platform_payouts p
-                WHERE lower(p.status) IN ('pending','processing')),0)
-              - COALESCE((SELECT SUM(p.amount + CASE
-                  WHEN p.amount <= 2500 THEN 330
-                  WHEN p.amount <= 5000 THEN 440
-                  WHEN p.amount <= 15000 THEN 700
-                  WHEN p.amount <= 30000 THEN 880
-                  WHEN p.amount <= 45000 THEN 1210
-                  WHEN p.amount <= 60000 THEN 1500
-                  WHEN p.amount <= 125000 THEN 1925
-                  WHEN p.amount <= 250000 THEN 3575
-                  WHEN p.amount <= 500000 THEN 7000
-                  WHEN p.amount <= 1000000 THEN 12500
-                  WHEN p.amount <= 2000000 THEN 15000
-                  WHEN p.amount <= 4000000 THEN 18000
-                  WHEN p.amount <= 7000000 THEN 20000
-                  ELSE 0 END)
-                FROM platform_payouts p
-                WHERE lower(p.status) IN ('completed','success','successful','paid')
-                  AND datetime(COALESCE(p.completed_at,p.created_at)) > datetime(b.updated_at)
-                  AND NOT (COALESCE(b.snapshot_status,'') IN ('COMPLETED','SUCCESS','SUCCESSFUL','PAID')
-                           AND COALESCE(b.reference,'') <> ''
-                           AND p.reference=b.reference)),0)
-              >= ?
-        )
+        VALUES (?, ?, 'UGX', ?, ?, ?, ?, 'PENDING', ?, datetime('now'))
       `).bind(
-        transactionId, amount, phone, provider, reference, description, user.id,
-        requiredProviderBalance
+        transactionId, amount, phone, provider, reference, description, user.id
       ).run();
-
-      if (Number(reservation?.meta?.changes || 0) === 0) {
-        const snapshot = await env.DB.prepare(`SELECT balance,updated_at FROM platform_pesajet_balance WHERE id=1`).first();
-        if (!snapshot) return error("PesaJet has not yet confirmed its merchant balance. No withdrawal was sent.", 409);
-        return error(`Insufficient PesaJet merchant balance based on the latest recorded PesaJet balance, after pending reservations. Required including PesaJet fee: UGX ${requiredProviderBalance.toLocaleString("en-US")}. Please verify the live balance in your PesaJet merchant account before approving a payout.`, 409);
-      }
     }
 
     const payload = {
@@ -7702,6 +7657,7 @@ async function artistWithdrawalPayoutRoute(env, path) {
       })
     });
     result = await response.json().catch(() => ({}));
+    await savePesaJetBalanceSnapshot(env,result,reference);
   } catch (e) {
     console.error("Artist PesaJet payout outcome uncertain:", e.message);
     return error("PesaJet could not confirm the payout request. The request remains Processing to prevent a duplicate payment. Check the PesaJet dashboard before retrying.", 502);
