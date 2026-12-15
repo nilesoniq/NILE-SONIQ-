@@ -4881,7 +4881,7 @@ async function rpcRoute(request, env, name) {
       await ensurePesaJetBalanceSnapshotSchema(env);
       const snapshot = await env.DB.prepare(`SELECT balance,currency,updated_at,reference,snapshot_status FROM platform_pesajet_balance WHERE id=1`).first();
       if (!snapshot) {
-        return json({ data: { confirmed:false, balance:null, available_balance:null, currency:"UGX", updated_at:null, fresh:false, reserved_pending:0, completed_since_snapshot:0 }, error:null });
+        return json({ data: { confirmed:false, balance:null, available_balance:null, currency:"UGX", updated_at:null, reserved_pending:0, completed_since_snapshot:0 }, error:null });
       }
       const pendingRows = await env.DB.prepare(`SELECT amount FROM platform_payouts WHERE lower(status) IN ('pending','processing')`).all();
       const reservedPending = (pendingRows.results || []).reduce((sum,row) => sum + Number(row.amount || 0) + Number(getPesaJetDisbursementFee(row.amount) || 0), 0);
@@ -4895,17 +4895,16 @@ async function rpcRoute(request, env, name) {
         if (snapshotAlreadyIncludesItsPayout && snapshot.reference && String(row.reference) === String(snapshot.reference)) return sum;
         return sum + Number(row.amount || 0) + Number(getPesaJetDisbursementFee(row.amount) || 0);
       }, 0);
-      const ageSeconds = Math.max(0, Math.floor((Date.now() - new Date(String(snapshot.updated_at).replace(" ","T") + (String(snapshot.updated_at).endsWith("Z") ? "" : "Z")).getTime()) / 1000));
-      const fresh = Number.isFinite(ageSeconds) && ageSeconds <= 900;
+      // PesaJet does not offer a merchant-balance inquiry API. Keep displaying
+      // the last balance explicitly reported in a PesaJet transaction response,
+      // including an insufficient-funds/failed-withdrawal response. No age limit.
       const available = Math.max(0, Number(snapshot.balance || 0) - reservedPending - completedSinceSnapshot);
       return json({ data: {
         confirmed:true,
         balance:Number(snapshot.balance),
-        available_balance:fresh ? available : null,
+        available_balance:available,
         currency:snapshot.currency || "UGX",
         updated_at:snapshot.updated_at || null,
-        fresh,
-        age_seconds:ageSeconds,
         reserved_pending:reservedPending,
         completed_since_snapshot:completedSinceSnapshot
       }, error:null });
@@ -7384,7 +7383,6 @@ async function paymentRoute(request, env, type) {
         WHERE EXISTS (
           SELECT 1 FROM platform_pesajet_balance b
           WHERE b.id=1
-            AND datetime(b.updated_at) >= datetime('now','-15 minutes')
             AND b.balance
               - COALESCE((SELECT SUM(p.amount + CASE
                   WHEN p.amount <= 2500 THEN 330
@@ -7434,10 +7432,7 @@ async function paymentRoute(request, env, type) {
       if (Number(reservation?.meta?.changes || 0) === 0) {
         const snapshot = await env.DB.prepare(`SELECT balance,updated_at FROM platform_pesajet_balance WHERE id=1`).first();
         if (!snapshot) return error("PesaJet has not yet confirmed its merchant balance. No withdrawal was sent.", 409);
-        if (new Date(String(snapshot.updated_at).replace(" ","T") + (String(snapshot.updated_at).endsWith("Z") ? "" : "Z")).getTime() < Date.now() - 15*60*1000) {
-          return error("The last PesaJet balance confirmation is older than 15 minutes. Please refresh the merchant balance with a new PesaJet transaction or confirm the balance in PesaJet before trying again.", 409);
-        }
-        return error(`Insufficient PesaJet merchant balance after pending reservations. Required including PesaJet fee: UGX ${requiredProviderBalance.toLocaleString("en-US")}.`, 409);
+        return error(`Insufficient PesaJet merchant balance based on the latest recorded PesaJet balance, after pending reservations. Required including PesaJet fee: UGX ${requiredProviderBalance.toLocaleString("en-US")}. Please verify the live balance in your PesaJet merchant account before approving a payout.`, 409);
       }
     }
 
