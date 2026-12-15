@@ -7341,6 +7341,9 @@ function extractPesaJetCurrentBalance(payload) {
   const text = messages.join(" | ");
   // PesaJet rejection text commonly says e.g. "current balance is 6000".
   const patterns = [
+    // PesaJet's exact insufficient-funds response: "Available: 84, Required including fees: 1330".
+    // Deliberately capture only the value after Available, never the Required amount.
+    /\bAvailable\s*:\s*(?:UGX\s*)?([0-9]+(?:,[0-9]{3})*(?:\.\d+)?)/i,
     /\b(?:current|available|merchant|wallet)\s+balance\s*(?:is|:|=)\s*(?:UGX\s*)?([0-9][0-9,]*(?:\.\d+)?)/i,
     /\b(?:current|available|merchant|wallet)\s+balance\s*(?:of|amounting\s+to)\s*(?:UGX\s*)?([0-9][0-9,]*(?:\.\d+)?)/i
   ];
@@ -7577,6 +7580,19 @@ async function paymentRoute(request, env, type) {
         result?.error ||
         "PesaJet rejected the transaction request."
       );
+
+      // Keep the provider's exact rejection reason with the failed payout for audit/support.
+      // This does not touch the platform wallet balance or financial ledger.
+      if (definitiveFailure && type === "disbursement") {
+        try {
+          await env.DB.prepare(`UPDATE platform_payouts
+            SET failure_reason = ?
+            WHERE reference = ? AND lower(status) IN ('failed','rejected','expired')`)
+            .bind(message.slice(0, 1000), reference).run();
+        } catch (e) {
+          console.error("Could not save PesaJet payout failure reason:", e?.message || e);
+        }
+      }
 
       return error(
         message,
