@@ -1732,7 +1732,7 @@ footer{
 
 
 /* =========================================================
-   ANALYTICS + PLATFORM WALLET
+   ANALYTICS + PESAJET MERCHANT ACCOUNT
 ========================================================= */
 .analytics-grid{
   display:grid;
@@ -1765,7 +1765,7 @@ footer{
 .wallet-box{background:linear-gradient(135deg,#171717,#111);border:1px solid var(--border);border-radius:18px;padding:22px}
 .wallet-balance{font-size:34px;font-weight:900;margin:8px 0 18px}
  .wallet-note{color:#888;font-size:12px;line-height:1.5;margin-top:10px}
-/* Keep the four Platform Wallet summary cards on one horizontal line. */
+/* Keep the four PesaJet accounting summary cards on one horizontal line. */
 #adminWalletPanel #platformWalletStats{
   display:grid;
   grid-template-columns:repeat(4,minmax(0,1fr));
@@ -3600,7 +3600,7 @@ Withdrawals
 
 <button id="adminTabWallet"
 onclick="showAdminTab('wallet')">
-Platform Wallet
+PesaJet Account
 </button>
 
 <button id="adminTabAdmins"
@@ -3841,17 +3841,17 @@ class="message"></div>
 <div id="adminWalletPanel"
 class="dashboard-card hidden">
 
-<h2>Platform Wallet</h2>
+<h2>PesaJet Merchant Account</h2>
 
 <div class="wallet-box">
-  <div style="color:#888;font-size:12px;">Payout account</div>
-  <div id="platformWalletNumber" style="font-size:20px;font-weight:800;margin-top:5px;"></div>
-  <div class="wallet-balance" id="platformWalletBalance">UGX 0</div>
-  <div style="color:#888;font-size:12px;">Available platform balance after known fees and reserved pending payouts.</div>
-  <div style="margin-top:16px;padding:13px;border:1px solid #3b2a1d;border-radius:12px;background:#120f0c;">
-    <div style="color:#aaa;font-size:12px;">PesaJet merchant balance (provider-confirmed)</div>
-    <div id="platformPesaJetBalance" style="font-size:22px;font-weight:800;color:#ff9a45;margin-top:4px;">Not yet confirmed</div>
-    <div id="platformPesaJetBalanceUpdated" style="color:#888;font-size:11px;margin-top:4px;">This value appears when PesaJet includes an explicit balance in a response.</div>
+  <div style="color:#888;font-size:12px;">PesaJet merchant balance — only platform funds balance</div>
+  <div id="platformPesaJetBalance" class="wallet-balance" style="font-size:28px;font-weight:900;color:#ff9a45;margin-top:5px;">Not yet confirmed</div>
+  <div id="platformPesaJetBalanceUpdated" style="color:#888;font-size:11px;margin-top:4px;">Waiting for a provider-confirmed balance from PesaJet.</div>
+  <div id="platformPesaJetAvailableBalance" style="color:#ddd;font-size:13px;margin-top:10px;">Available for new payouts: Not yet confirmed</div>
+  <div style="color:#888;font-size:11px;margin-top:7px;">Withdrawals are checked against the latest PesaJet-confirmed balance, less pending payouts and payouts completed since that balance was reported. A balance confirmation older than 15 minutes cannot authorize a new withdrawal.</div>
+  <div style="margin-top:16px;padding-top:13px;border-top:1px solid #292929;">
+    <div style="color:#888;font-size:12px;">Saved funding number</div>
+    <div id="platformWalletNumber" style="font-size:16px;font-weight:800;margin-top:5px;"></div>
   </div>
 </div>
 
@@ -3881,27 +3881,27 @@ class="dashboard-card hidden">
 
 <div class="form-grid">
   <div class="field">
-    <label>Deposit Amount (UGX)</label>
+    <label>Merchant Funding Amount (UGX)</label>
     <input id="platformDepositAmount" type="number" min="1000" step="100" placeholder="10000">
   </div>
 </div>
 
 <div style="display:flex;gap:10px;flex-wrap:wrap;">
-  <button class="btn btn-orange" onclick="savePlatformWallet()">Save Account</button>
-  <button class="btn" onclick="startPlatformDeposit()">Deposit Money</button>
+  <button class="btn btn-orange" onclick="savePlatformWallet()">Save Number</button>
+  <button class="btn" onclick="startPlatformDeposit()">Fund Merchant Account</button>
 </div>
 
 <div id="platformWalletMessage" class="message" style="margin-top:15px;"></div>
 
 <div class="wallet-note">
-  For safety, this screen only stores the payout account settings locally in this browser. Actual deposits and automatic artist payouts require a secure payment backend/payment provider so your secret API keys are never exposed to website visitors.
+  The payout phone number and network are saved only in this browser. Merchant funding and platform withdrawals are processed by the secure Cloudflare payment backend; PesaJet API secrets are never exposed to website visitors.
 </div>
 
 
 
 <div id="platformWithdrawPanel" class="dashboard-card" style="margin-top:18px;">
-<h3>Withdraw Platform Money</h3>
-<p style="color:#888;font-size:13px;line-height:1.5;margin-top:8px;">Send available platform funds through the secure PesaJet disbursement backend.</p>
+<h3>Withdraw from PesaJet Merchant Balance</h3>
+<p style="color:#888;font-size:13px;line-height:1.5;margin-top:8px;">Send funds from the PesaJet merchant balance through the secure disbursement backend.</p>
 <div class="form-grid" style="margin-top:16px;">
 <div class="field"><label>Withdrawal Amount (UGX)</label><input id="platformWithdrawAmount" type="number" min="1000" step="100" placeholder="10000"></div>
 <div class="field"><label>Mobile Money Number</label><input id="platformWithdrawPhone" type="tel" inputmode="numeric" placeholder="e.g. 077xxxxxxx"></div>
@@ -5598,7 +5598,7 @@ async function showAdminTab(tab){
 
   if(tab === "wallet"){
     if(!currentAdminHasRank("super_admin")){
-      alert("Only the Super Admin can access the Platform Wallet.");
+      alert("Only the Super Admin can access the PesaJet Merchant Account.");
       return;
     }
     walletPanel.classList.remove("hidden");
@@ -10757,7 +10757,7 @@ async function loadAdminAnalytics(){
 }
 
 /* =========================================================
-   PLATFORM WALLET SETTINGS
+   PESAJET MERCHANT ACCOUNT SETTINGS
 ========================================================= */
 
 let platformWalletRefreshTimer=null;
@@ -10774,15 +10774,17 @@ async function loadPlatformWallet(){
       if(network) network.value=data.network||"MTN";
       if(number) number.textContent=data.phone ? `${data.network||"MTN"} — ${data.phone}` : "";
     }catch(e){
-      console.warn("Wallet settings error",e);
+      console.warn("Payout account settings error",e);
     }
   }
 
-  const balanceElement=document.getElementById("platformWalletBalance");
-  if(!balanceElement) return;
-
+  const balanceElement=document.getElementById("platformPesaJetBalance");
+  const updatedElement=document.getElementById("platformPesaJetBalanceUpdated");
+  const availableElement=document.getElementById("platformPesaJetAvailableBalance");
   if(!currentUser){
-    balanceElement.textContent="UGX 0";
+    if(balanceElement) balanceElement.textContent="Not confirmed";
+    if(updatedElement) updatedElement.textContent="Sign in as Super Admin to view the PesaJet merchant balance.";
+    if(availableElement) availableElement.textContent="Available for new payouts: Not confirmed";
     return;
   }
 
@@ -10792,71 +10794,42 @@ async function loadPlatformWallet(){
     walletMessage.className="message";
   }
 
-  // The wallet balance and the financial summary are separate requests.
-  // A summary failure must not be reported as a wallet-balance failure.
-  try{
-    const { data, error } = await sb.rpc("get_platform_completed_total");
-    if(error) throw error;
-
-    const totalAmount = Number(data ?? 0);
-    if(!Number.isFinite(totalAmount)){
-      throw new Error("Invalid balance returned by get_platform_completed_total.");
-    }
-
-    balanceElement.textContent = "UGX " + formatNumber(Math.floor(totalAmount));
-    console.log("Platform wallet available balance:", totalAmount);
-  }catch(error){
-    console.error("Platform wallet balance request failed:",error);
-    balanceElement.textContent="Balance unavailable";
-    showMessage(
-      "platformWalletMessage",
-      "Could not load the Platform Wallet balance. Please try again or check the platform wallet backend.",
-      "error"
-    );
-
-    if(!platformWalletRefreshTimer){
-      platformWalletRefreshTimer=setInterval(()=>{
-        const panel=document.getElementById("adminWalletPanel");
-        if(panel && !panel.classList.contains("hidden")){
-          loadPlatformWallet();
-        }
-      },30000);
-    }
-    return;
-  }
-
-  // Read the last explicit merchant balance reported by PesaJet. This is not
-  // estimated from NileSoniQ's internal wallet ledger.
+  // PesaJet is the only spendable-balance source. The internal platform_wallet
+  // balance is deliberately no longer read or used by this dashboard.
   try{
     const providerResult = await sb.rpc("get_platform_pesajet_balance");
     if(providerResult.error) throw providerResult.error;
     const providerBalance = providerResult.data || {};
-    const providerBalanceElement = document.getElementById("platformPesaJetBalance");
-    const providerUpdatedElement = document.getElementById("platformPesaJetBalanceUpdated");
-    if(providerBalanceElement){
-      providerBalanceElement.textContent = providerBalance.confirmed && Number.isFinite(Number(providerBalance.balance))
+    if(balanceElement){
+      balanceElement.textContent = providerBalance.confirmed && Number.isFinite(Number(providerBalance.balance))
         ? `${providerBalance.currency || "UGX"} ${formatNumber(Math.floor(Number(providerBalance.balance)))}`
         : "Not yet confirmed";
     }
-    if(providerUpdatedElement){
-      providerUpdatedElement.textContent = providerBalance.confirmed && providerBalance.updated_at
-        ? `Last reported by PesaJet: ${new Date(providerBalance.updated_at.replace(" ","T") + (providerBalance.updated_at.endsWith("Z") ? "" : "Z")).toLocaleString()}`
-        : "Waiting for PesaJet to include its current balance in a response.";
+    if(updatedElement){
+      if(providerBalance.confirmed && providerBalance.updated_at){
+        const reportedAt=new Date(providerBalance.updated_at.replace(" ","T") + (providerBalance.updated_at.endsWith("Z") ? "" : "Z"));
+        const when=Number.isNaN(reportedAt.getTime()) ? providerBalance.updated_at : reportedAt.toLocaleString();
+        updatedElement.textContent = `Last reported by PesaJet: ${when}${providerBalance.fresh ? " · recent confirmation" : " · STALE — withdrawals are paused"}`;
+      }else{
+        updatedElement.textContent="Waiting for a provider-confirmed balance from PesaJet.";
+      }
+    }
+    if(availableElement){
+      availableElement.textContent = providerBalance.fresh && Number.isFinite(Number(providerBalance.available_balance))
+        ? `Available for new payouts after reservations: ${providerBalance.currency || "UGX"} ${formatNumber(Math.floor(Number(providerBalance.available_balance)))}`
+        : "Available for new payouts: unavailable until PesaJet confirms a recent balance.";
     }
   }catch(providerError){
     console.warn("PesaJet merchant balance snapshot unavailable:",providerError);
-    const providerBalanceElement = document.getElementById("platformPesaJetBalance");
-    const providerUpdatedElement = document.getElementById("platformPesaJetBalanceUpdated");
-    if(providerBalanceElement) providerBalanceElement.textContent = "Not yet confirmed";
-    if(providerUpdatedElement) providerUpdatedElement.textContent = "Could not load the last PesaJet-reported balance.";
+    if(balanceElement) balanceElement.textContent="Not confirmed";
+    if(updatedElement) updatedElement.textContent="Could not load the last PesaJet-reported balance.";
+    if(availableElement) availableElement.textContent="Available for new payouts: unavailable";
   }
 
-  // Load ledger figures separately so an unavailable summary does not erase
-  // or mislabel a balance that has already loaded successfully.
+  // Financial figures are accounting history, not another wallet balance.
   try{
     const summaryResult = await sb.rpc("get_platform_financial_summary");
     if(summaryResult.error) throw summaryResult.error;
-
     const summary = summaryResult.data || {};
     const setMoney = (id, value) => {
       const element = document.getElementById(id);
@@ -10866,31 +10839,27 @@ async function loadPlatformWallet(){
     setMoney("platformLedgerPayouts", summary.payout_total);
     setMoney("platformLedgerFees", summary.verified_fees);
     setMoney("platformArtistNet", summary.artist_net);
-
     const warning = document.getElementById("platformLedgerWarning");
     if(warning){
       const unknownFees = Number(summary.fee_unverified_count || 0);
       warning.textContent = unknownFees > 0
-        ? `Ledger entries needing fee verification: ${unknownFees}. Historical transactions have not been imported automatically. The ledger tracks transactions processed after this update; do not treat unverified fees as zero.`
-        : "Financial ledger tracking begins with transactions processed after this update. Historical transactions have not been imported automatically. Fees are shown only when the provider confirms the actual amount.";
+        ? `Ledger entries needing fee verification: ${unknownFees}. Historical transactions have not been imported automatically. Do not treat unverified fees as zero.`
+        : "The ledger is an accounting record, not a spendable balance. Historical transactions have not been imported automatically. Fees are shown only when confirmed.";
     }
   }catch(error){
     console.error("Platform financial summary request failed:",error);
     const warning = document.getElementById("platformLedgerWarning");
-    if(warning){
-      warning.textContent="The wallet balance loaded successfully, but the financial summary could not be loaded. Please retry the summary later.";
-    }
+    if(warning) warning.textContent="PesaJet balance loaded separately, but the financial accounting summary could not be loaded. Please retry later.";
   }
 
   if(!platformWalletRefreshTimer){
     platformWalletRefreshTimer=setInterval(()=>{
       const panel=document.getElementById("adminWalletPanel");
-      if(panel && !panel.classList.contains("hidden")){
-        loadPlatformWallet();
-      }
+      if(panel && !panel.classList.contains("hidden")) loadPlatformWallet();
     },30000);
   }
 }
+
 function savePlatformWallet(){
   const phone=(document.getElementById("platformWalletPhone")?.value||"").trim();
   const network=(document.getElementById("platformWalletNetwork")?.value||"MTN").trim();
@@ -10901,12 +10870,12 @@ function savePlatformWallet(){
   localStorage.setItem("nilesoniq_platform_wallet",JSON.stringify({phone,network}));
   const number=document.getElementById("platformWalletNumber");
   if(number) number.textContent=`${network} — ${phone}`;
-  showMessage("platformWalletMessage","Platform payout account saved on this device.","success");
+  showMessage("platformWalletMessage","Mobile-money funding number saved on this device.","success");
 }
 
 async function startPlatformDeposit(){
   if(!currentUser || !await isCurrentUserSuperAdmin()){
-    showMessage("platformWalletMessage","Only the Super Admin can deposit into the platform wallet.","error");
+    showMessage("platformWalletMessage","Only the Super Admin can fund the PesaJet merchant account.","error");
     return;
   }
 
@@ -10916,7 +10885,7 @@ async function startPlatformDeposit(){
   const button=document.querySelector('button[onclick="startPlatformDeposit()"]');
 
   if(!phone || !amount || amount<1000){
-    showMessage("platformWalletMessage","Enter the mobile-money number and a deposit amount of at least UGX 1,000.","error");
+    showMessage("platformWalletMessage","Enter the mobile-money number and a funding amount of at least UGX 1,000.","error");
     return;
   }
 
@@ -10930,7 +10899,7 @@ async function startPlatformDeposit(){
     button.textContent="Sending request...";
   }
 
-  showMessage("platformWalletMessage","Sending deposit request to the secure payment backend...","success");
+  showMessage("platformWalletMessage","Sending merchant funding request to PesaJet...","success");
 
   try{
     // Use the Cloudflare Worker payment route (not a Supabase Edge Function).
@@ -10941,7 +10910,7 @@ async function startPlatformDeposit(){
         network:network,
         provider: network.toLowerCase(),
         reference: `PLATFORM-DEPOSIT-${Date.now()}`,
-        description: "NileSoniq platform wallet deposit"
+        description: "NileSoniq PesaJet merchant account funding"
       }
     });
 
@@ -10971,12 +10940,12 @@ async function startPlatformDeposit(){
       throw new Error(data.message || data.error || "PesaJet rejected the collection request.");
     }
     if(["FAILED","EXPIRED","REJECTED"].includes(status)){
-      throw new Error(`PesaJet could not complete the deposit. Status: ${status}.`);
+      throw new Error(`PesaJet could not complete the merchant funding request. Status: ${status}.`);
     }
 
     if(status === "PENDING"){
       const txText=transactionId ? ` Transaction ID: ${transactionId}` : "";
-      showMessage("platformWalletMessage",`Deposit request accepted and is PENDING. Check the ${network} phone for the payment prompt.${txText}`,"success");
+      showMessage("platformWalletMessage",`Merchant funding request accepted and is PENDING. Check the ${network} phone for the payment prompt.${txText}`,"success");
       const amountInput=document.getElementById("platformDepositAmount");
       if(amountInput) amountInput.value="";
       return;
@@ -10984,18 +10953,18 @@ async function startPlatformDeposit(){
 
     if(pesajetStatus === 201 || String(pesajetStatus) === "201"){
       const txText=transactionId ? ` Transaction ID: ${transactionId}` : "";
-      showMessage("platformWalletMessage",`PesaJet accepted the deposit request.${txText}`,"success");
+      showMessage("platformWalletMessage",`PesaJet accepted the merchant funding request.${txText}`,"success");
       return;
     }
 
     showMessage("platformWalletMessage",`Payment backend response received: ${status || "REQUESTED"}. ${transactionId ? `Transaction ID: ${transactionId}` : ""}`,"success");
   }catch(error){
     console.error("Platform deposit error:",error);
-    showMessage("platformWalletMessage",error.message || "Could not start the deposit request.","error");
+    showMessage("platformWalletMessage",error.message || "Could not start the merchant funding request.","error");
   }finally{
     if(button){
       button.disabled=false;
-      button.textContent="Deposit Money";
+      button.textContent="Fund Merchant Account";
     }
     // PesaJet may include the merchant balance in either a successful or
     // rejected collection response, so refresh the provider snapshot.
@@ -11058,7 +11027,7 @@ async function withdrawPlatformMoney(){
         provider: provider,
         network: network,
         reference: reference,
-        description: "NileSoniq platform withdrawal"
+        description: "NileSoniq PesaJet merchant account withdrawal"
       }
     });
 
