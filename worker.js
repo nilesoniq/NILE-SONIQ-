@@ -3681,7 +3681,7 @@ function supportAssistantFallback(message, account, recentMessages = [], publicC
     if (account?.signedIn && account?.label && !account?.artist) {
       return "Thanks for checking. The current NileSoniq label dashboard does not have label-wallet withdrawals enabled, so I don't want to promise a payout option that isn't available. You can still review your label wallet and earnings in the label dashboard. If you believe your label should have withdrawal access, please contact our support team here or WhatsApp 0785823496 for confirmation.";
     }
-    return "Absolutely — here's how artist withdrawals work on NileSoniq. 🎵
+    return `Absolutely — here's how artist withdrawals work on NileSoniq. 🎵
 
 1. Sign in to your **artist account** and open your Artist Dashboard.
 2. Check your available balance and make sure it meets your package's minimum withdrawal amount.
@@ -3690,7 +3690,7 @@ function supportAssistantFallback(message, account, recentMessages = [], publicC
 
 The current minimums are: **Free: UGX 10,000; Premium: UGX 7,000; Hustler: UGX 5,000; Hit Maker: UGX 3,000; Star: UGX 1,000.** These rules can change, so the amount shown in your dashboard is the one to follow. You can only request an amount within your available withdrawable balance.
 
-If you want me to help with your own balance or an existing withdrawal's status, please sign in first. Never share your mobile-money PIN or OTP here. Are you withdrawing as an artist, or are you asking about a label wallet?";
+If you want me to help with your own balance or an existing withdrawal's status, please sign in first. Never share your mobile-money PIN or OTP here. Are you withdrawing as an artist, or are you asking about a label wallet?`;
   }
   if (/payment|paid|upgrade|subscription|transaction|reference/.test(text)) {
     if (!account.signedIn) return "I can help you work through a payment issue. To check a payment linked to your account, please sign in first. In the meantime, don't share your mobile-money PIN or one-time code here.";
