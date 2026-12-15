@@ -4882,6 +4882,25 @@ async function rpcRoute(request, env, name) {
       return json({ data: Number(result?.adjustment || 0), error: null });
     }
 
+    if (name === "get_platform_pesajet_balance") {
+      if (!admin || admin.role !== "super_admin") {
+        return error("Super Admin access required", 403);
+      }
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS platform_pesajet_balance (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        balance REAL NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'UGX',
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      const snapshot = await env.DB.prepare(`SELECT balance,currency,updated_at FROM platform_pesajet_balance WHERE id=1`).first();
+      return json({ data: snapshot ? {
+        confirmed: true,
+        balance: Number(snapshot.balance),
+        currency: snapshot.currency || "UGX",
+        updated_at: snapshot.updated_at || null
+      } : { confirmed: false, balance: null, currency: "UGX", updated_at: null }, error: null });
+    }
+
     if (name === "get_platform_completed_total") {
       if (!admin || admin.role !== "super_admin") {
         return error("Super Admin access required", 403);
@@ -7281,6 +7300,83 @@ async function applyFeaturePaymentStatus(env, reference, status, transactionId, 
   return {matched:true,changed:false,reason:'non_success_status'};
 }
 
+// Capture only an explicitly reported merchant balance from PesaJet responses.
+// This is a separate provider snapshot; it never changes the internal wallet ledger.
+function extractPesaJetCurrentBalance(payload) {
+  const explicitKeys = new Set([
+    "currentbalance", "availablebalance", "merchantbalance", "walletbalance",
+    "currentbalanceugx", "availablebalanceugx", "merchantbalanceugx"
+  ]);
+  const seen = new Set();
+  const messages = [];
+  let found = null;
+  const visit = (value, depth = 0) => {
+    if (value == null || depth > 7 || found !== null) return;
+    if (typeof value === "number") return;
+    if (typeof value === "string") {
+      messages.push(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    if (typeof value !== "object" || seen.has(value)) return;
+    seen.add(value);
+    for (const [key, item] of Object.entries(value)) {
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (explicitKeys.has(normalized) && item !== null && item !== "") {
+        const amount = typeof item === "number" ? item : Number(String(item).replace(/[, ]/g, ""));
+        if (Number.isFinite(amount) && amount >= 0 && amount <= 1_000_000_000_000) {
+          found = amount;
+          return;
+        }
+      }
+      if (typeof item === "string" && /message|error|detail|description/i.test(key)) messages.push(item);
+      else if (item && typeof item === "object") visit(item, depth + 1);
+    }
+  };
+  visit(payload);
+  if (found !== null) return found;
+  const text = messages.join(" | ");
+  // PesaJet rejection text commonly says e.g. "current balance is 6000".
+  const patterns = [
+    /\b(?:current|available|merchant|wallet)\s+balance\s*(?:is|:|=)\s*(?:UGX\s*)?([0-9][0-9,]*(?:\.\d+)?)/i,
+    /\b(?:current|available|merchant|wallet)\s+balance\s*(?:of|amounting\s+to)\s*(?:UGX\s*)?([0-9][0-9,]*(?:\.\d+)?)/i
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) {
+      const amount = Number(match[1].replace(/,/g, ""));
+      if (Number.isFinite(amount) && amount >= 0 && amount <= 1_000_000_000_000) return amount;
+    }
+  }
+  return null;
+}
+
+async function savePesaJetBalanceSnapshot(env, payload) {
+  const balance = extractPesaJetCurrentBalance(payload);
+  if (balance === null) return false;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS platform_pesajet_balance (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      balance REAL NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'UGX',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`).run();
+    await env.DB.prepare(`INSERT INTO platform_pesajet_balance (id,balance,currency,updated_at)
+      VALUES (1,?,'UGX',datetime('now'))
+      ON CONFLICT(id) DO UPDATE SET balance=excluded.balance,currency=excluded.currency,
+        updated_at=datetime('now')`)
+      .bind(balance).run();
+    return true;
+  } catch (e) {
+    // A snapshot-storage issue must never change the result of the actual payment.
+    console.error("Could not save PesaJet merchant balance snapshot:", e?.message || e);
+    return false;
+  }
+}
+
 async function paymentRoute(request, env, type) {
   if (request.method !== "POST") {
     return error("Method not allowed", 405);
@@ -7433,6 +7529,7 @@ async function paymentRoute(request, env, type) {
       });
 
       result = await response.json().catch(() => ({}));
+      await savePesaJetBalanceSnapshot(env, result);
     } catch (e) {
       // The provider may have received the request even if the response was lost.
       // Leave it pending/reserved so a retry cannot silently double-spend funds.
