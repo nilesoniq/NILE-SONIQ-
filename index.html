@@ -3848,6 +3848,11 @@ class="dashboard-card hidden">
   <div id="platformWalletNumber" style="font-size:20px;font-weight:800;margin-top:5px;"></div>
   <div class="wallet-balance" id="platformWalletBalance">UGX 0</div>
   <div style="color:#888;font-size:12px;">Available platform balance after known fees and reserved pending payouts.</div>
+  <div style="margin-top:16px;padding:13px;border:1px solid #3b2a1d;border-radius:12px;background:#120f0c;">
+    <div style="color:#aaa;font-size:12px;">PesaJet merchant balance (provider-confirmed)</div>
+    <div id="platformPesaJetBalance" style="font-size:22px;font-weight:800;color:#ff9a45;margin-top:4px;">Not yet confirmed</div>
+    <div id="platformPesaJetBalanceUpdated" style="color:#888;font-size:11px;margin-top:4px;">This value appears when PesaJet includes an explicit balance in a response.</div>
+  </div>
 </div>
 
 <div id="platformWalletStats" class="stats-grid" style="margin-top:16px;">
@@ -10820,6 +10825,32 @@ async function loadPlatformWallet(){
     return;
   }
 
+  // Read the last explicit merchant balance reported by PesaJet. This is not
+  // estimated from NileSoniQ's internal wallet ledger.
+  try{
+    const providerResult = await sb.rpc("get_platform_pesajet_balance");
+    if(providerResult.error) throw providerResult.error;
+    const providerBalance = providerResult.data || {};
+    const providerBalanceElement = document.getElementById("platformPesaJetBalance");
+    const providerUpdatedElement = document.getElementById("platformPesaJetBalanceUpdated");
+    if(providerBalanceElement){
+      providerBalanceElement.textContent = providerBalance.confirmed && Number.isFinite(Number(providerBalance.balance))
+        ? `${providerBalance.currency || "UGX"} ${formatNumber(Math.floor(Number(providerBalance.balance)))}`
+        : "Not yet confirmed";
+    }
+    if(providerUpdatedElement){
+      providerUpdatedElement.textContent = providerBalance.confirmed && providerBalance.updated_at
+        ? `Last reported by PesaJet: ${new Date(providerBalance.updated_at.replace(" ","T") + (providerBalance.updated_at.endsWith("Z") ? "" : "Z")).toLocaleString()}`
+        : "Waiting for PesaJet to include its current balance in a response.";
+    }
+  }catch(providerError){
+    console.warn("PesaJet merchant balance snapshot unavailable:",providerError);
+    const providerBalanceElement = document.getElementById("platformPesaJetBalance");
+    const providerUpdatedElement = document.getElementById("platformPesaJetBalanceUpdated");
+    if(providerBalanceElement) providerBalanceElement.textContent = "Not yet confirmed";
+    if(providerUpdatedElement) providerUpdatedElement.textContent = "Could not load the last PesaJet-reported balance.";
+  }
+
   // Load ledger figures separately so an unavailable summary does not erase
   // or mislabel a balance that has already loaded successfully.
   try{
@@ -10966,6 +10997,9 @@ async function startPlatformDeposit(){
       button.disabled=false;
       button.textContent="Deposit Money";
     }
+    // PesaJet may include the merchant balance in either a successful or
+    // rejected collection response, so refresh the provider snapshot.
+    loadPlatformWallet();
   }
 }
 
@@ -11070,6 +11104,8 @@ async function withdrawPlatformMoney(){
       button.disabled = false;
       button.textContent = "Withdraw Platform Money";
     }
+    // PesaJet may report its merchant balance in a rejection response too.
+    loadPlatformWallet();
   }
 }
 
