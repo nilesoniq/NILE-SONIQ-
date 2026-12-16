@@ -1684,7 +1684,23 @@ footer{
 .artist-card{cursor:pointer;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
 .artist-card:hover{transform:translateY(-4px);border-color:var(--orange);box-shadow:0 12px 30px rgba(0,0,0,.25)}
 /* Blue verified badge inspired by major social platforms; original NileSoniQ styling. */
-.artist-verified-tick{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;box-sizing:border-box;margin-left:5px;border-radius:50%;background:#1877f2;border:1.5px solid #fff;color:#fff;font-family:Arial,sans-serif;font-size:12px;font-weight:900;line-height:1;vertical-align:middle;flex:0 0 18px;box-shadow:0 0 0 1px rgba(24,119,242,.25)}
+.artist-verified-tick{
+  display:inline-flex;position:relative;align-items:center;justify-content:center;
+  width:21px;height:21px;box-sizing:border-box;margin-left:6px;flex:0 0 21px;
+  vertical-align:middle;font-size:0;line-height:1;color:transparent;
+  background:linear-gradient(145deg,#39a5ff 0%,#1677e8 48%,#0755bd 100%);
+  clip-path:polygon(50% 0%,61% 8%,75% 4%,82% 17%,96% 25%,92% 39%,100% 50%,92% 61%,96% 75%,82% 82%,75% 96%,61% 92%,50% 100%,39% 92%,25% 96%,18% 82%,4% 75%,8% 61%,0% 50%,8% 39%,4% 25%,18% 18%,25% 4%,39% 8%);
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.35));
+}
+.artist-verified-tick::before{
+  content:"";position:absolute;inset:4px;border:1px solid rgba(255,255,255,.72);
+  border-radius:50%;pointer-events:none;
+}
+.artist-verified-tick::after{
+  content:"";position:absolute;width:8px;height:4px;left:6px;top:7px;
+  border-left:2px solid #fff;border-bottom:2px solid #fff;
+  transform:rotate(-45deg);border-radius:1px;pointer-events:none;
+}
 #artistProfileModal{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:20px}
 #artistProfileModal.show{display:flex}
 .artist-profile-overlay{position:absolute;inset:0;background:rgba(0,0,0,.82);backdrop-filter:blur(8px)}
