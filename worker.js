@@ -7809,9 +7809,9 @@ function artistSlugForShare(value) {
   return slugForShare(value || "artist");
 }
 
-// Index only public detail pages that contain meaningful, user-supplied
-// information or a real approved music catalogue entry. Thin pages remain
-// accessible to visitors; this controls search indexing, not platform access.
+// Index public detail pages only when they contain meaningful, user-supplied
+// information. Thin pages remain accessible to visitors; this controls search
+// indexing and sitemap inclusion, not platform access.
 function hasUsefulPublicText(value, minWords = 30, minChars = 180) {
   const text = String(value || "")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -7915,7 +7915,7 @@ async function artistSharePreview(request, env, url) {
   const name = String(artist.name || "Artist").trim();
   const title = `${name} | Artist Profile on NileSoniq`;
   const bio = String(artist.bio || "").replace(/\s+/g, " ").trim();
-  const artistIsIndexable = hasUsefulPublicText(bio, 16, 100) || artistSongs.length > 0;
+  const artistIsIndexable = hasUsefulPublicText(bio, 16, 100);
   const description = (bio || `Discover music, songs and the latest releases by ${name} on NileSoniq.`).slice(0, 155);
   const canonical = `https://nilesoniq.com/artist/${artistSlugForShare(name)}`;
   const image = absolutePublicImage(artist.avatar_url);
@@ -8049,22 +8049,21 @@ async function dynamicSitemap(request, env, url) {
   try {
     const [artists, songs, news] = await Promise.all([
       env.DB.prepare(`SELECT id, user_id, name, bio, created_at FROM artists WHERE COALESCE(TRIM(name), '') <> '' AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'artist' AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)) ORDER BY created_at DESC, rowid DESC LIMIT 2000`).all(),
-      env.DB.prepare(`SELECT id, artist_id, title, artist, created_at FROM songs WHERE approved = 1 AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id) ORDER BY rowid DESC LIMIT 5000`).all(),
+      env.DB.prepare(`SELECT id, artist_id, title, artist, description, created_at FROM songs WHERE approved = 1 AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id) ORDER BY rowid DESC LIMIT 5000`).all(),
       env.DB.prepare(`SELECT id, slug, excerpt, content, updated_at, published_at, created_at FROM news WHERE published = 1 AND slug IS NOT NULL AND TRIM(slug) <> '' ORDER BY rowid DESC LIMIT 2000`).all()
     ]);
     const artistSlugs = new Set();
-    const approvedSongNames = new Set((songs.results || []).map(song => String(song.artist || "").trim().toLowerCase()).filter(Boolean));
-    const approvedSongArtistIds = new Set((songs.results || []).map(song => String(song.artist_id || "").trim()).filter(Boolean));
     for (const a of artists.results || []) {
       const slug = artistSlugForShare(a.name);
       if (artistSlugs.has(slug)) continue;
       artistSlugs.add(slug);
-      const hasSongs = approvedSongNames.has(String(a.name || "").trim().toLowerCase())
-        || approvedSongArtistIds.has(String(a.id || "").trim())
-        || approvedSongArtistIds.has(String(a.user_id || "").trim());
-      if (hasUsefulPublicText(a.bio, 16, 100) || hasSongs) add(`/artist/${slug}`, a.created_at);
+      if (hasUsefulPublicText(a.bio, 16, 100)) add(`/artist/${slug}`, a.created_at);
     }
-    for (const song of songs.results || []) add(`/song/${songSlugForShare(song)}`, song.created_at);
+    // Match song-page robots metadata: only songs with a substantive
+    // user-provided description are included in the public sitemap.
+    for (const song of songs.results || []) {
+      if (hasUsefulPublicText(song.description, 16, 100)) add(`/song/${songSlugForShare(song)}`, song.created_at);
+    }
     for (const article of news.results || []) {
       if (hasUsefulPublicText(String(article.content || article.excerpt || ""), 30, 180)) {
         add(`/news/${encodeURIComponent(String(article.slug).trim())}`, article.updated_at || article.published_at || article.created_at);
@@ -8107,6 +8106,7 @@ async function songSharePreview(request, env, url) {
   const artistName = String(song.artist || "Unknown artist").trim();
   const title = `${songTitle} by ${artistName} | NileSoniq`;
   const songDescription = String(song.description || "").replace(/\s+/g, " ").trim();
+  const songIsIndexable = hasUsefulPublicText(songDescription, 16, 100);
   const description = (songDescription || `Listen to ${songTitle} by ${artistName} on NileSoniq. Discover and support music from Uganda and across Africa.`).slice(0, 155);
   const image = absolutePublicImage(song.cover_url);
   const canonical = `https://nilesoniq.com/song/${songSlugForShare(song)}`;
@@ -8123,7 +8123,7 @@ async function songSharePreview(request, env, url) {
   const tags = [
     `<title>${htmlEscape(title)}</title>`,
     `<meta name="description" content="${htmlEscape(description)}">`,
-    `<meta name="robots" content="index,follow,max-image-preview:large">`,
+    `<meta name="robots" content="${songIsIndexable ? "index,follow,max-image-preview:large" : "noindex,follow"}">`,
     `<link rel="canonical" href="${htmlEscape(canonical)}">`,
     `<meta property="og:type" content="music.song">`,
     `<meta property="og:site_name" content="NileSoniq">`,
@@ -8140,7 +8140,7 @@ async function songSharePreview(request, env, url) {
     `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"byArtist":{"@type":"Person","name":artistName,"url":`https://nilesoniq.com/artist/${artistSlugForShare(artistName)}`}}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
   const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${songHtml}`);
-  return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+  return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Robots-Tag": songIsIndexable ? "index, follow" : "noindex, follow" } });
 }
 
 
