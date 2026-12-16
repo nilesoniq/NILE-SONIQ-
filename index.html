@@ -4553,10 +4553,87 @@ function cfQuery(table, initial={}){
   return api;
 }
 
+/* Permanently brand every song cover before it is sent to Cloudflare R2. */
+async function watermarkCoverArtwork(file){
+  if(!file || typeof file.arrayBuffer!=="function") throw new Error("Please select valid song artwork.");
+  const allowedTypes=new Set(["image/jpeg","image/png","image/webp"]);
+  if(!allowedTypes.has(String(file.type||"").toLowerCase())){
+    throw new Error("For song artwork, please use a JPG, PNG or WEBP image.");
+  }
+  let bitmap;
+  try{
+    if(typeof createImageBitmap==="function") bitmap=await createImageBitmap(file);
+  }catch(_){ bitmap=null; }
+  let source=bitmap;
+  let objectUrl=null;
+  if(!source){
+    objectUrl=URL.createObjectURL(file);
+    source=await new Promise((resolve,reject)=>{
+      const img=new Image();
+      img.onload=()=>resolve(img);
+      img.onerror=()=>reject(new Error("This artwork could not be opened. Please choose another image."));
+      img.src=objectUrl;
+    }).catch(error=>{URL.revokeObjectURL(objectUrl);throw error;});
+  }
+  const originalWidth=Number(source.width||source.naturalWidth||0);
+  const originalHeight=Number(source.height||source.naturalHeight||0);
+  if(!originalWidth||!originalHeight){
+    if(bitmap?.close) bitmap.close();
+    if(objectUrl) URL.revokeObjectURL(objectUrl);
+    throw new Error("This artwork has invalid image dimensions.");
+  }
+  const maxBytes=5*1024*1024;
+  let scale=Math.min(1,3000/Math.max(originalWidth,originalHeight));
+  let resultBlob=null;
+  try{
+    for(let attempt=0;attempt<5;attempt++){
+      const width=Math.max(1,Math.round(originalWidth*scale));
+      const height=Math.max(1,Math.round(originalHeight*scale));
+      const canvas=document.createElement("canvas");
+      canvas.width=width;
+      canvas.height=height;
+      const ctx=canvas.getContext("2d");
+      if(!ctx) throw new Error("Your browser could not prepare the artwork. Please try another browser.");
+      ctx.drawImage(source,0,0,width,height);
+      const fontSize=Math.max(16,Math.min(64,Math.round(Math.min(width,height)*0.045)));
+      const lineGap=Math.round(fontSize*0.18);
+      const pad=Math.max(12,Math.round(fontSize*0.55));
+      const bandHeight=fontSize*2+lineGap+pad*2;
+      const bandY=Math.max(0,height-bandHeight);
+      ctx.fillStyle="rgba(0,0,0,0.72)";
+      ctx.fillRect(0,bandY,width,bandHeight);
+      ctx.fillStyle="#ff6a00";
+      ctx.fillRect(0,bandY,width,Math.max(3,Math.round(fontSize*0.07)));
+      ctx.textAlign="center";
+      ctx.textBaseline="middle";
+      ctx.shadowColor="rgba(0,0,0,0.65)";
+      ctx.shadowBlur=Math.max(2,Math.round(fontSize*0.08));
+      ctx.fillStyle="#ffffff";
+      ctx.font=`800 ${Math.round(fontSize*0.72)}px Arial,Helvetica,sans-serif`;
+      ctx.fillText("NOW PLAYING ON",width/2,bandY+pad+fontSize*0.42);
+      ctx.font=`900 ${fontSize}px Arial,Helvetica,sans-serif`;
+      ctx.fillText("WWW.NILESONIQ.COM",width/2,bandY+pad+fontSize*1.42);
+      ctx.shadowBlur=0;
+      resultBlob=await new Promise(resolve=>canvas.toBlob(resolve,file.type,0.92));
+      canvas.width=1;canvas.height=1;
+      if(!resultBlob) throw new Error("Could not create the branded artwork. Please try again.");
+      if(resultBlob.size<=maxBytes) break;
+      scale*=Math.max(0.55,Math.sqrt(maxBytes/resultBlob.size)*0.92);
+      resultBlob=null;
+    }
+    if(!resultBlob) throw new Error("This artwork is too large to process. Please choose a smaller image.");
+    return new File([resultBlob],file.name,{type:resultBlob.type||file.type,lastModified:Date.now()});
+  }finally{
+    if(bitmap?.close) bitmap.close();
+    if(objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
 const storageAdapter={from(bucket){return {
   async upload(path,file,options={}){
+    const uploadFile=bucket==="covers"?await watermarkCoverArtwork(file):file;
     const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`;
-    const headers={"Content-Type":options.contentType||file.type||"application/octet-stream"};
+    const headers={"Content-Type":options.contentType||uploadFile.type||"application/octet-stream"};
     let attempt=0;
     while(true){
       let res=null;
@@ -4565,7 +4642,7 @@ const storageAdapter={from(bucket){return {
       const controller=new AbortController();
       const timeout=setTimeout(()=>controller.abort(),60000);
       try{
-        res=await fetch(uploadUrl,{method:"POST",credentials:"include",headers,body:file,signal:controller.signal});
+        res=await fetch(uploadUrl,{method:"POST",credentials:"include",headers,body:uploadFile,signal:controller.signal});
         responseText=await res.text();
         try{j=responseText ? JSON.parse(responseText) : null;}catch(parseError){j=null;}
       }catch(fetchError){
@@ -6109,10 +6186,11 @@ async function openLabelArtistWorkspace(artistId,artistName){
 }
 
 async function uploadLabelWorkspaceFile(bucket,artistUserId,file){
-  const safeName=String(file.name||'file').replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100);
+  const uploadFile=bucket==='covers'?await watermarkCoverArtwork(file):file;
+  const safeName=String(uploadFile.name||'file').replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100);
   const objectPath=`${artistUserId}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
   const url=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(objectPath)}`;
-  const response=await fetch(url,{method:'POST',credentials:'include',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
+  const response=await fetch(url,{method:'POST',credentials:'include',headers:{'Content-Type':uploadFile.type||'application/octet-stream'},body:uploadFile});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||`Could not upload ${bucket} file.`);
   return `/api/storage/public/${bucket}/${objectPath.split('/').map(encodeURIComponent).join('/')}`;
@@ -6878,6 +6956,10 @@ async function uploadSong(){
 
   if(!coverFile){
     showMessage("uploadMessage","Please select cover artwork before uploading.","error");
+    return;
+  }
+  if(!["image/jpeg","image/png","image/webp"].includes(String(coverFile.type||"").toLowerCase())){
+    showMessage("uploadMessage","For song artwork, please use a JPG, PNG or WEBP image.","error");
     return;
   }
 
