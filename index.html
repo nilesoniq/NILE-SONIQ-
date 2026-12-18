@@ -1485,7 +1485,9 @@ footer{
     display:block;
   }
 
-  nav{
+  /* Only the header navigation becomes the mobile dropdown.
+     Footer navigation must remain in its normal footer layout. */
+  header nav#mainNav{
     display:none;
     position:absolute;
     left:16px;
@@ -1497,13 +1499,14 @@ footer{
     padding:8px;
     flex-direction:column;
     align-items:stretch;
+    z-index:1002;
   }
 
-  nav.open{
+  header nav#mainNav.open{
     display:flex;
   }
 
-  nav button{
+  header nav#mainNav button{
     text-align:left;
   }
 
@@ -2608,6 +2611,17 @@ footer.nile-footer{
 @media(max-width:360px){
   .nile-footer .container{width:calc(100% - 32px);}
   .nile-footer-bottom{font-size:9px;letter-spacing:.08em;}
+}
+
+
+/* Footer stays at the end of the document; its links are never a header dropdown. */
+footer.nile-footer{position:relative;display:block;clear:both;}
+footer.nile-footer .nile-footer-columns{position:static;display:grid;}
+footer.nile-footer nav.nile-footer-column{
+  position:static;display:flex;left:auto;right:auto;top:auto;
+  width:auto;height:auto;transform:none;z-index:auto;
+  background:transparent;border:0;border-radius:0;padding:0;
+  box-shadow:none;flex-direction:column;align-items:flex-start;
 }
 
 </style>
