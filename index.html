@@ -2527,6 +2527,89 @@ header{background:#090908;border-bottom:1px solid rgba(255,255,255,.09);}
   .original-voices-copy span{font-size:12px;}
 }
 
+
+/* REFINED RESPONSIVE SCALE — keep the hero typography and controls balanced on phones. */
+@media(min-width:761px){
+  .hero{padding:82px 0 42px;}
+  .hero-kicker{font-size:14px;margin-bottom:34px;}
+  .hero h1{font-size:clamp(54px,6.3vw,82px);margin-bottom:30px;}
+  .hero p{font-size:20px;line-height:1.65;margin-bottom:54px;}
+  .hero-actions{max-width:760px;gap:18px;}
+  .hero-actions .btn{min-height:76px;border-radius:22px;font-size:20px;}
+  .original-voices{margin-top:68px;}
+}
+@media(max-width:760px){
+  .hero{padding:74px 0 30px;}
+  .hero-kicker{font-size:11px;letter-spacing:.18em;margin-bottom:32px;}
+  .hero-kicker-dot{width:10px;height:10px;box-shadow:0 0 0 7px rgba(255,106,0,.13);}
+  .hero h1{font-size:clamp(38px,8.5vw,58px);line-height:1.04;margin-bottom:28px;letter-spacing:-.055em;}
+  .hero p{font-size:clamp(14px,3.8vw,18px);line-height:1.65;margin-bottom:42px;padding:0 10px;}
+  .hero-actions{max-width:100%;gap:14px;}
+  .hero-actions .btn{min-height:66px;border-radius:18px;font-size:16px;gap:14px;}
+  .original-voices{margin-top:58px;gap:16px;}
+  .original-voice-avatar,.original-voice-fallback{width:58px;height:58px;flex-basis:58px;margin-left:-12px;}
+  .original-voices-copy strong{font-size:14px;}
+  .original-voices-copy span{font-size:12px;}
+}
+@media(max-width:420px){
+  .header-inner{min-height:74px;}
+  .brand-mark{width:42px;height:42px;border-radius:13px;}
+  .brand-mark svg{width:26px;height:26px;}
+  .brand-wordmark{font-size:19px;}
+  .header-search-btn,.menu-btn{width:46px;height:46px;border-radius:13px;}
+  .header-search-btn svg{width:25px;height:25px;}
+  .menu-btn:before{width:23px;height:2px;box-shadow:0 13px 0 #aaa;transform:translateY(-6px);}
+  .hero{padding-top:62px;}
+  .hero-kicker{margin-bottom:27px;}
+  .hero h1{font-size:clamp(35px,9vw,44px);margin-bottom:24px;}
+  .hero p{font-size:14px;margin-bottom:34px;}
+  .hero-actions .btn{min-height:58px;font-size:15px;border-radius:16px;}
+  .original-voices{margin-top:48px;gap:12px;}
+  .original-voice-avatar,.original-voice-fallback{width:48px;height:48px;flex-basis:48px;margin-left:-10px;}
+  .original-voices-copy strong{font-size:12px;}
+  .original-voices-copy span{font-size:11px;}
+}
+
+/* FOOTER — recreated from the supplied reference image. */
+footer.nile-footer{
+  margin-top:68px;padding:54px 0 38px;background:#070706;
+  border-top:1px solid rgba(255,255,255,.07);color:#858585;
+}
+.nile-footer .container{width:min(1180px,calc(100% - 64px));}
+.nile-footer-brand{margin-bottom:74px;}
+.nile-footer .footer-logo{gap:16px;margin-bottom:24px;}
+.nile-footer .brand-mark{width:54px;height:54px;border-radius:16px;}
+.nile-footer .brand-mark svg{width:31px;height:31px;}
+.nile-footer .brand-wordmark{font-size:28px;}
+.nile-footer-brand p{margin:8px 0;color:#858585;font-size:17px;line-height:1.55;}
+.nile-footer-columns{display:grid;grid-template-columns:1fr 1fr;gap:44px;margin-bottom:78px;max-width:760px;}
+.nile-footer-column{display:flex;flex-direction:column;align-items:flex-start;gap:20px;}
+.nile-footer-column h3{margin:0 0 10px;color:#f0efed;font-size:17px;font-weight:750;}
+.nile-footer-column a{color:#858585;text-decoration:none;font-size:16px;line-height:1.45;transition:color .18s ease;}
+.nile-footer-column a:hover{color:#ff6a00;}
+.nile-footer-bottom{border-top:1px solid #292725;padding-top:30px;display:flex;align-items:center;justify-content:space-between;gap:18px;color:#777;font-size:12px;letter-spacing:.16em;font-weight:600;}
+.nile-footer-location{display:flex;align-items:center;gap:10px;}
+.nile-footer-location i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff6a00;}
+@media(max-width:600px){
+  footer.nile-footer{margin-top:48px;padding:42px 0 28px;}
+  .nile-footer .container{width:calc(100% - 40px);}
+  .nile-footer-brand{margin-bottom:52px;}
+  .nile-footer .footer-logo{gap:12px;margin-bottom:18px;}
+  .nile-footer .brand-mark{width:46px;height:46px;border-radius:14px;}
+  .nile-footer .brand-mark svg{width:27px;height:27px;}
+  .nile-footer .brand-wordmark{font-size:23px;}
+  .nile-footer-brand p{font-size:14px;margin:6px 0;}
+  .nile-footer-columns{gap:22px;margin-bottom:56px;}
+  .nile-footer-column{gap:17px;}
+  .nile-footer-column h3{font-size:14px;margin-bottom:7px;}
+  .nile-footer-column a{font-size:14px;}
+  .nile-footer-bottom{padding-top:22px;font-size:10px;letter-spacing:.11em;}
+}
+@media(max-width:360px){
+  .nile-footer .container{width:calc(100% - 32px);}
+  .nile-footer-bottom{font-size:9px;letter-spacing:.08em;}
+}
+
 </style>
 
 <!-- Google AdSense -->
@@ -4296,65 +4379,42 @@ class="table-wrap">
 
 <!-- FOOTER -->
 
-<footer>
+<footer class="nile-footer">
+  <div class="container">
+    <div class="nile-footer-brand">
+      <a href="#" class="logo brand-logo footer-logo" aria-label="NileSoniq home"
+        onclick="showPage('home');return false;">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" focusable="false" aria-hidden="true">
+            <path d="M9 15v10M15 10v20M21 7v26M27 12v16M33 16v8" />
+          </svg>
+        </span>
+        <span class="brand-wordmark">NILE<span>SONIQ</span></span>
+      </a>
+      <p>African music, all in one place.</p>
+      <p>Made in Uganda. Made for the world.</p>
+    </div>
 
-<div class="container">
+    <div class="nile-footer-columns">
+      <nav class="nile-footer-column" aria-label="Discover">
+        <h3>Discover</h3>
+        <a href="#" onclick="showPage('songs');return false;">Songs</a>
+        <a href="#" onclick="showPage('artists');return false;">Artists</a>
+        <a href="#" onclick="showPage('news');return false;">News</a>
+      </nav>
+      <nav class="nile-footer-column" aria-label="NileSoniq">
+        <h3>NileSoniq</h3>
+        <a href="/about" onclick="history.pushState({},'', '/about');showAbout();return false;">About us</a>
+        <a href="#" onclick="openAuthModal('artist');return false;">For artists</a>
+        <a href="/terms" onclick="history.pushState({},'', '/terms');showTerms();return false;">Terms</a>
+      </nav>
+    </div>
 
-<div class="footer-inner">
-
-<div>
-
-<div class="footer-brand">
-NILE SONIQ
-</div>
-
-<div style="font-size:12px;margin-top:5px;">
-African music, all in one place.
-</div>
-
-</div>
-
-<div class="footer-links">
-
-<a href="/about" onclick="history.pushState({},'', '/about');showAbout();return false;">
-About Us
-</a>
-
-<a href="/privacy" onclick="history.pushState({},'', '/privacy');showPrivacy();return false;">
-Privacy Policy
-</a>
-
-<a href="/information-security" onclick="history.pushState({},'', '/information-security');showDataSecurityPolicy();return false;">
-Information and Data Security Policy
-</a>
-
-<a href="/terms" onclick="history.pushState({},'', '/terms');showTerms();return false;">
-Terms &amp; Conditions
-</a>
-
-<a href="/contact" onclick="history.pushState({},'', '/contact');showContact();return false;">
-Contact
-</a>
-
-<button type="button" class="footer-admin-login" onclick="openSupportCentre()" style="padding:0;">
-Support Centre
-</button>
-
-<a href="/DMCA" onclick="history.pushState({},'', '/DMCA');showDMCA();return false;">
-DMCA
-</a>
-
-<button
-id="adminFooterLink"
-class="footer-admin hidden"
-onclick="showPage('admin')">
-Admin
-</button>
-
-</div>
-
-</div>
-</div>
+    <div class="nile-footer-bottom">
+      <span>© 2026 NILESONIQ</span>
+      <span class="nile-footer-location">PAIDHA, UGANDA <i aria-hidden="true"></i></span>
+    </div>
+  </div>
 </footer>
 
 <button id="nileAssistantLauncher" type="button" class="nile-assistant-launcher" onclick="openSupportCentre()" aria-label="Chat with NILE SONIQ ASSISTANCE">
@@ -10088,10 +10148,16 @@ function renderFeaturedArtists(){
   }).join("");
   const voices = document.getElementById("originalVoicesAvatars");
   if(voices){
-    const voicesToShow = featuredArtistsList.slice(0,4);
+    const voicesToShow = featuredArtistsList
+      .filter(artist => artist && (artist.avatar_url || artist.profile_image || artist.image_url))
+      .filter((artist,index,array) => array.findIndex(item =>
+        String(item.id || item.name || "") === String(artist.id || artist.name || "")
+      ) === index)
+      .slice(0,4);
     voices.innerHTML = voicesToShow.map((artist,index)=>{
-      const image = artist.avatar_url
-        ? '<img src="' + escapeAttribute(artist.avatar_url) + '" alt="" loading="lazy">'
+      const photo = artist.avatar_url || artist.profile_image || artist.image_url || "";
+      const image = photo
+        ? '<img src="' + escapeAttribute(photo) + '" alt="" loading="lazy">'
         : '<span>' + escapeHtml(getInitials(artist.name || "Artist")) + '</span>';
       return '<span class="original-voice-avatar" style="--voice-index:' + index + '">' + image + '</span>';
     }).join("") || '<span class="original-voice-fallback">N</span><span class="original-voice-fallback">A</span><span class="original-voice-fallback">M</span><span class="original-voice-fallback">+</span>';
