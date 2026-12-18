@@ -2450,6 +2450,83 @@ footer{
   .top-chart-skeleton:before{left:44px;top:18px;width:68px;height:68px;}
   .top-chart-skeleton:after{left:122px;top:38px;}
 }
+
+/* NILESONIQ HOMEPAGE HERO + HEADER — supplied visual reference.
+   Scoped to header and hero only; Trending and Top Charts are not modified. */
+header{background:#090908;border-bottom:1px solid rgba(255,255,255,.09);}
+.header-inner{min-height:94px;padding:0 28px;gap:22px;}
+.brand-logo{display:inline-flex;align-items:center;gap:16px;text-decoration:none;flex:0 0 auto;}
+.brand-mark{width:58px;height:58px;border-radius:17px;background:#ff6a00;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(255,106,0,.14);}
+.brand-mark svg{width:34px;height:34px;fill:none;stroke:#fff;stroke-width:3.4;stroke-linecap:round;}
+.brand-wordmark{display:inline-flex;align-items:center;color:#f7f7f7;font-size:clamp(22px,2.4vw,30px);font-weight:950;letter-spacing:-1.3px;white-space:nowrap;}
+.brand-wordmark span{color:#ff6a00;}
+.header-actions{display:flex;align-items:center;gap:14px;margin-left:auto;}
+.header-search-btn,.menu-btn{width:66px;height:66px;border:1px solid #292929;border-radius:19px;background:transparent;color:#eee;display:flex;align-items:center;justify-content:center;padding:0;}
+.header-search-btn svg{width:34px;height:34px;fill:none;stroke:#aaa;stroke-width:1.9;stroke-linecap:round;}
+.menu-btn{font-size:0;position:relative;}
+.menu-btn:before,.menu-btn:after{content:"";position:absolute;width:30px;height:3px;border-radius:3px;background:#aaa;}
+.menu-btn:before{transform:translateY(-8px);box-shadow:0 16px 0 #aaa;}
+.menu-btn:after{display:none;}
+.header-search-btn:hover,.menu-btn:hover{border-color:#555;background:#111;}
+.hero{padding:clamp(76px,10vw,145px) 0 48px;}
+.hero-box{border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;display:flex;flex-direction:column;align-items:center;text-align:center;}
+.hero-kicker{display:flex;align-items:center;justify-content:center;gap:13px;margin:0 0 48px;color:#f2b27f;font-size:clamp(12px,1.3vw,16px);font-weight:850;letter-spacing:.23em;}
+.hero-kicker-dot{width:13px;height:13px;border-radius:50%;background:#ff6a00;box-shadow:0 0 0 10px rgba(255,106,0,.13);}
+.hero h1{max-width:1000px;margin:0 0 48px;font-size:clamp(48px,8.2vw,104px);font-weight:950;line-height:.99;letter-spacing:-.065em;color:#f7f6f4;}
+.hero h1 span{color:#ff6a00;}
+.hero p{max-width:900px;margin:0 auto 82px;color:#969696;font-size:clamp(17px,2.25vw,28px);font-weight:400;line-height:1.8;}
+.hero-actions{width:100%;max-width:1000px;display:flex;flex-direction:column;gap:28px;}
+.hero-actions .btn{width:100%;min-height:108px;border-radius:28px;font-size:clamp(18px,2vw,26px);font-weight:800;display:flex;align-items:center;justify-content:center;gap:28px;}
+.hero-actions .hero-primary{background:#ff6a00;border:1px solid #ff6a00;color:#fff;box-shadow:0 14px 34px rgba(255,106,0,.12);}
+.hero-actions .hero-primary span{font-size:1.6em;font-weight:300;line-height:.7;}
+.hero-actions .hero-secondary{background:transparent;border:1px solid #333;color:#f4f4f4;}
+.hero-actions .hero-secondary span{font-size:1.45em;font-weight:400;line-height:.7;}
+.original-voices{width:100%;max-width:850px;display:flex;align-items:center;justify-content:center;gap:28px;margin:100px auto 0;text-align:left;}
+.original-voices-avatars{display:flex;align-items:center;flex:0 0 auto;}
+.original-voice-avatar,.original-voice-fallback{width:88px;height:88px;flex:0 0 88px;margin-left:-13px;border:3px solid #0a0a0a;border-radius:50%;overflow:hidden;background:#18202a;display:flex;align-items:center;justify-content:center;color:#ff8a2b;font-size:24px;font-weight:850;}
+.original-voice-avatar:first-child,.original-voice-fallback:first-child{margin-left:0;}
+.original-voice-avatar img{width:100%;height:100%;object-fit:cover;}
+.original-voice-avatar span{display:flex;width:100%;height:100%;align-items:center;justify-content:center;background:linear-gradient(145deg,#292929,#111);}
+.original-voices-copy{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.original-voices-copy strong{font-size:clamp(16px,1.7vw,23px);font-weight:800;color:#f4f4f4;white-space:nowrap;}
+.original-voices-copy span{font-size:clamp(14px,1.5vw,20px);color:#929292;}
+@media(max-width:760px){
+  .header-inner{min-height:86px;padding:0 22px;gap:12px;}
+  .brand-logo{gap:12px;}
+  .brand-mark{width:50px;height:50px;border-radius:15px;}
+  .brand-mark svg{width:30px;height:30px;}
+  .brand-wordmark{font-size:24px;letter-spacing:-1.1px;}
+  .header-actions{gap:10px;}
+  .header-search-btn,.menu-btn{width:60px;height:60px;border-radius:17px;}
+  .menu-btn{display:flex;}
+  .hero{padding:104px 0 36px;}
+  .hero-kicker{margin-bottom:42px;font-size:12px;letter-spacing:.2em;}
+  .hero h1{font-size:clamp(46px,10vw,72px);line-height:1.02;letter-spacing:-.065em;margin-bottom:48px;}
+  .hero p{font-size:clamp(16px,4.2vw,21px);line-height:1.75;margin-bottom:76px;padding:0 8px;}
+  .hero-actions{gap:20px;}
+  .hero-actions .btn{min-height:90px;border-radius:24px;font-size:19px;gap:20px;}
+  .original-voices{margin-top:96px;gap:20px;justify-content:flex-start;padding:0 8px;}
+  .original-voice-avatar,.original-voice-fallback{width:72px;height:72px;flex-basis:72px;margin-left:-15px;border-width:2px;}
+  .original-voices-copy strong{font-size:16px;}
+  .original-voices-copy span{font-size:14px;}
+}
+@media(max-width:420px){
+  .header-inner{padding:0 16px;}
+  .brand-mark{width:46px;height:46px;border-radius:14px;}
+  .brand-wordmark{font-size:21px;}
+  .header-search-btn,.menu-btn{width:52px;height:52px;border-radius:15px;}
+  .header-search-btn svg{width:29px;height:29px;}
+  .menu-btn:before{width:25px;}
+  .hero{padding-top:88px;}
+  .hero h1{font-size:clamp(42px,10.5vw,52px);}
+  .hero p{margin-bottom:62px;}
+  .hero-actions .btn{min-height:78px;border-radius:21px;font-size:17px;}
+  .original-voices{gap:13px;margin-top:78px;padding:0 2px;}
+  .original-voice-avatar,.original-voice-fallback{width:58px;height:58px;flex-basis:58px;margin-left:-13px;}
+  .original-voices-copy strong{font-size:14px;}
+  .original-voices-copy span{font-size:12px;}
+}
+
 </style>
 
 <!-- Google AdSense -->
@@ -2504,14 +2581,23 @@ html.route-pending .page {
 <header>
 <div class="header-inner">
 
-<a href="#"
-class="logo"
+<a href="#" class="logo brand-logo" aria-label="NileSoniQ home"
 onclick="showPage('home');return false;">
-NILE <span>SONIQ</span>
+  <span class="brand-mark" aria-hidden="true">
+    <svg viewBox="0 0 40 40" focusable="false" aria-hidden="true">
+      <path d="M9 15v10M15 10v20M21 7v26M27 12v16M33 16v8" />
+    </svg>
+  </span>
+  <span class="brand-wordmark">NILE<span>SONIQ</span></span>
 </a>
 
-<button class="menu-btn"
-onclick="toggleMenu()">☰</button>
+<div class="header-actions">
+<button type="button" class="header-search-btn" aria-label="Search music"
+  onclick="focusHomeSearch()" title="Search">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+</button>
+<button class="menu-btn" aria-label="Open menu" onclick="toggleMenu()">☰</button>
+</div>
 
 <nav id="mainNav">
 
@@ -2576,39 +2662,30 @@ Logout
 <div class="container">
 
 <div class="hero">
-
-<div class="hero-box">
-
-<div class="badge">
-● AFRICAN MUSIC &amp; ARTISTS
-</div>
-
-<h1>
-African music,
-<span>all in one place.</span>
-</h1>
-
-<p>
-Discover artists from Uganda and across Africa.
-Stream music, support artists and help African music reach
-the world.
-</p>
-
-<div class="hero-actions">
-
-<button class="btn btn-orange"
-onclick="document.getElementById('newReleases').scrollIntoView()">
-Browse Songs
-</button>
-
-<button class="btn btn-dark"
-onclick="openAuthModal('artist')">
-Upload Your Music
-</button>
-
-</div>
-
-</div>
+  <div class="hero-box">
+    <div class="hero-kicker"><span class="hero-kicker-dot"></span>THE SOUND OF AFRICA</div>
+    <h1>African music.<br><span>All in one place.</span></h1>
+    <p>Discover artists from Uganda and across Africa. Stream original music, support artists and help African music reach the world.</p>
+    <div class="hero-actions">
+      <button class="btn btn-orange hero-primary" type="button"
+        onclick="document.getElementById('newReleases').scrollIntoView({behavior:'smooth'})">
+        Explore music <span aria-hidden="true">→</span>
+      </button>
+      <button class="btn btn-dark hero-secondary" type="button"
+        onclick="openAuthModal('artist')">
+        Upload your music <span aria-hidden="true">↗</span>
+      </button>
+    </div>
+    <div class="original-voices" aria-label="Original voices. Real stories. From Uganda to the world.">
+      <div class="original-voices-avatars" id="originalVoicesAvatars" aria-hidden="true">
+        <span class="original-voice-fallback">N</span><span class="original-voice-fallback">A</span><span class="original-voice-fallback">M</span><span class="original-voice-fallback">+</span>
+      </div>
+      <div class="original-voices-copy">
+        <strong>Original voices. Real stories.</strong>
+        <span>From Uganda to the world.</span>
+      </div>
+    </div>
+  </div>
 </div>
 
 
@@ -8035,6 +8112,13 @@ function renderTopCharts(songs){
    FIND SONG
 ========================================================= */
 
+function focusHomeSearch(){
+  const input = document.getElementById("searchInput");
+  if(!input) return;
+  input.scrollIntoView({behavior:"smooth",block:"center"});
+  window.setTimeout(()=>input.focus({preventScroll:true}),220);
+}
+
 function findSongById(songId){
 
   const all = [
@@ -10002,6 +10086,17 @@ function renderFeaturedArtists(){
       '<button class="featured-listen" type="button" data-featured-artist-id="' + artistId + '">Listen</button>' +
       '</article>';
   }).join("");
+  const voices = document.getElementById("originalVoicesAvatars");
+  if(voices){
+    const voicesToShow = featuredArtistsList.slice(0,4);
+    voices.innerHTML = voicesToShow.map((artist,index)=>{
+      const image = artist.avatar_url
+        ? '<img src="' + escapeAttribute(artist.avatar_url) + '" alt="" loading="lazy">'
+        : '<span>' + escapeHtml(getInitials(artist.name || "Artist")) + '</span>';
+      return '<span class="original-voice-avatar" style="--voice-index:' + index + '">' + image + '</span>';
+    }).join("") || '<span class="original-voice-fallback">N</span><span class="original-voice-fallback">A</span><span class="original-voice-fallback">M</span><span class="original-voice-fallback">+</span>';
+  }
+
   targets.forEach(({track})=>{track.innerHTML=cards;track.querySelectorAll("[data-featured-artist-id]").forEach(element => {
     const openProfile = event => {
       event.stopPropagation();
