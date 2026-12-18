@@ -8252,6 +8252,75 @@ function getPlayerQueue(){
 
 
 /* =========================================================
+   NILESONIQ ONE-TIME VISITOR INTRO
+   The intro is a separate public audio asset. It is never mixed into
+   song files and is never used by downloadSongObject().
+========================================================= */
+const NILESONIQ_INTRO_URL = "/api/storage/public/audio/system/nilesoniq-intro.mp3";
+let nileSoniqIntroState = "pending"; // pending | playing | done
+let nileSoniqIntroPromise = null;
+const nileSoniqIntroAudio = new Audio(NILESONIQ_INTRO_URL);
+nileSoniqIntroAudio.preload = "auto";
+nileSoniqIntroAudio.volume = 1;
+
+function playNileSoniqIntroOnce(){
+  if(nileSoniqIntroState === "done") return Promise.resolve(true);
+  if(nileSoniqIntroState === "playing" && nileSoniqIntroPromise) return nileSoniqIntroPromise;
+
+  nileSoniqIntroState = "playing";
+  nileSoniqIntroPromise = new Promise(resolve => {
+    let settled = false;
+    const finish = successful => {
+      if(settled) return;
+      settled = true;
+      nileSoniqIntroAudio.removeEventListener("ended", onEnded);
+      nileSoniqIntroAudio.removeEventListener("error", onError);
+      if(successful) nileSoniqIntroState = "done";
+      else nileSoniqIntroState = "pending";
+      resolve(successful);
+    };
+    const onEnded = () => finish(true);
+    const onError = () => finish(false);
+
+    nileSoniqIntroAudio.addEventListener("ended", onEnded, {once:true});
+    nileSoniqIntroAudio.addEventListener("error", onError, {once:true});
+
+    try{
+      const attempt = nileSoniqIntroAudio.play();
+      if(attempt && typeof attempt.then === "function"){
+        attempt.catch(() => finish(false));
+      }
+    }catch(error){
+      finish(false);
+    }
+  });
+  return nileSoniqIntroPromise;
+}
+
+// Browsers commonly block audible autoplay. Try on arrival, then retry on
+// the visitor's first interaction. Capture phase ensures a song tap waits
+// for the intro before the song starts.
+function handleNileSoniqFirstInteraction(){
+  if(nileSoniqIntroState === "done") return;
+  playNileSoniqIntroOnce();
+}
+document.addEventListener("pointerdown", handleNileSoniqFirstInteraction, true);
+document.addEventListener("keydown", handleNileSoniqFirstInteraction, true);
+window.addEventListener("DOMContentLoaded", () => {
+  playNileSoniqIntroOnce();
+}, {once:true});
+window.addEventListener("pagehide", () => {
+  // Stop/reset if the visitor leaves and later returns through browser history.
+  nileSoniqIntroAudio.pause();
+  try{ nileSoniqIntroAudio.currentTime = 0; }catch(error){}
+  nileSoniqIntroState = "pending";
+  nileSoniqIntroPromise = null;
+});
+window.addEventListener("pageshow", event => {
+  if(event.persisted) playNileSoniqIntroOnce();
+});
+
+/* =========================================================
    MUSIC PLAYER
 ========================================================= */
 
@@ -8325,6 +8394,9 @@ async function playSong(songId){
 
   try{
 
+    // One intro per full page visit. Later songs in the same page session
+    // start directly; on a fresh visit the intro is played again once.
+    await playNileSoniqIntroOnce();
     await player.play();
 
   }catch(error){
