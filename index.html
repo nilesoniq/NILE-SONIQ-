@@ -7685,9 +7685,9 @@ async function loadTopCharts(){
       Number(song.approved) === 1 || String(song.approved).toLowerCase() === "true"
     ).slice(0,100).map(song => ({
       ...song,
-      // Display the same qualified counts that drive chart performance.
-      plays: Number(song.plays_7d || 0),
-      downloads: Number(song.downloads_7d || 0)
+      // Display lifetime totals; seven-day activity remains internal for ranking.
+      plays: Number(song.plays || 0),
+      downloads: Number(song.downloads || 0)
     }));
     topChartsPageIndex = 0;
     renderTopCharts(topChartSongs);
