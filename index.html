@@ -2624,6 +2624,26 @@ footer.nile-footer nav.nile-footer-column{
   box-shadow:none;flex-direction:column;align-items:flex-start;
 }
 
+
+/* Brand wordmark: NILE is white and SONIQ is orange in header and footer. */
+header .brand-logo .brand-wordmark,
+footer.nile-footer .brand-logo .brand-wordmark{color:#f7f7f7!important;}
+header .brand-logo .brand-wordmark span,
+footer.nile-footer .brand-logo .brand-wordmark span{color:#ff6a00!important;}
+footer.nile-footer .nile-footer-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px;}
+footer.nile-footer .nile-footer-column{display:flex;flex-direction:column;align-items:flex-start;gap:18px;}
+footer.nile-footer .nile-footer-column h3{margin:0 0 12px;color:#f3f3f3;}
+footer.nile-footer .nile-footer-column a,
+footer.nile-footer .nile-footer-column button{color:#858585;text-decoration:none;text-align:left;font:inherit;}
+footer.nile-footer .nile-footer-column a:hover,
+footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
+@media(max-width:600px){
+  footer.nile-footer .nile-footer-columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;}
+  footer.nile-footer .nile-footer-column{gap:14px;}
+  footer.nile-footer .nile-footer-column a,
+  footer.nile-footer .nile-footer-column button{font-size:14px;}
+}
+
 </style>
 
 <!-- Google AdSense -->
@@ -4416,11 +4436,19 @@ class="table-wrap">
         <a href="#" onclick="showPage('artists');return false;">Artists</a>
         <a href="#" onclick="showPage('news');return false;">News</a>
       </nav>
-      <nav class="nile-footer-column" aria-label="NileSoniq">
+
+      <nav class="nile-footer-column" aria-label="NileSoniq information and policies">
         <h3>NileSoniq</h3>
         <a href="/about" onclick="history.pushState({},'', '/about');showAbout();return false;">About us</a>
         <a href="#" onclick="openAuthModal('artist');return false;">For artists</a>
-        <a href="/terms" onclick="history.pushState({},'', '/terms');showTerms();return false;">Terms</a>
+        <a href="/privacy" onclick="history.pushState({},'', '/privacy');showPrivacy();return false;">Privacy Policy</a>
+        <a href="/information-security" onclick="history.pushState({},'', '/information-security');showDataSecurityPolicy();return false;">Information and Data Security Policy</a>
+        <a href="/terms" onclick="history.pushState({},'', '/terms');showTerms();return false;">Terms &amp; Conditions</a>
+        <a href="/contact" onclick="history.pushState({},'', '/contact');showContact();return false;">Contact</a>
+        <a href="/DMCA" onclick="history.pushState({},'', '/DMCA');showDMCA();return false;">DMCA Policy</a>
+        <a href="/DMCA" onclick="history.pushState({},'', '/DMCA');showDMCA();return false;">Copyright Policy</a>
+        <a href="#" onclick="openSupportCentre();return false;">Support Centre</a>
+        <button id="adminFooterLink" class="footer-admin hidden" type="button" onclick="showPage('admin')">Admin</button>
       </nav>
     </div>
 
