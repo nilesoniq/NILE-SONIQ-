@@ -27,10 +27,10 @@
 })();
 </script>
 
-<title>NileSoniQ — African Music Streaming, Artists &amp; Discovery</title>
+<title>NileSoniq | African Music Streaming, Artists &amp; Discovery</title>
 
 <meta name="description"
-content="NileSoniQ connects African artists and listeners through music streaming, downloads, artist profiles, music discovery and entertainment news.">
+content="NileSoniq (also known as Nile Soniq) is a Ugandan African music streaming and discovery platform. Discover artists, stream and download music, explore artist profiles and read entertainment news.">
 <link rel="canonical" href="https://nilesoniq.com/">
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
 <link rel="sitemap" type="application/xml" href="https://nilesoniq.com/sitemap.xml">
@@ -40,12 +40,12 @@ content="NileSoniQ connects African artists and listeners through music streamin
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="NileSoniq">
-<meta property="og:title" content="NileSoniQ — African Music Streaming, Artists &amp; Discovery">
-<meta property="og:description" content="Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.">
+<meta property="og:title" content="NileSoniq | African Music Streaming, Artists &amp; Discovery">
+<meta property="og:description" content="NileSoniq, also known as Nile Soniq, connects African artists and listeners through music streaming, downloads, artist profiles and entertainment news.">
 <meta property="og:image" content="https://nilesoniq.com/favicon.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="NileSoniQ — African Music Streaming, Artists &amp; Discovery">
-<meta name="twitter:description" content="Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.">
+<meta name="twitter:title" content="NileSoniq | African Music Streaming, Artists &amp; Discovery">
+<meta name="twitter:description" content="NileSoniq, also known as Nile Soniq, connects African artists and listeners through music streaming, downloads, artist profiles and entertainment news.">
 <meta name="twitter:image" content="https://nilesoniq.com/favicon.png">
 
 
@@ -2383,7 +2383,29 @@ footer{
      crossorigin="anonymous"></script>
 
 <script type="application/ld+json" id="nilesoniq-website-schema">
-{"@context":"https://schema.org","@type":"WebSite","@id":"https://nilesoniq.com/#website","url":"https://nilesoniq.com/","name":"NileSoniQ","alternateName":["Nile SoniQ","NileSoniq","Nilesoniq"],"description":"NileSoniQ is an African digital music platform for artist profiles, music streaming, downloads, discovery and entertainment news.","publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}}
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://nilesoniq.com/#organization",
+      "name": "NileSoniq",
+      "alternateName": ["Nile Soniq", "NileSoniQ"],
+      "url": "https://nilesoniq.com/",
+      "description": "NileSoniq, also known as Nile Soniq, is a Ugandan African music streaming and discovery platform."
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://nilesoniq.com/#website",
+      "url": "https://nilesoniq.com/",
+      "name": "NileSoniq",
+      "alternateName": ["Nile Soniq", "NileSoniQ"],
+      "description": "Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniq.",
+      "publisher": { "@id": "https://nilesoniq.com/#organization" },
+      "inLanguage": "en"
+    }
+  ]
+}
 </script>
 
 <style>
@@ -5524,11 +5546,11 @@ async function showPage(page, updateUrl=true){
   }
 
   const pageSeo = {
-    home: ["NileSoniQ — African Music Streaming, Artists & Discovery", "Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.", "/"],
-    artists: ["African Artists | Discover Artists on NileSoniQ", "Explore African musicians and artist profiles on NileSoniQ. Discover artists, biographies and their latest approved music.", "/artists"],
-    songs: ["African Music & Songs | Listen on NileSoniQ", "Discover and listen to approved African music on NileSoniQ. Explore songs and new releases from artists across Africa.", "/songs"],
-    news: ["African Music News & Entertainment | NileSoniQ", "Read music news, artist stories and entertainment updates from Uganda and across Africa on NileSoniQ.", "/news"],
-    about: ["About NileSoniQ | African Music Discovery", "Learn about NileSoniQ, a platform connecting African artists and listeners through music discovery and streaming.", "/about"]
+    home: ["NileSoniq | African Music Streaming, Artists & Discovery", "NileSoniq (also known as Nile Soniq) is a Ugandan African music streaming and discovery platform. Discover artists, stream and download music, explore artist profiles and read entertainment news.", "/"],
+    artists: ["African Artists | Discover Artists on NileSoniq", "Explore African musicians and artist profiles on NileSoniq, also known as Nile Soniq. Discover artists, biographies and their latest approved music.", "/artists"],
+    songs: ["African Music & Songs | Listen on NileSoniq", "Discover and listen to approved African music on NileSoniq, also known as Nile Soniq. Explore songs and new releases from artists across Africa.", "/songs"],
+    news: ["African Music News & Entertainment | NileSoniq", "Read music news, artist stories and entertainment updates from Uganda and across Africa on NileSoniq, also known as Nile Soniq.", "/news"],
+    about: ["About NileSoniq | African Music Discovery", "NileSoniq, also known as Nile Soniq, is a Ugandan platform connecting African artists and listeners through music discovery, streaming and downloads.", "/about"]
   };
   if(pageSeo[page]){
     const [seoTitle, seoDescription, seoPath] = pageSeo[page];
@@ -8944,7 +8966,7 @@ function closePublicSongPage(updateUrl=true){
   document.body.style.overflow = "";
   if(updateUrl && /^\/song\//i.test(window.location.pathname)){
     window.history.pushState({page:"home"},"","/");
-    document.title = "NileSoniQ — African Music Streaming, Artists & Discovery";
+    document.title = "NileSoniq | African Music Streaming, Artists & Discovery";
   }
 }
 
@@ -9349,7 +9371,7 @@ function closeArtistProfile(){
 
   if(isShortPublicRoute()){
     window.history.pushState({},"", "/");
-    document.title = "NileSoniQ — African Music Streaming, Artists & Discovery";
+    document.title = "NileSoniq | African Music Streaming, Artists & Discovery";
     const canonical = document.querySelector('link[rel="canonical"]');
     if(canonical) canonical.href = "https://nilesoniq.com/";
     const description = document.querySelector('meta[name="description"]');
@@ -12594,8 +12616,8 @@ function closePolicyModal(){
   if((window.location.pathname.replace(/\/+$/,"" ) || "/").toLowerCase()==="/information-security"){
     window.history.replaceState({page:"home"},"","/");
     updateNilePublicPageSeo(
-      "NileSoniQ — African Music Streaming, Artists & Discovery",
-      "Discover African artists, stream and download music, explore artist profiles and read entertainment news on NileSoniQ.",
+      "NileSoniq | African Music Streaming, Artists & Discovery",
+      "NileSoniq (also known as Nile Soniq) is a Ugandan African music streaming and discovery platform. Discover artists, stream and download music, explore artist profiles and read entertainment news.",
       "/"
     );
   }
