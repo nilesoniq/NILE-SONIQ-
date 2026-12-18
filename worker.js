@@ -7840,7 +7840,29 @@ function replaceSeoHead(html, tags) {
   updated = updated.replace(/<meta\s+property=["']og:[^>]*>/gi, "");
   updated = updated.replace(/<meta\s+name=["']twitter:[^>]*>/gi, "");
   updated = updated.replace(/<script\s+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi, "");
-  return updated.replace(/<head[^>]*>/i, match => `${match}\n${tags}`);
+  const brandSchema = `<script type="application/ld+json">${JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://nilesoniq.com/#organization",
+        "name": "NileSoniq",
+        "alternateName": ["Nile Soniq", "NileSoniQ"],
+        "url": "https://nilesoniq.com/",
+        "description": "NileSoniq, also known as Nile Soniq, is a Ugandan African music streaming and discovery platform."
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://nilesoniq.com/#website",
+        "url": "https://nilesoniq.com/",
+        "name": "NileSoniq",
+        "alternateName": ["Nile Soniq", "NileSoniQ"],
+        "publisher": { "@id": "https://nilesoniq.com/#organization" },
+        "inLanguage": "en"
+      }
+    ]
+  }).replace(/</g, "\\u003c")}</script>`;
+  return updated.replace(/<head[^>]*>/i, match => `${match}\n${tags}\n${brandSchema}`);
 }
 
 // The site shell is hosted by Vercel. This Worker is routed only for SEO
@@ -7892,7 +7914,7 @@ async function artistsDirectoryPreview(request, env, url) {
   }
 
   const shell = await fetchVercelSiteShell(request, url);
-  if (!shell.ok) return new Response("NileSoniQ website temporarily unavailable", {
+  if (!shell.ok) return new Response("NileSoniq website temporarily unavailable", {
     status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
   });
 
@@ -7902,7 +7924,7 @@ async function artistsDirectoryPreview(request, env, url) {
     const location = String(a.location || "Africa").trim();
     const bio = String(a.bio || "").replace(/\s+/g, " ").trim();
     const count = Number(a.approved_song_count || 0);
-    const summary = bio || `${name} is listed on NileSoniQ, a platform for discovering African artists and music. Explore ${count} approved ${count === 1 ? "song" : "songs"}${location ? ` from ${location}` : ""}.`;
+    const summary = bio || `${name} is listed on NileSoniq, a platform for discovering African artists and music. Explore ${count} approved ${count === 1 ? "song" : "songs"}${location ? ` from ${location}` : ""}.`;
     const image = absolutePublicImage(a.avatar_url);
     return `<li class="ns-artists-card"><a href="/artist/${htmlEscape(slug)}"><img src="${htmlEscape(image)}" alt="${htmlEscape(name)} artist profile" loading="lazy"><span><strong>${htmlEscape(name)}</strong><small>${htmlEscape(location)} · ${count} ${count === 1 ? "song" : "songs"}</small><em>${htmlEscape(summary.slice(0, 220))}</em></span></a></li>`;
   }).join("");
@@ -7921,20 +7943,20 @@ async function artistsDirectoryPreview(request, env, url) {
   .ns-artists-card em{font-size:13px;line-height:1.5;color:#aaa;font-style:normal}
   .ns-artists-count{color:#999;font-size:13px;margin:0 0 18px}
   @media(max-width:600px){.ns-artists-page{padding:22px 13px 48px}}
-  </style><main class="ns-artists-page"><nav aria-label="Breadcrumb"><a href="/" style="color:#ff8a35">NileSoniQ</a> / Artists</nav><h1>Discover African Artists</h1><p class="ns-artists-intro">Explore recording artists from Uganda and across Africa. Discover artist profiles, learn about their music and find approved songs to stream and download on NileSoniQ.</p><p class="ns-artists-count">${artists.length} artist profiles</p>${artists.length ? `<ul class="ns-artists-list">${cards}</ul>` : `<p>No artist profiles are currently available.</p>`}</main>`;
+  </style><main class="ns-artists-page"><nav aria-label="Breadcrumb"><a href="/" style="color:#ff8a35">NileSoniq</a> / Artists</nav><h1>Discover African Artists</h1><p class="ns-artists-intro">Explore recording artists from Uganda and across Africa on NileSoniq, also known as Nile Soniq. Discover artist profiles, learn about their music and find approved songs to stream and download.</p><p class="ns-artists-count">${artists.length} artist profiles</p>${artists.length ? `<ul class="ns-artists-list">${cards}</ul>` : `<p>No artist profiles are currently available.</p>`}</main>`;
 
   const canonical = "https://nilesoniq.com/artists";
   const tags = [
-    `<title>Discover African Artists | NileSoniQ</title>`,
-    `<meta name="description" content="Explore ${artists.length} African artist profiles on NileSoniQ. Discover musicians from Uganda and across Africa, learn about their music and find approved songs to stream and download.">`,
+    `<title>Discover African Artists | NileSoniq</title>`,
+    `<meta name="description" content="Explore ${artists.length} African artist profiles on NileSoniq, also known as Nile Soniq. Discover musicians from Uganda and across Africa, learn about their music and find approved songs to stream and download.">`,
     `<link rel="canonical" href="${canonical}">`,
     `<meta name="robots" content="index,follow,max-image-preview:large">`,
     `<meta property="og:type" content="website">`,
-    `<meta property="og:site_name" content="NileSoniQ">`,
-    `<meta property="og:title" content="Discover African Artists | NileSoniQ">`,
-    `<meta property="og:description" content="Explore African artist profiles and discover music from Uganda and across Africa on NileSoniQ.">`,
+    `<meta property="og:site_name" content="NileSoniq">`,
+    `<meta property="og:title" content="Discover African Artists | NileSoniq">`,
+    `<meta property="og:description" content="Explore African artist profiles and discover music from Uganda and across Africa on NileSoniq.">`,
     `<meta property="og:url" content="${canonical}">`,
-    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"CollectionPage","name":"Discover African Artists","description":"Explore African artist profiles and discover music from Uganda and across Africa on NileSoniQ.","url":canonical,"mainEntity":{"@type":"ItemList","numberOfItems":artists.length,"itemListElement":artists.slice(0,100).map((a,i)=>({"@type":"ListItem","position":i+1,"name":String(a.name||"").trim(),"url":`${canonical.replace(/\/artists$/,"")}/artist/${artistSlugForShare(a.name)}`}))}}).replace(/</g,"\\u003c")}</script>`
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"CollectionPage","name":"Discover African Artists","description":"Explore African artist profiles and discover music from Uganda and across Africa on NileSoniq.","url":canonical,"mainEntity":{"@type":"ItemList","numberOfItems":artists.length,"itemListElement":artists.slice(0,100).map((a,i)=>({"@type":"ListItem","position":i+1,"name":String(a.name||"").trim(),"url":`${canonical.replace(/\/artists$/,"")}/artist/${artistSlugForShare(a.name)}`}))}}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
   const output = replaceSeoHead(await shell.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${pageHtml}`);
   return new Response(output, { status: 200, headers: {
@@ -8062,12 +8084,12 @@ async function newsSharePreview(request, env, url) {
     console.error("News view count could not be recorded:", e.message);
   }
   const shell=await fetchVercelSiteShell(request,url);
-  if(!shell.ok) return new Response("NileSoniQ website temporarily unavailable",{status:502,headers:{"Content-Type":"text/plain; charset=utf-8"}});
-  const title=String(article.title||"NileSoniQ News").trim();
+  if(!shell.ok) return new Response("NileSoniq website temporarily unavailable",{status:502,headers:{"Content-Type":"text/plain; charset=utf-8"}});
+  const title=String(article.title||"NileSoniq News").trim();
   const canonical=`https://nilesoniq.com/news/${encodeURIComponent(String(article.slug||slug))}`;
   const articleText = String(article.content || article.excerpt || "").trim();
   const articleIsIndexable = hasUsefulPublicText(articleText, 30, 180);
-  const desc=String(article.excerpt||article.content||`Read ${title} on NileSoniQ.`).replace(/\s+/g," ").trim().slice(0,155);
+  const desc=String(article.excerpt||article.content||`Read ${title} on NileSoniq.`).replace(/\s+/g," ").trim().slice(0,155);
   const image=absolutePublicImage(article.image_url);
   const published=article.published_at||article.created_at||"";
   const modified=article.updated_at||published;
@@ -8096,16 +8118,16 @@ async function newsSharePreview(request, env, url) {
   .ns-news-brand{color:#777;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
   @media(max-width:640px){.ns-news-article-wrap{padding:18px 12px 48px}.ns-news-breadcrumb{margin:0 7px 16px}.ns-news-article{border-radius:18px}.ns-news-article-head{padding:25px 21px 21px}.ns-news-title{font-size:clamp(27px,8vw,36px);line-height:1.16}.ns-news-meta{font-size:13px;margin-top:15px}.ns-news-hero{padding:18px 18px 0}.ns-news-hero img{aspect-ratio:4/3;max-height:430px;border-radius:12px}.ns-news-body{padding:23px 21px 30px;font-size:17px;line-height:1.82}.ns-news-excerpt{font-size:18px;line-height:1.6;margin-bottom:21px;padding-bottom:19px}.ns-news-footer{align-items:flex-start;flex-direction:column}}
   </style>
-  <main class="ns-news-article-wrap"><nav class="ns-news-breadcrumb" aria-label="Breadcrumb"><a href="/">NileSoniQ</a><span>›</span><a href="/news">News</a><span>›</span><span>Article</span></nav>
+  <main class="ns-news-article-wrap"><nav class="ns-news-breadcrumb" aria-label="Breadcrumb"><a href="/">NileSoniq</a><span>›</span><a href="/news">News</a><span>›</span><span>Article</span></nav>
   <article class="ns-news-article" itemscope itemtype="https://schema.org/NewsArticle">
-    <header class="ns-news-article-head"><div class="ns-news-kicker">NileSoniQ News</div><h1 class="ns-news-title" itemprop="headline">${htmlEscape(title)}</h1><div class="ns-news-meta">${published?`<time itemprop="datePublished" datetime="${htmlEscape(published)}">${htmlEscape(String(published).slice(0,10))}</time>`:""}<span class="ns-news-meta-dot" aria-hidden="true"></span><span>News &amp; Entertainment</span></div></header>
+    <header class="ns-news-article-head"><div class="ns-news-kicker">NileSoniq News</div><h1 class="ns-news-title" itemprop="headline">${htmlEscape(title)}</h1><div class="ns-news-meta">${published?`<time itemprop="datePublished" datetime="${htmlEscape(published)}">${htmlEscape(String(published).slice(0,10))}</time>`:""}<span class="ns-news-meta-dot" aria-hidden="true"></span><span>News &amp; Entertainment</span></div></header>
     ${article.image_url?`<figure class="ns-news-hero"><img itemprop="image" src="${htmlEscape(image)}" alt="${htmlEscape(title)}" fetchpriority="high"></figure>`:""}
     <div class="ns-news-body">${article.excerpt?`<p class="ns-news-excerpt" itemprop="description">${htmlEscape(article.excerpt)}</p>`:""}<div class="ns-news-copy" itemprop="articleBody">${content}</div>
-      <footer class="ns-news-footer"><a class="ns-news-back" href="/news">← Back to all news</a><span class="ns-news-brand">NileSoniQ · African stories</span></footer>
+      <footer class="ns-news-footer"><a class="ns-news-back" href="/news">← Back to all news</a><span class="ns-news-brand">NileSoniq · African stories</span></footer>
     </div>
   </article></main>`;
-  const schema={"@context":"https://schema.org","@type":"NewsArticle","headline":title,"description":desc,"image":article.image_url?[image]:undefined,"datePublished":published||undefined,"dateModified":modified||undefined,"mainEntityOfPage":canonical,"publisher":{"@type":"Organization","name":"NileSoniQ","url":"https://nilesoniq.com/"}};
-  const tags=[`<title>${htmlEscape(title)} | NileSoniQ News</title>`,`<meta name="description" content="${htmlEscape(desc)}">`,`<link rel="canonical" href="${htmlEscape(canonical)}">`,`<meta name="robots" content="${articleIsIndexable ? "index,follow,max-image-preview:large" : "noindex,follow"}">`,`<meta property="og:type" content="article">`,`<meta property="og:site_name" content="NileSoniQ">`,`<meta property="og:title" content="${htmlEscape(title)}">`,`<meta property="og:description" content="${htmlEscape(desc)}">`,`<meta property="og:url" content="${htmlEscape(canonical)}">`,`<meta property="og:image" content="${htmlEscape(image)}">`,`<meta name="twitter:card" content="summary_large_image">`,`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`].join("\n");
+  const schema={"@context":"https://schema.org","@type":"NewsArticle","headline":title,"description":desc,"image":article.image_url?[image]:undefined,"datePublished":published||undefined,"dateModified":modified||undefined,"mainEntityOfPage":canonical,"publisher":{"@type":"Organization","name":"NileSoniq","url":"https://nilesoniq.com/"}};
+  const tags=[`<title>${htmlEscape(title)} | NileSoniq News</title>`,`<meta name="description" content="${htmlEscape(desc)}">`,`<link rel="canonical" href="${htmlEscape(canonical)}">`,`<meta name="robots" content="${articleIsIndexable ? "index,follow,max-image-preview:large" : "noindex,follow"}">`,`<meta property="og:type" content="article">`,`<meta property="og:site_name" content="NileSoniq">`,`<meta property="og:title" content="${htmlEscape(title)}">`,`<meta property="og:description" content="${htmlEscape(desc)}">`,`<meta property="og:url" content="${htmlEscape(canonical)}">`,`<meta property="og:image" content="${htmlEscape(image)}">`,`<meta name="twitter:card" content="summary_large_image">`,`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`].join("\n");
   let output=replaceSeoHead(await shell.text(),tags);
   output=output.replace(/<body([^>]*)>/i,`<body$1>${articleHtml}`);
   return new Response(output,{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=300","X-Robots-Tag":articleIsIndexable?"index, follow":"noindex, follow"}});
