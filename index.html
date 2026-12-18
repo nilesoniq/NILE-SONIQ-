@@ -2376,6 +2376,80 @@ footer{
     transform:none !important;
   }
 }
+/* HOMEPAGE TOP CHARTS — reference-matched ranked list */
+#topCharts.top-charts-section{padding-top:30px;padding-bottom:30px;}
+.top-charts-panel{
+  width:100%;padding:32px 28px 28px;border:1px solid #302b27;border-radius:32px;
+  background:#171310;box-shadow:0 10px 28px rgba(0,0,0,.14);
+}
+.top-charts-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:34px;}
+.top-charts-eyebrow{display:block;color:#f0782b;font-size:12px;font-weight:850;letter-spacing:.24em;margin-bottom:10px;}
+.top-charts-heading h2{font-size:clamp(27px,4vw,38px);font-weight:500;line-height:1.15;letter-spacing:-.045em;color:#f7f5f2;}
+.top-charts-next{
+  flex:0 0 46px;width:46px;height:46px;border:0;border-radius:50%;background:transparent;
+  color:#f2a66c;font-size:38px;font-weight:300;line-height:1;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;transition:background .18s ease,transform .18s ease;
+}
+.top-charts-next:hover{background:rgba(255,255,255,.06);transform:translateX(3px);}
+.top-charts-next:disabled{opacity:.35;cursor:default;transform:none;}
+.top-charts-list{display:flex;flex-direction:column;}
+.top-chart-row{
+  min-height:121px;display:grid;grid-template-columns:46px 80px minmax(0,1fr) 60px;
+  align-items:center;column-gap:18px;padding:14px 0;border-bottom:1px solid #302a26;
+}
+.top-chart-row:last-child{border-bottom:0;}
+.top-chart-rank{color:#aaa39d;font-size:15px;font-weight:400;font-variant-numeric:tabular-nums;}
+.top-chart-cover{
+  display:block;width:80px;height:80px;flex:0 0 80px;overflow:hidden;border-radius:15px;background:#24201d;
+  border:1px solid rgba(255,255,255,.06);cursor:pointer;
+}
+.top-chart-cover img{display:block;width:100%;height:100%;object-fit:cover;}
+.top-chart-cover-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#ff8a2b;font-size:30px;}
+.top-chart-info{min-width:0;display:flex;flex-direction:column;gap:5px;}
+.top-chart-title,.top-chart-artist{
+  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.top-chart-title{color:#f5f2ef;font-size:16px;font-weight:750;line-height:1.3;}
+.top-chart-artist{color:#aaa39d;font-size:13px;font-weight:400;line-height:1.35;}
+.top-chart-play{
+  width:60px;height:60px;border:0;border-radius:50%;background:#211e1b;color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:19px;padding-left:3px;
+  cursor:pointer;transition:background .18s ease,transform .18s ease;
+}
+.top-chart-play:hover{background:#302a25;transform:scale(1.05);}
+.top-chart-play.is-playing{color:#ff8a2b;}
+.top-chart-empty{padding:28px 8px;color:#aaa39d;text-align:center;}
+.top-chart-skeleton{height:121px;border-bottom:1px solid #302a26;position:relative;}
+.top-chart-skeleton:last-child{border-bottom:0;}
+.top-chart-skeleton:before{content:"";position:absolute;left:64px;top:20px;width:80px;height:80px;border-radius:15px;background:#24201d;}
+.top-chart-skeleton:after{content:"";position:absolute;left:164px;right:8px;top:44px;height:12px;border-radius:8px;background:#24201d;box-shadow:0 23px 0 -1px #201c19;}
+@media(max-width:600px){
+  #topCharts.top-charts-section{padding-top:24px;padding-bottom:24px;}
+  .top-charts-panel{padding:28px 22px 24px;border-radius:30px;}
+  .top-charts-heading{margin-bottom:28px;}
+  .top-charts-eyebrow{font-size:11px;letter-spacing:.22em;margin-bottom:9px;}
+  .top-charts-heading h2{font-size:32px;}
+  .top-charts-next{width:40px;height:40px;flex-basis:40px;font-size:36px;}
+  .top-chart-row{min-height:121px;grid-template-columns:48px 80px minmax(0,1fr) 58px;column-gap:16px;padding:14px 0;}
+  .top-chart-rank{font-size:14px;}
+  .top-chart-cover{width:80px;height:80px;flex-basis:80px;border-radius:15px;}
+  .top-chart-title{font-size:15px;}
+  .top-chart-artist{font-size:12px;}
+  .top-chart-play{width:58px;height:58px;font-size:18px;}
+  .top-chart-skeleton:before{left:64px;}
+  .top-chart-skeleton:after{left:160px;}
+}
+@media(max-width:390px){
+  .top-charts-panel{padding-left:16px;padding-right:16px;}
+  .top-chart-row{grid-template-columns:34px 68px minmax(0,1fr) 48px;column-gap:10px;min-height:105px;}
+  .top-chart-cover{width:68px;height:68px;flex-basis:68px;border-radius:13px;}
+  .top-chart-play{width:48px;height:48px;font-size:16px;}
+  .top-chart-title{font-size:14px;}
+  .top-chart-artist{font-size:11px;}
+  .top-chart-skeleton{height:105px;}
+  .top-chart-skeleton:before{left:44px;top:18px;width:68px;height:68px;}
+  .top-chart-skeleton:after{left:122px;top:38px;}
+}
 </style>
 
 <!-- Google AdSense -->
@@ -3142,80 +3216,7 @@ function toggleArtistKycForm(buttonId='toggleArtistKycForm'){
    for(const n of ['notify_payment','notify_subscription','notify_reports','notify_news'])contactForm.elements[n].checked=c[n]!==0;
  }catch(e){document.getElementById('identityStatus').textContent=e.message;}}
  async function loadReviews(){const d=await api('/api/admin/kyc');const box=document.getElementById('adminKycReviewList');box.innerHTML='';if(!d.applications.length){box.textContent='No KYC applications yet.';return;}d.applications.forEach(a=>{const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #333';const title=document.createElement('strong');title.textContent=`${a.legal_name} — ${a.account_type} (${a.status})`;const meta=document.createElement('p');meta.textContent=`${a.email||a.user_id} • ${a.account_type} • ${a.country||''} • ${a.document_type||'Document type not recorded'}${a.document_number?' • ID number: '+a.document_number:''}`;const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap';const view=document.createElement('button');view.type='button';view.className='btn';view.textContent='View ID front, back & selfie';view.onclick=async()=>{try{const files=await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/files`);if(!files.files.length){alert('No documents found.');return;}const w=window.open('','_blank');if(w){w.document.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>KYC documents</title><style>body{font:16px Arial,sans-serif;background:#111;color:#fff;padding:16px}section{margin:0 auto 24px;max-width:900px}img{display:block;max-width:100%;height:auto;border:1px solid #555;border-radius:8px}h2{font-size:18px}
-/* HOMEPAGE TOP CHARTS — reference-matched ranked list */
-#topCharts.top-charts-section{padding-top:30px;padding-bottom:30px;}
-.top-charts-panel{
-  width:100%;padding:32px 28px 28px;border:1px solid #302b27;border-radius:32px;
-  background:#171310;box-shadow:0 10px 28px rgba(0,0,0,.14);
-}
-.top-charts-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:34px;}
-.top-charts-eyebrow{display:block;color:#f0782b;font-size:12px;font-weight:850;letter-spacing:.24em;margin-bottom:10px;}
-.top-charts-heading h2{font-size:clamp(27px,4vw,38px);font-weight:500;line-height:1.15;letter-spacing:-.045em;color:#f7f5f2;}
-.top-charts-next{
-  flex:0 0 46px;width:46px;height:46px;border:0;border-radius:50%;background:transparent;
-  color:#f2a66c;font-size:38px;font-weight:300;line-height:1;display:flex;align-items:center;justify-content:center;
-  cursor:pointer;transition:background .18s ease,transform .18s ease;
-}
-.top-charts-next:hover{background:rgba(255,255,255,.06);transform:translateX(3px);}
-.top-charts-next:disabled{opacity:.35;cursor:default;transform:none;}
-.top-charts-list{display:flex;flex-direction:column;}
-.top-chart-row{
-  min-height:121px;display:grid;grid-template-columns:46px 80px minmax(0,1fr) 60px;
-  align-items:center;column-gap:18px;padding:14px 0;border-bottom:1px solid #302a26;
-}
-.top-chart-row:last-child{border-bottom:0;}
-.top-chart-rank{color:#aaa39d;font-size:15px;font-weight:400;font-variant-numeric:tabular-nums;}
-.top-chart-cover{
-  display:block;width:80px;height:80px;flex:0 0 80px;overflow:hidden;border-radius:15px;background:#24201d;
-  border:1px solid rgba(255,255,255,.06);cursor:pointer;
-}
-.top-chart-cover img{display:block;width:100%;height:100%;object-fit:cover;}
-.top-chart-cover-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#ff8a2b;font-size:30px;}
-.top-chart-info{min-width:0;display:flex;flex-direction:column;gap:5px;}
-.top-chart-title,.top-chart-artist{
-  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.top-chart-title{color:#f5f2ef;font-size:16px;font-weight:750;line-height:1.3;}
-.top-chart-artist{color:#aaa39d;font-size:13px;font-weight:400;line-height:1.35;}
-.top-chart-play{
-  width:60px;height:60px;border:0;border-radius:50%;background:#211e1b;color:#fff;
-  display:flex;align-items:center;justify-content:center;font-size:19px;padding-left:3px;
-  cursor:pointer;transition:background .18s ease,transform .18s ease;
-}
-.top-chart-play:hover{background:#302a25;transform:scale(1.05);}
-.top-chart-play.is-playing{color:#ff8a2b;}
-.top-chart-empty{padding:28px 8px;color:#aaa39d;text-align:center;}
-.top-chart-skeleton{height:121px;border-bottom:1px solid #302a26;position:relative;}
-.top-chart-skeleton:last-child{border-bottom:0;}
-.top-chart-skeleton:before{content:"";position:absolute;left:64px;top:20px;width:80px;height:80px;border-radius:15px;background:#24201d;}
-.top-chart-skeleton:after{content:"";position:absolute;left:164px;right:8px;top:44px;height:12px;border-radius:8px;background:#24201d;box-shadow:0 23px 0 -1px #201c19;}
-@media(max-width:600px){
-  #topCharts.top-charts-section{padding-top:24px;padding-bottom:24px;}
-  .top-charts-panel{padding:28px 22px 24px;border-radius:30px;}
-  .top-charts-heading{margin-bottom:28px;}
-  .top-charts-eyebrow{font-size:11px;letter-spacing:.22em;margin-bottom:9px;}
-  .top-charts-heading h2{font-size:32px;}
-  .top-charts-next{width:40px;height:40px;flex-basis:40px;font-size:36px;}
-  .top-chart-row{min-height:121px;grid-template-columns:48px 80px minmax(0,1fr) 58px;column-gap:16px;padding:14px 0;}
-  .top-chart-rank{font-size:14px;}
-  .top-chart-cover{width:80px;height:80px;flex-basis:80px;border-radius:15px;}
-  .top-chart-title{font-size:15px;}
-  .top-chart-artist{font-size:12px;}
-  .top-chart-play{width:58px;height:58px;font-size:18px;}
-  .top-chart-skeleton:before{left:64px;}
-  .top-chart-skeleton:after{left:160px;}
-}
-@media(max-width:390px){
-  .top-charts-panel{padding-left:16px;padding-right:16px;}
-  .top-chart-row{grid-template-columns:34px 68px minmax(0,1fr) 48px;column-gap:10px;min-height:105px;}
-  .top-chart-cover{width:68px;height:68px;flex-basis:68px;border-radius:13px;}
-  .top-chart-play{width:48px;height:48px;font-size:16px;}
-  .top-chart-title{font-size:14px;}
-  .top-chart-artist{font-size:11px;}
-  .top-chart-skeleton{height:105px;}
-  .top-chart-skeleton:before{left:44px;top:18px;width:68px;height:68px;}
-  .top-chart-skeleton:after{left:122px;top:38px;}
-}
+
 
 </style></head><body><h1>KYC documents</h1></body></html>');const labels={identity_front:'Front of ID',identity_back:'Back of ID',selfie:'Selfie'};files.files.forEach(f=>{const section=w.document.createElement('section');const heading=w.document.createElement('h2');heading.textContent=labels[f.kind]||f.kind;section.append(heading);if(f.content_type==='application/pdf'){const frame=w.document.createElement('iframe');frame.src=f.data_url;frame.style='width:100%;height:80vh;border:0';section.append(frame);}else{const img=w.document.createElement('img');img.src=f.data_url;img.alt=labels[f.kind]||f.kind;section.append(img);}w.document.body.append(section);});}}catch(e){alert(e.message)}};actions.append(view);if(String(a.status||'').toLowerCase()==='approved'){const approved=document.createElement('span');approved.className='status approved';approved.textContent='APPROVED';actions.append(approved);}else{[['approve','Approve'],['request_info','Request more info'],['reject','Reject']].forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-orange';b.textContent=l;b.onclick=async()=>{const note=prompt('Reviewer note (optional):')||'';try{await api(`/api/admin/kyc/${encodeURIComponent(a.id)}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:v,note})});await loadReviews();}catch(e){alert(e.message)}};actions.append(b)});}item.append(title,meta,actions);box.append(item)});}
  window.loadNileSoniqIdentityProfile=load;window.loadNileSoniqKycReviews=loadReviews;
