@@ -7862,6 +7862,86 @@ function notFoundHtml() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,follow"><title>Page not found | NileSoniq</title><meta name="description" content="The requested NileSoniq page could not be found."></head><body style="font-family:Arial,sans-serif;max-width:680px;margin:12vh auto;padding:24px;line-height:1.6"><h1>Page not found</h1><p>This artist or song page may have been removed, or its link may be incorrect.</p><p><a href="https://nilesoniq.com/">Return to NileSoniq</a></p></body></html>`;
 }
 
+async function artistsDirectoryPreview(request, env, url) {
+  if (request.method !== "GET" || !/^\/artists\/?$/i.test(url.pathname)) return null;
+  let artists = [];
+  try {
+    const result = await env.DB.prepare(`
+      SELECT a.id, a.user_id, a.name, a.bio, a.avatar_url, a.location, a.created_at,
+        (SELECT COUNT(*) FROM songs s
+          WHERE s.approved = 1
+            AND (CAST(s.artist_id AS TEXT)=CAST(a.id AS TEXT)
+              OR (a.user_id IS NOT NULL AND CAST(s.artist_id AS TEXT)=CAST(a.user_id AS TEXT))
+              OR lower(trim(COALESCE(s.artist,'')))=lower(trim(a.name)))
+            AND NOT EXISTS (SELECT 1 FROM copyright_removals cr
+              WHERE cr.content_type='song' AND cr.content_id=s.id)
+        ) AS approved_song_count
+      FROM artists a
+      WHERE COALESCE(TRIM(a.name),'') <> ''
+        AND NOT EXISTS (SELECT 1 FROM copyright_removals cr
+          WHERE cr.content_type='artist' AND (cr.content_id=a.id OR cr.content_id=a.user_id))
+      ORDER BY a.name COLLATE NOCASE
+      LIMIT 1000
+    `).all();
+    artists = result.results || [];
+  } catch (e) {
+    console.error("Artists directory SEO lookup failed:", e.message);
+    return new Response("Artists directory temporarily unavailable", {
+      status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+    });
+  }
+
+  const shell = await fetchVercelSiteShell(request, url);
+  if (!shell.ok) return new Response("NileSoniQ website temporarily unavailable", {
+    status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+  });
+
+  const cards = artists.map(a => {
+    const name = String(a.name || "").trim();
+    const slug = artistSlugForShare(name);
+    const location = String(a.location || "Africa").trim();
+    const bio = String(a.bio || "").replace(/\s+/g, " ").trim();
+    const count = Number(a.approved_song_count || 0);
+    const summary = bio || `${name} is listed on NileSoniQ, a platform for discovering African artists and music. Explore ${count} approved ${count === 1 ? "song" : "songs"}${location ? ` from ${location}` : ""}.`;
+    const image = absolutePublicImage(a.avatar_url);
+    return `<li class="ns-artists-card"><a href="/artist/${htmlEscape(slug)}"><img src="${htmlEscape(image)}" alt="${htmlEscape(name)} artist profile" loading="lazy"><span><strong>${htmlEscape(name)}</strong><small>${htmlEscape(location)} · ${count} ${count === 1 ? "song" : "songs"}</small><em>${htmlEscape(summary.slice(0, 220))}</em></span></a></li>`;
+  }).join("");
+
+  const pageHtml = `<style>
+  .ns-artists-page{max-width:1120px;margin:0 auto;padding:36px 20px 70px;color:#f5f5f5;font-family:Arial,sans-serif}
+  .ns-artists-page h1{font-size:clamp(30px,5vw,44px);margin:0 0 10px;color:#fff}
+  .ns-artists-intro{max-width:780px;color:#bbb;line-height:1.75;margin:0 0 26px}
+  .ns-artists-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:13px;list-style:none;padding:0}
+  .ns-artists-card{background:#151515;border:1px solid #303030;border-radius:14px;overflow:hidden}
+  .ns-artists-card a{display:flex;align-items:flex-start;gap:14px;padding:14px;color:inherit;text-decoration:none}
+  .ns-artists-card img{width:66px;height:66px;flex:0 0 66px;object-fit:cover;border-radius:50%;background:#242424}
+  .ns-artists-card span{display:grid;gap:5px;min-width:0}
+  .ns-artists-card strong{font-size:17px;color:#fff}
+  .ns-artists-card small{color:#ff9a4d;font-size:12px}
+  .ns-artists-card em{font-size:13px;line-height:1.5;color:#aaa;font-style:normal}
+  .ns-artists-count{color:#999;font-size:13px;margin:0 0 18px}
+  @media(max-width:600px){.ns-artists-page{padding:22px 13px 48px}}
+  </style><main class="ns-artists-page"><nav aria-label="Breadcrumb"><a href="/" style="color:#ff8a35">NileSoniQ</a> / Artists</nav><h1>Discover African Artists</h1><p class="ns-artists-intro">Explore recording artists from Uganda and across Africa. Discover artist profiles, learn about their music and find approved songs to stream and download on NileSoniQ.</p><p class="ns-artists-count">${artists.length} artist profiles</p>${artists.length ? `<ul class="ns-artists-list">${cards}</ul>` : `<p>No artist profiles are currently available.</p>`}</main>`;
+
+  const canonical = "https://nilesoniq.com/artists";
+  const tags = [
+    `<title>Discover African Artists | NileSoniQ</title>`,
+    `<meta name="description" content="Explore ${artists.length} African artist profiles on NileSoniQ. Discover musicians from Uganda and across Africa, learn about their music and find approved songs to stream and download.">`,
+    `<link rel="canonical" href="${canonical}">`,
+    `<meta name="robots" content="index,follow,max-image-preview:large">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="NileSoniQ">`,
+    `<meta property="og:title" content="Discover African Artists | NileSoniQ">`,
+    `<meta property="og:description" content="Explore African artist profiles and discover music from Uganda and across Africa on NileSoniQ.">`,
+    `<meta property="og:url" content="${canonical}">`,
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"CollectionPage","name":"Discover African Artists","description":"Explore African artist profiles and discover music from Uganda and across Africa on NileSoniQ.","url":canonical,"mainEntity":{"@type":"ItemList","numberOfItems":artists.length,"itemListElement":artists.slice(0,100).map((a,i)=>({"@type":"ListItem","position":i+1,"name":String(a.name||"").trim(),"url":`${canonical.replace(/\/artists$/,"")}/artist/${artistSlugForShare(a.name)}`}))}}).replace(/</g,"\\u003c")}</script>`
+  ].join("\n");
+  const output = replaceSeoHead(await shell.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${pageHtml}`);
+  return new Response(output, { status: 200, headers: {
+    "Content-Type":"text/html; charset=utf-8", "Cache-Control":"public, max-age=300", "X-Robots-Tag":"index, follow"
+  }});
+}
+
 async function artistSharePreview(request, env, url) {
   if (request.method !== "GET" || !/^\/artist\/[^/]+\/?$/i.test(url.pathname)) return null;
   let requestedSlug = "";
@@ -7915,7 +7995,7 @@ async function artistSharePreview(request, env, url) {
   const name = String(artist.name || "Artist").trim();
   const title = `${name} | Artist Profile on NileSoniq`;
   const bio = String(artist.bio || "").replace(/\s+/g, " ").trim();
-  const artistIsIndexable = hasUsefulPublicText(bio, 16, 100);
+  const artistIsIndexable = hasUsefulPublicText(bio, 16, 100) || artistSongs.length > 0;
   const description = (bio || `Discover music, songs and the latest releases by ${name} on NileSoniq.`).slice(0, 155);
   const canonical = `https://nilesoniq.com/artist/${artistSlugForShare(name)}`;
   const image = absolutePublicImage(artist.avatar_url);
@@ -7991,7 +8071,7 @@ async function newsSharePreview(request, env, url) {
   const image=absolutePublicImage(article.image_url);
   const published=article.published_at||article.created_at||"";
   const modified=article.updated_at||published;
-  const content=htmlEscape(article.content||article.excerpt||"").replace(/\\r?\\n/g,"<br>");
+  const content=htmlEscape(article.content||article.excerpt||"").replace(/\r?\n/g,"<br>");
   const articleHtml=`<style>
   .ns-news-article-wrap{max-width:1040px;margin:0 auto;padding:34px 22px 72px;color:#f7f7f7;font-family:Arial,sans-serif}
   .ns-news-breadcrumb{display:flex;align-items:center;gap:9px;margin:0 0 24px;color:#929292;font-size:13px;letter-spacing:.02em}
@@ -8057,7 +8137,12 @@ async function dynamicSitemap(request, env, url) {
       const slug = artistSlugForShare(a.name);
       if (artistSlugs.has(slug)) continue;
       artistSlugs.add(slug);
-      if (hasUsefulPublicText(a.bio, 16, 100)) add(`/artist/${slug}`, a.created_at);
+      const hasApprovedSongs = (songs.results || []).some(song =>
+        String(song.artist_id || "") === String(a.id || "") ||
+        (a.user_id && String(song.artist_id || "") === String(a.user_id)) ||
+        String(song.artist || "").trim().toLowerCase() === String(a.name || "").trim().toLowerCase()
+      );
+      if (hasUsefulPublicText(a.bio, 16, 100) || hasApprovedSongs) add(`/artist/${slug}`, a.created_at);
     }
     // Match song-page robots metadata: only songs with a substantive
     // user-provided description are included in the public sitemap.
@@ -8559,6 +8644,9 @@ export default {
         });
       } else if (path === "/sitemap.xml") {
         response = await dynamicSitemap(request, env, url);
+        if (!response) response = error("Method not allowed", 405);
+      } else if (path === "/artists") {
+        response = await artistsDirectoryPreview(request, env, url);
         if (!response) response = error("Method not allowed", 405);
       } else if (path.startsWith("/artist/")) {
         response = await artistSharePreview(request, env, url);
