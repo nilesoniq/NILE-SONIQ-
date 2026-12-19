@@ -8836,16 +8836,22 @@ async function recordPublicVisitorEvent(request, env) {
       isNewVisitorId = true;
     }
     await ensureSiteVisitorAnalyticsSchema(env);
+    if (!env.DB || typeof env.DB.prepare !== 'function') {
+      throw new Error('D1 database binding env.DB is unavailable');
+    }
     await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at)
       VALUES (?, ?, ?, datetime('now'))`).bind(crypto.randomUUID(), visitorKey, pagePath).run();
-    await env.DB.prepare(`DELETE FROM site_visitor_events WHERE datetime(visited_at) < datetime('now', '-400 days')`).run();
+    // Run retention cleanup occasionally rather than issuing a DELETE for every page view.
+    if (Math.random() < 0.01) {
+      await env.DB.prepare(`DELETE FROM site_visitor_events WHERE datetime(visited_at) < datetime('now', '-400 days')`).run();
+    }
     const headers = {'Cache-Control':'no-store'};
     if (isNewVisitorId) headers['Set-Cookie'] = `ns_vid=${visitorKey}; Path=/; Max-Age=31536000; Secure; SameSite=Lax; HttpOnly`;
     return json({ success: true, recorded: true, page_view: true }, 200, headers);
   } catch (e) {
     console.error('Public visitor event could not be recorded:', e?.message || e);
     // Analytics must never block normal website use.
-    return json({ success: false, recorded: false });
+    return json({ success: false, recorded: false, error: 'Visitor analytics temporarily unavailable' }, 503);
   }
 }
 
