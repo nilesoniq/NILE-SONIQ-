@@ -443,7 +443,7 @@ async function adminReferralRoute(request, env, path) {
     }
   }
 
-  const founderAdminRemoveMatch = path.match(/^\\/api\\/admin\\/referrals\\/founder\\/admins\\/([A-Za-z0-9_-]+)$/);
+  const founderAdminRemoveMatch = path.match(/^\/api\/admin\/referrals\/founder\/admins\/([A-Za-z0-9_-]+)$/);
   if (request.method === 'DELETE' && founderAdminRemoveMatch) {
     if (!founder) return error('Founder / Owner authority required.', 403);
     const targetId = founderAdminRemoveMatch[1];
