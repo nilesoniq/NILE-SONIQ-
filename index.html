@@ -3937,11 +3937,19 @@ Banner Ads
     <span style="padding:6px 10px;border:1px solid #8a5a16;border-radius:20px;color:#ffd27a;font-size:11px;font-weight:800">FOUNDER AUTHORITY</span>
   </div>
   <div class="analytics-grid" style="margin-top:16px">
-    <div class="analytics-card"><span>Founder permissions</span><strong style="font-size:15px">Exclusive</strong></div>
-    <div class="analytics-card"><span>Admin ranks</span><strong style="font-size:15px">All 5 ranks</strong></div>
-    <div class="analytics-card"><span>Artist access</span><strong style="font-size:15px">Platform-wide</strong></div>
+    <button type="button" class="analytics-card" onclick="showAdminTab('referrals')" style="text-align:left;color:inherit;cursor:pointer"><span>Founder permissions</span><strong style="font-size:15px">Open admin controls →</strong></button>
+    <button type="button" class="analytics-card" onclick="showAdminTab('referrals')" style="text-align:left;color:inherit;cursor:pointer"><span>Admin ranks</span><strong style="font-size:15px">Manage all 5 ranks →</strong></button>
+    <button type="button" class="analytics-card" onclick="openFounderArtistManagement()" style="text-align:left;color:inherit;cursor:pointer"><span>Artist access</span><strong style="font-size:15px">Open artist management →</strong></button>
   </div>
-  <p style="color:#aaa;font-size:12px;margin:12px 0">Administrator rank and suspension controls remain in <b>Referrals & Admin Earnings</b>. This control centre provides direct artist profile management and artist song submission.</p>
+  <p style="color:#aaa;font-size:12px;margin:12px 0">Use Admin Controls to appoint administrators, change ranks, suspend/reactivate or remove their admin access. Use Artist Management to edit artist profiles and submit authorised songs. Every Founder-only action is checked by the Worker.</p>
+  <section id="founderAuditPanel" style="margin:18px 0;padding:15px;border:1px solid #39312a;border-radius:12px;background:#111">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><h3 style="color:#ffd27a;margin:0">Founder audit history</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Recent administrator and Founder actions recorded by NileSoniq.</p></div>
+      <button type="button" class="btn" onclick="loadFounderAuditLog()">Refresh audit history</button>
+    </div>
+    <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:600px"><thead><tr><th>Date</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="founderAuditRows"><tr><td colspan="5">Open the Founder dashboard to load audit history.</td></tr></tbody></table></div>
+    <div id="founderAuditMessage" class="message" role="status"></div>
+  </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
       <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
       <p style="color:#aaa;font-size:13px">Search any artist, edit their public profile, or submit a song directly to that artist account. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
@@ -6030,6 +6038,7 @@ async function showAdminTab(tab){
     if(founderPanel)founderPanel.classList.remove("hidden");
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
+    await loadFounderAuditLog();
   }
 
   if(tab === "referrals"){
@@ -13723,7 +13732,7 @@ async function loadAdminReferralDashboard(){
     const founderArtistPanel=document.getElementById('founderArtistManagementPanel');
     if(founderArtistPanel) founderArtistPanel.classList.toggle('hidden',x.is_founder!==true && x.is_founder!==1);
     if(x.all_admins){superPanel.classList.remove('hidden');
-      document.getElementById('adminReferralAllAdmins').innerHTML=x.all_admins.map(a=>`<tr><td>${escapeHtml(a.email||a.id)}${a.is_founder?' <strong style="color:#ffd27a">Founder / Owner</strong>':''}</td><td><select id="rank-${a.id}" ${a.is_founder?'disabled title="Founder authority is protected"':''}>${['junior_admin','admin','senior_admin','admin_manager','super_admin'].map(v=>`<option value="${v}" ${(a.role==='super_admin'?'super_admin':(a.rank||'admin'))===v?'selected':''}>${v.replaceAll('_',' ')}</option>`).join('')}</select></td><td>${escapeHtml(a.referral_code||'')}</td><td>${a.referred_artists||0}</td><td>${a.referred_labels||0}</td><td>${money(a.total_commission)}</td><td>${money(a.balance)}</td><td>${a.is_founder?'Protected account':`<button class="btn" onclick="saveAdminRank('${a.id}','${a.user_id||''}','${a.email||''}')">Save rank</button> <button class="btn" onclick="toggleAdminSuspension('${a.id}',${a.active?1:0})">${a.active?'Suspend':'Reactivate'}</button>`}</td></tr>`).join('');
+      document.getElementById('adminReferralAllAdmins').innerHTML=x.all_admins.map(a=>`<tr><td>${escapeHtml(a.email||a.id)}${a.is_founder?' <strong style="color:#ffd27a">Founder / Owner</strong>':''}</td><td><select id="rank-${a.id}" ${a.is_founder?'disabled title="Founder authority is protected"':''}>${['junior_admin','admin','senior_admin','admin_manager','super_admin'].map(v=>`<option value="${v}" ${(a.role==='super_admin'?'super_admin':(a.rank||'admin'))===v?'selected':''}>${v.replaceAll('_',' ')}</option>`).join('')}</select></td><td>${escapeHtml(a.referral_code||'')}</td><td>${a.referred_artists||0}</td><td>${a.referred_labels||0}</td><td>${money(a.total_commission)}</td><td>${money(a.balance)}</td><td>${a.is_founder?'Protected account':`<button class="btn" onclick="saveAdminRank('${a.id}','${a.user_id||''}','${a.email||''}')">Save rank</button> <button class="btn" onclick="toggleAdminSuspension('${a.id}',${a.active?1:0})">${a.active?'Suspend':'Reactivate'}</button> ${x.is_founder?`<button class="btn" style="border-color:#a33;color:#ff9999" onclick="removeFounderAdmin('${a.id}','${escapeHtml(a.email||a.id)}')">Remove access</button>`:''}`}</td></tr>`).join('');
       document.getElementById('adminReferralPendingWithdrawals').innerHTML=(x.pending_withdrawals||[]).map(w=>`<tr><td>${escapeHtml(w.admin_email||w.admin_id)}</td><td>${money(w.amount)}</td><td>${escapeHtml(w.phone_number)}</td><td>${escapeHtml(w.provider)}</td><td><button class="btn btn-orange" onclick="reviewAdminReferralWithdrawal('${w.id}','approve')">Approve</button> <button class="btn" onclick="reviewAdminReferralWithdrawal('${w.id}','reject')">Reject</button></td></tr>`).join('')||'<tr><td colspan="5">No pending admin withdrawals.</td></tr>';
     } else superPanel.classList.add('hidden');
     if(msg) msg.textContent='Admin earnings loaded.';
@@ -13763,6 +13772,30 @@ async function requestAdminReferralWithdrawal(){try{await adminReferralPost('/ap
 async function reviewAdminReferralWithdrawal(id,action){const note=prompt('Optional review note:')||'';if(!confirm(`${action==='approve'?'Approve':'Reject'} this admin withdrawal?`))return;try{await adminReferralPost(`/api/admin/referrals/withdrawals/${encodeURIComponent(id)}/review`,{action,note});await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
 async function saveAdminRank(id,userId,email){try{const select=document.getElementById(`rank-${id}`);if(!select)throw new Error('Could not find the selected administrator rank.');const rank=String(select.value||'').trim().toLowerCase();const result=await adminReferralPost('/api/admin/referrals/rank',{admin_id:String(id),user_id:userId||'',email:email||'',rank});if(!result||result.success!==true||String(result.rank||'').toLowerCase()!==rank)throw new Error(result?.error||result?.message||'Rank was not saved.');await loadAdminReferralDashboard();alert('Administrator type updated to '+rank.replaceAll('_',' ')+'.');}catch(e){alert(e.message||'Could not update administrator type.');}}
 async function toggleAdminSuspension(id,active){if(!confirm(active?'Suspend this administrator?':'Reactivate this administrator?'))return;try{await adminReferralPost('/api/admin/referrals/suspend',{admin_id:id,suspended:!!active});await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
+async function openFounderArtistManagement(){
+  const panel=document.getElementById('founderArtistManagementPanel');
+  if(panel){panel.classList.remove('hidden');panel.scrollIntoView({behavior:'smooth',block:'start'});}
+  if(!document.getElementById('founderArtistSearch')?.value) searchFounderArtists();
+}
+async function loadFounderAuditLog(){
+  const rows=document.getElementById('founderAuditRows'),msg=document.getElementById('founderAuditMessage');
+  if(msg)msg.textContent='Loading audit history…';
+  try{
+    const data=await founderArtistRequest('/api/admin/referrals/founder/audit');
+    const items=Array.isArray(data.audit)?data.audit:[];
+    if(rows)rows.innerHTML=items.map(x=>`<tr><td>${escapeHtml(x.created_at||'')}</td><td>${escapeHtml(x.actor_email||x.actor_admin_id||'Unknown')}</td><td>${escapeHtml(x.action||'')}</td><td>${escapeHtml(x.target_email||x.target_admin_id||'—')}</td><td style="max-width:280px;white-space:normal">${escapeHtml(x.details_json||'')}</td></tr>`).join('')||'<tr><td colspan="5">No audit actions have been recorded yet.</td></tr>';
+    if(msg)msg.textContent='Audit history loaded.';
+  }catch(e){if(msg)msg.textContent=e.message||'Could not load audit history.';}
+}
+async function removeFounderAdmin(id,email){
+  if(!confirm('Remove administrator access for '+email+'? This does not delete their NileSoniq user account.'))return;
+  try{
+    await founderArtistRequest('/api/admin/referrals/founder/admins/'+encodeURIComponent(id),'DELETE');
+    alert('Administrator access removed.');
+    await loadAdminReferralDashboard();
+    await loadFounderAuditLog();
+  }catch(e){alert(e.message||'Could not remove administrator access.');}
+}
 let founderArtistSearchTimer = null;
 let founderArtistSearchSequence = 0;
 function founderArtistMessage(message, isError=false) {
