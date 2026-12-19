@@ -422,6 +422,64 @@ async function adminReferralRoute(request, env, path) {
     return error('Admin referral services are not ready. Please contact support.', 500);
   }
 
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/audit') {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      const rows = await env.DB.prepare(`
+        SELECT log.id, log.action, log.details_json, log.created_at,
+               log.actor_admin_id, log.target_admin_id,
+               COALESCE(actor.email, '') AS actor_email,
+               COALESCE(target.email, '') AS target_email
+        FROM admin_audit_log log
+        LEFT JOIN admins actor ON actor.id = log.actor_admin_id
+        LEFT JOIN admins target ON target.id = log.target_admin_id
+        ORDER BY datetime(log.created_at) DESC
+        LIMIT 250
+      `).all();
+      return json({ success: true, audit: rows.results || [] });
+    } catch (e) {
+      console.error('Founder audit history load failed:', e?.message || e);
+      return error('Could not load Founder audit history.', 500);
+    }
+  }
+
+  const founderAdminRemoveMatch = path.match(/^\\/api\\/admin\\/referrals\\/founder\\/admins\\/([A-Za-z0-9_-]+)$/);
+  if (request.method === 'DELETE' && founderAdminRemoveMatch) {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    const targetId = founderAdminRemoveMatch[1];
+    if (targetId === String(admin.id)) return error('The Founder account cannot remove its own administrator record.', 403);
+    try {
+      const target = await env.DB.prepare(
+        'SELECT id, user_id, email, role, rank FROM admins WHERE id = ? LIMIT 1'
+      ).bind(targetId).first();
+      if (!target) return error('Administrator not found.', 404);
+      if (String(target.user_id || '') === NILESONIQ_FOUNDER_USER_ID ||
+          String(target.email || '').trim().toLowerCase() === NILESONIQ_FOUNDER_EMAIL) {
+        return error('The Founder / Owner account is protected and cannot be removed.', 403);
+      }
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM admins WHERE id = ? AND user_id <> ?')
+          .bind(targetId, NILESONIQ_FOUNDER_USER_ID),
+        env.DB.prepare(`INSERT INTO admin_audit_log
+          (id, actor_admin_id, target_admin_id, action, details_json)
+          VALUES (?, ?, ?, 'founder_admin_access_removed', ?)`)
+          .bind(crypto.randomUUID(), admin.id, targetId, JSON.stringify({
+            removed_admin_id: target.id,
+            removed_user_id: target.user_id,
+            removed_email: target.email,
+            previous_role: target.role,
+            previous_rank: target.rank
+          }))
+      ]);
+      const remaining = await env.DB.prepare('SELECT id FROM admins WHERE id = ? LIMIT 1').bind(targetId).first();
+      if (remaining) return error('Administrator access could not be removed. Please refresh and try again.', 409);
+      return json({ success: true, message: 'Administrator access removed. The NileSoniq user account was not deleted.' });
+    } catch (e) {
+      console.error('Founder administrator removal failed:', e?.message || e);
+      return error('Could not remove administrator access.', 500);
+    }
+  }
+
   if (request.method === 'GET' && path === '/api/admin/referrals') {
     await ensureLabelSchema(env);
     await ensureAdminWallet(env,admin.id);
