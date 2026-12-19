@@ -3974,7 +3974,7 @@ Banner Ads
       <div class="analytics-card"><span>Last reported PesaJet balance</span><strong id="founderFinancePesaJet">—</strong></div>
     </div>
     <p id="founderOverviewMessage" class="message" role="status" style="margin-top:10px">Open the Founder dashboard to load platform overview.</p>
-    <p style="color:#888;font-size:11px;margin:4px 0 0">Financial figures reflect entries recorded in NileSoniq's ledgers, not a live bank balance. Visitor totals begin when this update is deployed; older visits cannot be reconstructed. Visitor reporting is UTC.</p>
+    <p style="color:#888;font-size:11px;margin:4px 0 0">Financial figures reflect entries recorded in NileSoniq's ledgers, not a live bank balance. Every website opening or refresh adds a page view, including repeat visits. Unique visitors count each browser once per day or month; returning after a longer gap is counted again in the new reporting period. Visitor totals begin when this update is deployed; older visits cannot be reconstructed. Visitor reporting is UTC.</p>
   </section>
   <section id="founderAuditPanel" style="margin:18px 0;padding:15px;border:1px solid #39312a;border-radius:12px;background:#111">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -3986,7 +3986,7 @@ Banner Ads
   </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
       <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
-      <p style="color:#aaa;font-size:13px">Search any artist, edit their public profile, or submit a song directly to that artist account. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
+      <p style="color:#aaa;font-size:13px">Search any artist, upload or change their profile picture, edit their public profile, submit an authorised song, or remove an artist account for a documented rule violation. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
       <div class="field" style="position:relative">
         <label for="founderArtistSearch">Find artist account</label>
         <input id="founderArtistSearch" type="search" autocomplete="off" placeholder="Search artist name or account email" oninput="searchFounderArtists()" onfocus="searchFounderArtists()">
@@ -3999,8 +3999,10 @@ Banner Ads
         <div class="field"><label for="founderArtistName">Artist name</label><input id="founderArtistName" maxlength="100"></div>
         <div class="field"><label for="founderArtistLocation">Location</label><input id="founderArtistLocation" maxlength="120"></div>
         <div class="field" style="grid-column:1/-1"><label for="founderArtistBio">Biography</label><textarea id="founderArtistBio" rows="3" maxlength="2000"></textarea></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderArtistAvatarFile">Artist profile picture (JPG, PNG or WEBP; max 5 MB)</label><input id="founderArtistAvatarFile" type="file" accept="image/jpeg,image/png,image/webp"><img id="founderArtistAvatarPreview" alt="Selected artist profile picture" style="display:none;width:88px;height:88px;object-fit:cover;border-radius:50%;margin-top:10px;border:2px solid #8a5a16"><small style="display:block;color:#aaa">Choose a new picture, then save the artist profile.</small></div>
       </div>
       <button class="btn" type="button" onclick="saveFounderArtistProfile()">Save artist profile</button>
+      <button class="btn btn-orange" type="button" onclick="deleteFounderArtistAccount()" style="margin-left:8px">Delete entire artist account</button>
       <h4 style="margin-top:24px">Upload a song for this artist</h4>
       <div class="form-grid">
         <div class="field"><label for="founderSongTitle">Song title</label><input id="founderSongTitle" maxlength="160"></div>
@@ -13885,13 +13887,16 @@ async function searchFounderArtists(){
       if(sequence!==founderArtistSearchSequence)return;
       const rows=Array.isArray(data.artists)?data.artists:[];
       if(!rows.length){box.innerHTML='<div style="padding:10px;color:#aaa">No artist accounts found.</div>';return;}
-      box.innerHTML=rows.map(a=>`<button type="button" class="founder-artist-option" data-id="${escapeHtml(String(a.id||''))}" data-user-id="${escapeHtml(String(a.user_id||''))}" data-name="${escapeHtml(String(a.name||''))}" data-location="${escapeHtml(String(a.location||''))}" data-bio="${escapeHtml(String(a.bio||''))}" style="display:block;width:100%;text-align:left;padding:11px;background:transparent;color:#fff;border:0;border-bottom:1px solid #333;cursor:pointer"><strong>${escapeHtml(a.name||'Unnamed artist')}</strong><small style="display:block;color:#aaa">${escapeHtml(a.email||'No account email')} · ${escapeHtml(a.location||'Location not set')}</small></button>`).join('');
+      box.innerHTML=rows.map(a=>`<button type="button" class="founder-artist-option" data-id="${escapeHtml(String(a.id||''))}" data-user-id="${escapeHtml(String(a.user_id||''))}" data-name="${escapeHtml(String(a.name||''))}" data-location="${escapeHtml(String(a.location||''))}" data-bio="${escapeHtml(String(a.bio||''))}" data-avatar-url="${escapeHtml(String(a.avatar_url||''))}" style="display:block;width:100%;text-align:left;padding:11px;background:transparent;color:#fff;border:0;border-bottom:1px solid #333;cursor:pointer"><strong>${escapeHtml(a.name||'Unnamed artist')}</strong><small style="display:block;color:#aaa">${escapeHtml(a.email||'No account email')} · ${escapeHtml(a.location||'Location not set')}</small></button>`).join('');
       box.querySelectorAll('.founder-artist-option').forEach(button=>button.addEventListener('click',()=>{
         document.getElementById('founderArtistId').value=button.dataset.id;
         document.getElementById('founderArtistUserId').value=button.dataset.userId;
         document.getElementById('founderArtistName').value=button.dataset.name;
         document.getElementById('founderArtistLocation').value=button.dataset.location;
         document.getElementById('founderArtistBio').value=button.dataset.bio;
+        document.getElementById('founderArtistAvatarFile').value='';
+        const avatarPreview=document.getElementById('founderArtistAvatarPreview');
+        if(button.dataset.avatarUrl){avatarPreview.src=button.dataset.avatarUrl;avatarPreview.style.display='block';}else{avatarPreview.removeAttribute('src');avatarPreview.style.display='none';}
         input.value=button.dataset.name;
         document.getElementById('founderArtistSelected').textContent='Selected: '+button.dataset.name;
         box.classList.add('hidden');founderArtistMessage('Artist account selected.');
@@ -13899,18 +13904,56 @@ async function searchFounderArtists(){
     }catch(error){if(sequence===founderArtistSearchSequence)box.innerHTML=`<div style="padding:10px;color:#ff9999">${escapeHtml(error.message)}</div>`;}
   },180);
 }
+document.getElementById('founderArtistAvatarFile')?.addEventListener('change',function(){
+  const file=this.files?.[0],preview=document.getElementById('founderArtistAvatarPreview');
+  if(!file){preview.removeAttribute('src');preview.style.display='none';return;}
+  if(!['image/jpeg','image/png','image/webp'].includes(String(file.type||'').toLowerCase())||file.size>5*1024*1024){founderArtistMessage('Choose a JPG, PNG or WEBP image no larger than 5 MB.',true);this.value='';preview.removeAttribute('src');preview.style.display='none';return;}
+  preview.src=URL.createObjectURL(file);preview.style.display='block';
+});
 async function saveFounderArtistProfile(){
   const id=document.getElementById('founderArtistId')?.value;
-  if(!id){founderArtistMessage('Select an artist account first.',true);return;}
+  const userId=document.getElementById('founderArtistUserId')?.value;
+  if(!id||!userId){founderArtistMessage('Select an artist account first.',true);return;}
   try{
-    await founderArtistRequest('/api/admin/founder/artists/'+encodeURIComponent(id),'PUT',{
-      name:document.getElementById('founderArtistName').value,
-      location:document.getElementById('founderArtistLocation').value,
-      bio:document.getElementById('founderArtistBio').value
-    });
-    founderArtistMessage('Artist profile updated successfully.');
+    let avatarUrl='';
+    const photo=document.getElementById('founderArtistAvatarFile')?.files?.[0];
+    if(photo){
+      if(!['image/jpeg','image/png','image/webp'].includes(String(photo.type||'').toLowerCase()))throw new Error('Artist picture must be JPG, PNG or WEBP.');
+      if(photo.size>5*1024*1024)throw new Error('Artist picture must be 5 MB or smaller.');
+      const extension=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
+      const objectPath=userId+'/founder-profile-'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'.'+extension;
+      const upload=await fetch('/api/storage/upload?bucket=avatars&path='+encodeURIComponent(objectPath),{method:'POST',credentials:'same-origin',headers:{'Content-Type':photo.type},body:photo});
+      const uploaded=await upload.json().catch(()=>({}));
+      if(!upload.ok)throw new Error(uploaded.error||'Could not upload artist profile picture.');
+      avatarUrl='/api/storage/public/avatars/'+objectPath.split('/').map(encodeURIComponent).join('/');
+    }
+    const payload={name:document.getElementById('founderArtistName').value,location:document.getElementById('founderArtistLocation').value,bio:document.getElementById('founderArtistBio').value};
+    if(avatarUrl)payload.avatar_url=avatarUrl;
+    await founderArtistRequest('/api/admin/founder/artists/'+encodeURIComponent(id),'PUT',payload);
+    if(avatarUrl){const preview=document.getElementById('founderArtistAvatarPreview');preview.src=avatarUrl;preview.style.display='block';document.getElementById('founderArtistAvatarFile').value='';}
+    founderArtistMessage('Artist profile updated successfully'+(avatarUrl?' with the new profile picture.':'.'));
+    searchFounderArtists();
   }catch(error){founderArtistMessage(error.message,true);}
 }
+async function deleteFounderArtistAccount(){
+  const id=document.getElementById('founderArtistId')?.value;
+  const name=String(document.getElementById('founderArtistName')?.value||'this artist').trim();
+  if(!id){founderArtistMessage('Select an artist account first.',true);return;}
+  if(!confirm('PERMANENT ACCOUNT REMOVAL\n\nDelete the login and public artist profile for '+name+'? Their songs will be hidden and their artist posts removed. Financial and payment records will be retained for accounting and legal purposes. This cannot be undone.'))return;
+  const reason=prompt('Enter the rule violation and reason for deleting this artist account (at least 8 characters):');
+  if(reason===null)return;
+  try{
+    const result=await founderArtistRequest('/api/admin/founder/artists/'+encodeURIComponent(id),'DELETE',{reason});
+    founderArtistMessage(result.message||'Artist account removed.');
+    ['founderArtistId','founderArtistUserId','founderArtistName','founderArtistLocation','founderArtistBio','founderArtistSearch'].forEach(field=>{const el=document.getElementById(field);if(el)el.value='';});
+    document.getElementById('founderArtistAvatarFile').value='';
+    const preview=document.getElementById('founderArtistAvatarPreview');preview.removeAttribute('src');preview.style.display='none';
+    document.getElementById('founderArtistSelected').textContent='No artist selected';
+    await loadFounderAuditLog();
+    await searchFounderArtists();
+  }catch(error){founderArtistMessage(error.message||'Account removal failed.',true);}
+}
+
 async function uploadSongForFounderArtist(){
   const artistId=document.getElementById('founderArtistId')?.value;
   const artistUserId=document.getElementById('founderArtistUserId')?.value;
