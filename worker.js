@@ -216,6 +216,104 @@ async function creditAdminCommission(env, { eventKey, adminId, artistId, labelId
   return Number(results?.[0]?.meta?.changes || 0) > 0;
 }
 
+async function founderArtistManagementRoute(request, env, path) {
+  const user = await currentUser(request, env);
+  if (!user) return error('Authentication required', 401);
+  const admin = await getAdmin(env, user);
+  if (!admin || !isFounderUser(user) || !isFounderAdmin(admin)) {
+    return error('Founder / Owner authority required.', 403);
+  }
+  if (request.method !== 'GET') {
+    try {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+        id TEXT PRIMARY KEY, actor_admin_id TEXT NOT NULL, target_admin_id TEXT,
+        action TEXT NOT NULL, details_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+    } catch (schemaError) {
+      console.error('Founder management audit schema unavailable:', schemaError?.message || schemaError);
+      return error('Founder management services are not ready. Please try again later.', 503);
+    }
+  }
+
+  const search = path.match(/^\/api\/admin\/founder\/artists$/);
+  if (request.method === 'GET' && search) {
+    const url = new URL(request.url);
+    const term = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+    try {
+      const rows = await env.DB.prepare(`
+        SELECT a.id, a.user_id, a.name, a.location, a.bio, a.avatar_url,
+               COALESCE(u.email, '') AS email,
+               COALESCE(u.banned_until, '') AS banned_until
+        FROM artists a
+        LEFT JOIN auth_users u ON u.id = a.user_id
+        WHERE (? = '' OR instr(lower(COALESCE(a.name,'')), lower(?)) > 0
+               OR instr(lower(COALESCE(u.email,'')), lower(?)) > 0)
+        ORDER BY a.name COLLATE NOCASE
+        LIMIT 100
+      `).bind(term, term, term).all();
+      return json({ success: true, artists: rows.results || [] });
+    } catch (e) {
+      console.error('Founder artist search failed:', e?.message || e);
+      return error('Could not load artist accounts.', 500);
+    }
+  }
+
+  const artistMatch = path.match(/^\/api\/admin\/founder\/artists\/([A-Za-z0-9_-]+)$/);
+  if (artistMatch && request.method === 'PUT') {
+    const artistId = artistMatch[1];
+    const body = await readBody(request);
+    const name = String(body.name || '').trim().slice(0, 100);
+    const location = String(body.location || '').trim().slice(0, 120);
+    const bio = String(body.bio || '').trim().slice(0, 2000);
+    const avatar = body.avatar_url == null ? '' : String(body.avatar_url).trim().slice(0, 1000);
+    if (!name) return error('Artist name is required.', 422);
+    if (avatar && !avatar.startsWith('/api/storage/public/avatars/')) return error('Artist photo must use NileSoniq public avatar storage.', 422);
+    const artist = await env.DB.prepare('SELECT id,user_id FROM artists WHERE id=? OR user_id=? LIMIT 1').bind(artistId, artistId).first();
+    if (!artist) return error('Artist account not found.', 404);
+    try {
+      await env.DB.prepare('UPDATE artists SET name=?,location=?,bio=?,avatar_url=? WHERE id=?')
+        .bind(name, location, bio, avatar || null, artist.id).run();
+      await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,NULL,'founder_artist_profile_updated',?)`)
+        .bind(crypto.randomUUID(), admin.id, JSON.stringify({ artist_id: artist.id, artist_user_id: artist.user_id, fields: ['name','location','bio','avatar_url'] })).run();
+      return json({ success: true, artist: { id: artist.id, user_id: artist.user_id, name, location, bio, avatar_url: avatar || null } });
+    } catch (e) {
+      console.error('Founder artist profile update failed:', e?.message || e);
+      return error('Could not update the artist profile.', 500);
+    }
+  }
+
+  const songMatch = path.match(/^\/api\/admin\/founder\/artists\/([A-Za-z0-9_-]+)\/songs$/);
+  if (songMatch && request.method === 'POST') {
+    const artistId = songMatch[1];
+    const artist = await env.DB.prepare('SELECT id,user_id,name,location FROM artists WHERE id=? OR user_id=? LIMIT 1').bind(artistId, artistId).first();
+    if (!artist || !artist.user_id) return error('Artist account not found or has no linked user account.', 404);
+    const body = await readBody(request);
+    const title = String(body.title || '').trim().slice(0, 160);
+    const audio = String(body.audio_url || '').trim().slice(0, 1000);
+    const cover = String(body.cover_url || '').trim().slice(0, 1000);
+    const description = String(body.description || '').trim().slice(0, 5000);
+    const genre = String(body.genre || '').trim().slice(0, 100);
+    if (!title || !audio || !cover || !description || !genre) return error('Complete the song title, audio, cover, description and genre.', 422);
+    if (!audio.startsWith('/api/storage/public/audio/' + artist.user_id + '/') || !cover.startsWith('/api/storage/public/covers/' + artist.user_id + '/')) return error('Song files must be uploaded to the selected artist account.', 422);
+    if (!(body.terms_accepted === true || body.terms_accepted === 1)) return error('Confirm that the artist has authorised NileSoniq to distribute this song.', 422);
+    try {
+      const songId = crypto.randomUUID();
+      await env.DB.prepare(`INSERT INTO songs (id,title,artist,artist_id,file_url,audio_url,cover_url,description,genre,release_date,producer,featured_artists,label,location,terms_accepted,terms_accepted_at,plays,likes,approved,review_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0,'pending')`)
+        .bind(songId, title, artist.name || 'Artist', artist.user_id, audio, audio, cover, description, genre,
+          String(body.release_date || '').slice(0, 30) || null, String(body.producer || '').slice(0, 160) || null,
+          String(body.featured_artists || '').slice(0, 300) || null, String(body.label || '').slice(0, 160) || null,
+          String(body.location || artist.location || '').slice(0, 120) || null, 1, new Date().toISOString()).run();
+      await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,NULL,'founder_song_submitted_for_artist',?)`)
+        .bind(crypto.randomUUID(), admin.id, JSON.stringify({ song_id: songId, artist_id: artist.id, artist_user_id: artist.user_id, title })).run();
+      return json({ success: true, song: { id: songId, title, status: 'Under review' }, message: 'Song submitted for admin approval.' }, 201);
+    } catch (e) {
+      console.error('Founder assisted song upload failed:', e?.message || e);
+      return error('Could not submit the song for review.', 500);
+    }
+  }
+  return error('Founder artist management route not found.', 404);
+}
+
 async function adminReferralRoute(request, env, path) {
   const user = await currentUser(request, env);
   if (!user) return error('Authentication required',401);
@@ -8619,6 +8717,8 @@ export default {
         response = await dbRoute(request, env, path);
       } else if (path === "/api/admin/referrals" || path.startsWith("/api/admin/referrals/")) {
         response = await adminReferralRoute(request, env, path);
+      } else if (path === "/api/admin/founder/artists" || path.startsWith("/api/admin/founder/artists/")) {
+        response = await founderArtistManagementRoute(request, env, path);
       } else if (
         path === "/api/admins" ||
         path.startsWith("/api/admins/") ||
