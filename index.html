@@ -3942,6 +3942,40 @@ Banner Ads
     <button type="button" class="analytics-card" onclick="openFounderArtistManagement()" style="text-align:left;color:inherit;cursor:pointer"><span>Artist access</span><strong style="font-size:15px">Open artist management →</strong></button>
   </div>
   <p style="color:#aaa;font-size:12px;margin:12px 0">Use Admin Controls to appoint administrators, change ranks, suspend/reactivate or remove their admin access. Use Artist Management to edit artist profiles and submit authorised songs. Every Founder-only action is checked by the Worker.</p>
+  <section id="founderOverviewPanel" style="margin:18px 0;padding:15px;border:1px solid #39312a;border-radius:12px;background:#111">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><h3 style="color:#ffd27a;margin:0">Platform overview</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Daily and monthly visitor counts plus recorded platform financial totals.</p></div>
+      <button type="button" class="btn" onclick="loadFounderOverview()">Refresh overview</button>
+    </div>
+    <h4 style="margin:16px 0 8px">Website visitors</h4>
+    <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px">
+      <div class="analytics-card"><span>Unique visitors today</span><strong id="founderVisitorsToday">—</strong></div>
+      <div class="analytics-card"><span>Page views today</span><strong id="founderViewsToday">—</strong></div>
+      <div class="analytics-card"><span>Unique visitors this month</span><strong id="founderVisitorsMonth">—</strong></div>
+      <div class="analytics-card"><span>Page views this month</span><strong id="founderViewsMonth">—</strong></div>
+    </div>
+    <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:360px"><thead><tr><th>Day (UTC)</th><th>Unique visitors</th><th>Page views</th></tr></thead><tbody id="founderVisitorDailyRows"><tr><td colspan="3">Open the Founder dashboard to load visitor data.</td></tr></tbody></table></div>
+    <h4 style="margin:18px 0 8px">Monthly visitor history</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:360px"><thead><tr><th>Month (UTC)</th><th>Unique visitors</th><th>Page views</th></tr></thead><tbody id="founderVisitorMonthlyRows"><tr><td colspan="3">Monthly history will appear after visitor tracking starts.</td></tr></tbody></table></div>
+    <h4 style="margin:18px 0 8px">Platform financial overview (UGX)</h4>
+    <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+      <div class="analytics-card"><span>Recorded platform income</span><strong id="founderFinanceIncome">—</strong></div>
+      <div class="analytics-card"><span>Recorded platform payouts</span><strong id="founderFinancePayouts">—</strong></div>
+      <div class="analytics-card"><span>Verified PesaJet fees</span><strong id="founderFinanceFees">—</strong></div>
+      <div class="analytics-card"><span>Artist gross earnings</span><strong id="founderFinanceArtistGross">—</strong></div>
+      <div class="analytics-card"><span>Artist net earnings recorded</span><strong id="founderFinanceArtistNet">—</strong></div>
+      <div class="analytics-card"><span>Artist commission recorded</span><strong id="founderFinanceCommission">—</strong></div>
+      <div class="analytics-card"><span>Artist tax allocation</span><strong id="founderFinanceTax">—</strong></div>
+      <div class="analytics-card"><span>Pending artist withdrawals</span><strong id="founderFinancePending">—</strong></div>
+      <div class="analytics-card"><span>Admin wallet balances</span><strong id="founderFinanceAdminWallets">—</strong></div>
+      <div class="analytics-card"><span>Label wallet balances</span><strong id="founderFinanceLabelWallets">—</strong></div>
+      <div class="analytics-card"><span>Label lifetime earnings</span><strong id="founderFinanceLabelLifetime">—</strong></div>
+      <div class="analytics-card"><span>Pending admin withdrawals</span><strong id="founderFinanceAdminPending">—</strong></div>
+      <div class="analytics-card"><span>Last reported PesaJet balance</span><strong id="founderFinancePesaJet">—</strong></div>
+    </div>
+    <p id="founderOverviewMessage" class="message" role="status" style="margin-top:10px">Open the Founder dashboard to load platform overview.</p>
+    <p style="color:#888;font-size:11px;margin:4px 0 0">Financial figures reflect entries recorded in NileSoniq's ledgers, not a live bank balance. Visitor totals begin when this update is deployed; older visits cannot be reconstructed. Visitor reporting is UTC.</p>
+  </section>
   <section id="founderAuditPanel" style="margin:18px 0;padding:15px;border:1px solid #39312a;border-radius:12px;background:#111">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div><h3 style="color:#ffd27a;margin:0">Founder audit history</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Recent administrator and Founder actions recorded by NileSoniq.</p></div>
@@ -6038,7 +6072,7 @@ async function showAdminTab(tab){
     if(founderPanel)founderPanel.classList.remove("hidden");
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
-    await loadFounderAuditLog();
+    await Promise.all([loadFounderOverview(), loadFounderAuditLog()]);
   }
 
   if(tab === "referrals"){
@@ -13777,6 +13811,33 @@ async function openFounderArtistManagement(){
   if(panel){panel.classList.remove('hidden');panel.scrollIntoView({behavior:'smooth',block:'start'});}
   if(!document.getElementById('founderArtistSearch')?.value) searchFounderArtists();
 }
+async function loadFounderOverview(){
+  const message=document.getElementById('founderOverviewMessage');
+  if(message)message.textContent='Loading platform overview…';
+  try{
+    const data=await founderArtistRequest('/api/admin/referrals/founder/overview');
+    const v=data.data?.visitors||{}, f=data.data?.finance||{};
+    const number=n=>Number(n||0).toLocaleString('en-US');
+    const money=n=>'UGX '+Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
+    const set=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value;};
+    set('founderVisitorsToday',number(v.today?.unique_visitors));set('founderViewsToday',number(v.today?.page_views));
+    set('founderVisitorsMonth',number(v.month?.unique_visitors));set('founderViewsMonth',number(v.month?.page_views));
+    set('founderFinanceIncome',money(f.income_total));set('founderFinancePayouts',money(f.payout_total));
+    set('founderFinanceFees',money(f.verified_fees));set('founderFinanceArtistGross',money(f.artist_gross));
+    set('founderFinanceArtistNet',money(f.artist_net));set('founderFinanceCommission',money(f.artist_commission));
+    set('founderFinanceTax',money(f.artist_tax_allocation));
+    set('founderFinancePending',money(f.pending_artist_withdrawals)+' ('+number(f.pending_artist_withdrawal_count)+')');
+    const rows=document.getElementById('founderVisitorDailyRows');
+    if(rows)rows.innerHTML=(Array.isArray(v.daily)?v.daily:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${number(x.unique_visitors)}</td><td>${number(x.page_views)}</td></tr>`).join('')||'<tr><td colspan="3">No visitor records yet. Counts start after the analytics update is deployed.</td></tr>';
+    const monthlyRows=document.getElementById('founderVisitorMonthlyRows');
+    if(monthlyRows)monthlyRows.innerHTML=(Array.isArray(v.monthly)?v.monthly:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${number(x.unique_visitors)}</td><td>${number(x.page_views)}</td></tr>`).join('')||'<tr><td colspan="3">No monthly visitor records yet.</td></tr>';
+    set('founderFinanceAdminWallets',money(f.admin_wallet_balances));set('founderFinanceLabelWallets',money(f.label_wallet_balances));
+    set('founderFinanceLabelLifetime',money(f.label_lifetime_earnings));
+    set('founderFinanceAdminPending',money(f.pending_admin_withdrawals)+' ('+number(f.pending_admin_withdrawal_count)+')');
+    set('founderFinancePesaJet',f.pesajet_last_reported_balance===null||f.pesajet_last_reported_balance===undefined?'Not reported':money(f.pesajet_last_reported_balance));
+    if(message)message.textContent='Platform overview loaded. Financial values are ledger/wallet records; visitor dates use UTC.';
+  }catch(e){if(message)message.textContent=e.message||'Could not load platform overview.';}
+}
 async function loadFounderAuditLog(){
   const rows=document.getElementById('founderAuditRows'),msg=document.getElementById('founderAuditMessage');
   if(msg)msg.textContent='Loading audit history…';
@@ -13965,6 +14026,16 @@ async function assignAdminReferralOwner(){try{await adminReferralPost('/api/admi
   }else{
     addPasswordToggles();
   }
+})();
+</script>
+<script>
+(function recordNileSoniqPageVisit(){
+  if(!/^https?:$/.test(window.location.protocol))return;
+  try{
+    fetch('/api/analytics/visit',{method:'POST',credentials:'same-origin',keepalive:true,
+      headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({path:window.location.pathname||'/'})}).catch(function(){});
+  }catch(_error){}
 })();
 </script>
 
