@@ -3923,9 +3923,58 @@ Banner Ads
 </button>
 
 <button id="adminTabReferrals" onclick="showAdminTab('referrals')">Referrals & Admin Earnings</button>
+<button id="adminTabFounder" class="hidden" onclick="showAdminTab('founder')">CEO / Founder Dashboard</button>
 <button id="adminTabSupport" onclick="showAdminTab('support')">Support Centre</button>
 <button id="adminTabKyc" class="hidden" onclick="showAdminTab('kyc')">KYC Approvals</button>
 <button id="adminApplyKycButton" type="button" onclick="toggleArtistKycForm('adminApplyKycButton')">Apply For KYC Verification</button>
+
+</div>
+
+<div id="adminFounderPanel" class="dashboard-card hidden">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div><h2 style="color:#ffd27a;margin-bottom:5px">CEO / FOUNDER CONTROL CENTRE</h2>
+    <p style="color:#aaa;font-size:13px;margin:0">Exclusive platform controls for the verified NileSoniq Founder / Owner account.</p></div>
+    <span style="padding:6px 10px;border:1px solid #8a5a16;border-radius:20px;color:#ffd27a;font-size:11px;font-weight:800">FOUNDER AUTHORITY</span>
+  </div>
+  <div class="analytics-grid" style="margin-top:16px">
+    <div class="analytics-card"><span>Founder permissions</span><strong style="font-size:15px">Exclusive</strong></div>
+    <div class="analytics-card"><span>Admin ranks</span><strong style="font-size:15px">All 5 ranks</strong></div>
+    <div class="analytics-card"><span>Artist access</span><strong style="font-size:15px">Platform-wide</strong></div>
+  </div>
+  <p style="color:#aaa;font-size:12px;margin:12px 0">Administrator rank and suspension controls remain in <b>Referrals & Admin Earnings</b>. This control centre provides direct artist profile management and artist song submission.</p>
+      <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
+      <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
+      <p style="color:#aaa;font-size:13px">Search any artist, edit their public profile, or submit a song directly to that artist account. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
+      <div class="field" style="position:relative">
+        <label for="founderArtistSearch">Find artist account</label>
+        <input id="founderArtistSearch" type="search" autocomplete="off" placeholder="Search artist name or account email" oninput="searchFounderArtists()" onfocus="searchFounderArtists()">
+        <input id="founderArtistId" type="hidden"><input id="founderArtistUserId" type="hidden">
+        <div id="founderArtistResults" class="hidden" style="position:relative;z-index:20;max-height:220px;overflow:auto;background:#171717;border:1px solid #555;border-radius:8px"></div>
+        <small id="founderArtistSelected" style="display:block;margin-top:6px;color:#8fd18f">No artist selected</small>
+      </div>
+      <h4>Artist profile</h4>
+      <div class="form-grid">
+        <div class="field"><label for="founderArtistName">Artist name</label><input id="founderArtistName" maxlength="100"></div>
+        <div class="field"><label for="founderArtistLocation">Location</label><input id="founderArtistLocation" maxlength="120"></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderArtistBio">Biography</label><textarea id="founderArtistBio" rows="3" maxlength="2000"></textarea></div>
+      </div>
+      <button class="btn" type="button" onclick="saveFounderArtistProfile()">Save artist profile</button>
+      <h4 style="margin-top:24px">Upload a song for this artist</h4>
+      <div class="form-grid">
+        <div class="field"><label for="founderSongTitle">Song title</label><input id="founderSongTitle" maxlength="160"></div>
+        <div class="field"><label for="founderSongGenre">Genre</label><input id="founderSongGenre" maxlength="100"></div>
+        <div class="field"><label for="founderSongAudio">Audio file (MP3, max 50 MB)</label><input id="founderSongAudio" type="file" accept=".mp3,audio/mpeg"></div>
+        <div class="field"><label for="founderSongCover">Cover image (JPG, PNG or WEBP, max 5 MB)</label><input id="founderSongCover" type="file" accept="image/jpeg,image/png,image/webp"></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderSongDescription">Song description</label><textarea id="founderSongDescription" rows="3"></textarea></div>
+        <div class="field"><label for="founderSongReleaseDate">Release date</label><input id="founderSongReleaseDate" type="date"></div>
+        <div class="field"><label for="founderSongProducer">Producer</label><input id="founderSongProducer"></div>
+        <div class="field"><label for="founderSongFeatured">Featured artists</label><input id="founderSongFeatured"></div>
+        <div class="field"><label for="founderSongLabel">Record label</label><input id="founderSongLabel"></div>
+      </div>
+      <label style="display:flex;gap:9px;align-items:flex-start;margin:12px 0;color:#ccc"><input id="founderSongPermission" type="checkbox" style="width:18px;height:18px"> I confirm the artist has authorised this upload and distribution of the song.</label>
+      <button class="btn btn-orange" type="button" id="founderSongUploadButton" onclick="uploadSongForFounderArtist()">Upload song for artist</button>
+      <div id="founderArtistManagementMessage" class="message" role="status"></div>
+    </div>
 
 </div>
 
@@ -4329,39 +4378,6 @@ class="table-wrap">
     </div>
     <button class="btn btn-orange" onclick="startAdminAssistedUpgrade()">Send Artist Payment Prompt</button>
   <div id="adminReferralSuperPanel" class="hidden">
-    <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
-      <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
-      <p style="color:#aaa;font-size:13px">Search any artist, edit their public profile, or submit a song directly to that artist account. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
-      <div class="field" style="position:relative">
-        <label for="founderArtistSearch">Find artist account</label>
-        <input id="founderArtistSearch" type="search" autocomplete="off" placeholder="Search artist name or account email" oninput="searchFounderArtists()" onfocus="searchFounderArtists()">
-        <input id="founderArtistId" type="hidden"><input id="founderArtistUserId" type="hidden">
-        <div id="founderArtistResults" class="hidden" style="position:relative;z-index:20;max-height:220px;overflow:auto;background:#171717;border:1px solid #555;border-radius:8px"></div>
-        <small id="founderArtistSelected" style="display:block;margin-top:6px;color:#8fd18f">No artist selected</small>
-      </div>
-      <h4>Artist profile</h4>
-      <div class="form-grid">
-        <div class="field"><label for="founderArtistName">Artist name</label><input id="founderArtistName" maxlength="100"></div>
-        <div class="field"><label for="founderArtistLocation">Location</label><input id="founderArtistLocation" maxlength="120"></div>
-        <div class="field" style="grid-column:1/-1"><label for="founderArtistBio">Biography</label><textarea id="founderArtistBio" rows="3" maxlength="2000"></textarea></div>
-      </div>
-      <button class="btn" type="button" onclick="saveFounderArtistProfile()">Save artist profile</button>
-      <h4 style="margin-top:24px">Upload a song for this artist</h4>
-      <div class="form-grid">
-        <div class="field"><label for="founderSongTitle">Song title</label><input id="founderSongTitle" maxlength="160"></div>
-        <div class="field"><label for="founderSongGenre">Genre</label><input id="founderSongGenre" maxlength="100"></div>
-        <div class="field"><label for="founderSongAudio">Audio file (MP3, max 50 MB)</label><input id="founderSongAudio" type="file" accept=".mp3,audio/mpeg"></div>
-        <div class="field"><label for="founderSongCover">Cover image (JPG, PNG or WEBP, max 5 MB)</label><input id="founderSongCover" type="file" accept="image/jpeg,image/png,image/webp"></div>
-        <div class="field" style="grid-column:1/-1"><label for="founderSongDescription">Song description</label><textarea id="founderSongDescription" rows="3"></textarea></div>
-        <div class="field"><label for="founderSongReleaseDate">Release date</label><input id="founderSongReleaseDate" type="date"></div>
-        <div class="field"><label for="founderSongProducer">Producer</label><input id="founderSongProducer"></div>
-        <div class="field"><label for="founderSongFeatured">Featured artists</label><input id="founderSongFeatured"></div>
-        <div class="field"><label for="founderSongLabel">Record label</label><input id="founderSongLabel"></div>
-      </div>
-      <label style="display:flex;gap:9px;align-items:flex-start;margin:12px 0;color:#ccc"><input id="founderSongPermission" type="checkbox" style="width:18px;height:18px"> I confirm the artist has authorised this upload and distribution of the song.</label>
-      <button class="btn btn-orange" type="button" id="founderSongUploadButton" onclick="uploadSongForFounderArtist()">Upload song for artist</button>
-      <div id="founderArtistManagementMessage" class="message" role="status"></div>
-    </div>
     <h3 style="margin-top:28px">Super Admin — Administrator Management</h3>
     <div class="table-wrap"><table><thead><tr><th>Admin</th><th>Rank</th><th>Referral code</th><th>Artists</th><th>Labels</th><th>Commission</th><th>Wallet</th><th>Action</th></tr></thead><tbody id="adminReferralAllAdmins"></tbody></table></div>
     <h3 style="margin-top:24px">Admin Withdrawal Approvals</h3>
@@ -5910,6 +5926,8 @@ function updateAdminTabs(){
   show("adminTabCopyright","senior_admin");
   show("adminTabAds","admin_manager");
   show("adminTabReferrals","junior_admin");
+  const founderTab=document.getElementById("adminTabFounder");
+  if(founderTab)founderTab.classList.toggle("hidden",!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1));
   const platformWithdrawPanel=document.getElementById("platformWithdrawPanel");
   if(platformWithdrawPanel)platformWithdrawPanel.classList.toggle("hidden",level<ADMIN_DASHBOARD_RANKS.super_admin);
 }
@@ -5926,6 +5944,7 @@ async function showAdminTab(tab){
   const copyrightPanel = document.getElementById("adminCopyrightPanel");
   const adsPanel = document.getElementById("adminAdsPanel");
   const referralsPanel = document.getElementById("adminReferralsPanel");
+  const founderPanel = document.getElementById("adminFounderPanel");
   const supportPanel = document.getElementById("adminSupportPanel");
   const kycPanel = document.getElementById("adminKycPanel");
 
@@ -5938,12 +5957,13 @@ async function showAdminTab(tab){
   const copyrightTab = document.getElementById("adminTabCopyright");
   const adsTab = document.getElementById("adminTabAds");
   const referralsTab = document.getElementById("adminTabReferrals");
+  const founderTab = document.getElementById("adminTabFounder");
   const supportTab = document.getElementById("adminTabSupport");
   const kycTab = document.getElementById("adminTabKyc");
 
-  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
-  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
-  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,founderTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
+  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
 
   if(tab === "analytics"){
     if(!currentAdminHasRank("admin_manager")){
@@ -6004,6 +6024,13 @@ async function showAdminTab(tab){
     loadPlatformWallet();
   }
 
+
+  if(tab === "founder") {
+    if(!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1)){alert("Founder / Owner authority is required.");return;}
+    if(founderPanel)founderPanel.classList.remove("hidden");
+    if(founderTab)founderTab.classList.add("active");
+    await loadAdminReferralDashboard();
+  }
 
   if(tab === "referrals"){
     if(referralsPanel) referralsPanel.classList.remove("hidden");
