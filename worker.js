@@ -565,7 +565,7 @@ async function adminReferralRoute(request, env, path) {
         return error('The Founder / Owner account is protected and cannot be removed.', 403);
       }
       await env.DB.batch([
-        env.DB.prepare('DELETE FROM admins WHERE id = ? AND COALESCE(user_id, '') <> ?')
+        env.DB.prepare("DELETE FROM admins WHERE id = ? AND COALESCE(user_id, '') <> ?")
           .bind(targetId, NILESONIQ_FOUNDER_USER_ID),
         env.DB.prepare(`INSERT INTO admin_audit_log
           (id, actor_admin_id, target_admin_id, action, details_json)
