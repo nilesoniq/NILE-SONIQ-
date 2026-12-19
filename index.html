@@ -14072,13 +14072,70 @@ async function assignAdminReferralOwner(){try{await adminReferralPost('/api/admi
 })();
 </script>
 <script>
-(function recordNileSoniqPageVisit(){
-  if(!/^https?:$/.test(window.location.protocol))return;
-  try{
-    fetch('/api/analytics/visit',{method:'POST',credentials:'same-origin',keepalive:true,
-      headers:{'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify({path:window.location.pathname||'/'})}).catch(function(){});
-  }catch(_error){}
+(function installNileSoniqPageAnalytics(){
+  if(!/^https?:$/.test(window.location.protocol)) return;
+  var lastTrackedPath = null;
+  var lastTrackedAt = 0;
+
+  function normalizedPath(){
+    return window.location.pathname || '/';
+  }
+
+  function recordPageView(reason){
+    var path = normalizedPath();
+    var now = Date.now();
+    // Prevent duplicate signals for the same route change in the same event turn.
+    if(path === lastTrackedPath && now - lastTrackedAt < 250) return;
+    lastTrackedPath = path;
+    lastTrackedAt = now;
+    try{
+      fetch('/api/analytics/visit',{
+        method:'POST',
+        credentials:'same-origin',
+        keepalive:true,
+        cache:'no-store',
+        headers:{'Content-Type':'application/json','Accept':'application/json'},
+        body:JSON.stringify({path:path,source:reason || 'page'})
+      }).then(function(response){
+        if(!response.ok){
+          console.warn('[NileSoniq analytics] Visit was not recorded. HTTP',response.status);
+          return;
+        }
+        return response.json().then(function(result){
+          if(!result || result.recorded !== true){
+            console.warn('[NileSoniq analytics] Visit was not recorded.',result || 'Empty response');
+          }
+        }).catch(function(){
+          console.warn('[NileSoniq analytics] Server returned an unreadable response.');
+        });
+      }).catch(function(error){
+        console.warn('[NileSoniq analytics] Request failed:',error && error.message ? error.message : error);
+      });
+    }catch(error){
+      console.warn('[NileSoniq analytics] Could not send visit:',error);
+    }
+  }
+
+  // Count the initial document load.
+  recordPageView('document-load');
+
+  // NileSoniq uses History API navigation for many pages without reloading.
+  ['pushState','replaceState'].forEach(function(method){
+    var original = window.history[method];
+    if(typeof original !== 'function' || original.__nileSoniqAnalyticsWrapped) return;
+    var wrapped = function(){
+      var before = normalizedPath();
+      var result = original.apply(this,arguments);
+      var after = normalizedPath();
+      if(after !== before) recordPageView('history-' + method);
+      return result;
+    };
+    wrapped.__nileSoniqAnalyticsWrapped = true;
+    window.history[method] = wrapped;
+  });
+
+  // Browser Back and Forward navigation does not call pushState/replaceState.
+  window.addEventListener('popstate',function(){ recordPageView('popstate'); });
 })();
 </script>
 
