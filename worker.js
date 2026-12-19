@@ -443,6 +443,76 @@ async function adminReferralRoute(request, env, path) {
     }
   }
 
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/overview') {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      await ensureSiteVisitorAnalyticsSchema(env);
+      await ensureLabelSchema(env);
+      await ensurePesaJetBalanceSnapshotSchema(env);
+      const [today, month, daily, monthly, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet] = await Promise.all([
+        env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
+          FROM site_visitor_events WHERE date(visited_at)=date('now')`).first(),
+        env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
+          FROM site_visitor_events WHERE date(visited_at)>=date('now','start of month')`).first(),
+        env.DB.prepare(`SELECT date(visited_at) AS period, COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-29 days')
+          GROUP BY date(visited_at) ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT strftime('%Y-%m',visited_at) AS period, COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-12 months')
+          GROUP BY strftime('%Y-%m',visited_at) ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT
+          COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income_total,
+          COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payout_total,
+          COALESCE(SUM(CASE WHEN status='posted' THEN pesajet_fee_amount ELSE 0 END),0) AS verified_fees,
+          COALESCE(SUM(CASE WHEN status='fee_unverified' THEN 1 ELSE 0 END),0) AS fee_unverified_count
+          FROM platform_financial_ledger WHERE currency='UGX'`).first(),
+        env.DB.prepare(`SELECT COALESCE(SUM(gross_amount),0) AS artist_gross,
+          COALESCE(SUM(commission_amount),0) AS artist_commission,
+          COALESCE(SUM(tax_amount),0) AS artist_tax_allocation,
+          COALESCE(SUM(net_amount),0) AS artist_net
+          FROM artist_earning_ledger WHERE currency='UGX' AND status='posted'`).first(),
+        env.DB.prepare(`SELECT COALESCE(SUM(amount),0) AS pending_amount, COUNT(*) AS pending_count
+          FROM withdrawal_requests WHERE lower(status) IN ('pending','processing','approved')`).first(),
+        env.DB.prepare(`SELECT COALESCE(SUM(balance),0) AS balance FROM admin_wallets`).first(),
+        env.DB.prepare(`SELECT COALESCE(SUM(balance),0) AS balance, COALESCE(SUM(lifetime_earnings),0) AS lifetime_earnings FROM label_wallets`).first(),
+        env.DB.prepare(`SELECT COALESCE(SUM(amount),0) AS pending_amount, COUNT(*) AS pending_count
+          FROM admin_withdrawal_requests WHERE lower(status) IN ('pending','approved','processing')`).first(),
+        env.DB.prepare(`SELECT balance,currency,updated_at,snapshot_status FROM platform_pesajet_balance WHERE id=1`).first()
+      ]);
+      return json({ success: true, data: {
+        visitors: {
+          today: { unique_visitors: Number(today?.unique_visitors || 0), page_views: Number(today?.page_views || 0) },
+          month: { unique_visitors: Number(month?.unique_visitors || 0), page_views: Number(month?.page_views || 0) },
+          daily: daily.results || [], monthly: monthly.results || [],
+          timezone: 'UTC'
+        },
+        finance: {
+          income_total: Number(platform?.income_total || 0),
+          payout_total: Number(platform?.payout_total || 0),
+          verified_fees: Number(platform?.verified_fees || 0),
+          fee_unverified_count: Number(platform?.fee_unverified_count || 0),
+          artist_gross: Number(artists?.artist_gross || 0),
+          artist_commission: Number(artists?.artist_commission || 0),
+          artist_tax_allocation: Number(artists?.artist_tax_allocation || 0),
+          artist_net: Number(artists?.artist_net || 0),
+          pending_artist_withdrawals: Number(pending?.pending_amount || 0),
+          pending_artist_withdrawal_count: Number(pending?.pending_count || 0),
+          admin_wallet_balances: Number(adminWallets?.balance || 0),
+          label_wallet_balances: Number(labelWallets?.balance || 0),
+          label_lifetime_earnings: Number(labelWallets?.lifetime_earnings || 0),
+          pending_admin_withdrawals: Number(adminPending?.pending_amount || 0),
+          pending_admin_withdrawal_count: Number(adminPending?.pending_count || 0),
+          pesajet_last_reported_balance: pesaJet ? Number(pesaJet.balance || 0) : null,
+          pesajet_balance_updated_at: pesaJet?.updated_at || null,
+          pesajet_balance_status: pesaJet?.snapshot_status || null
+        }
+      }});
+    } catch (e) {
+      console.error('Founder platform overview failed:', e?.stack || e?.message || e);
+      return error('Could not load the Founder platform overview. Check that the financial ledger tables are available.', 500);
+    }
+  }
+
   const founderAdminRemoveMatch = path.match(/^\/api\/admin\/referrals\/founder\/admins\/([A-Za-z0-9_-]+)$/);
   if (request.method === 'DELETE' && founderAdminRemoveMatch) {
     if (!founder) return error('Founder / Owner authority required.', 403);
@@ -458,7 +528,7 @@ async function adminReferralRoute(request, env, path) {
         return error('The Founder / Owner account is protected and cannot be removed.', 403);
       }
       await env.DB.batch([
-        env.DB.prepare('DELETE FROM admins WHERE id = ? AND user_id <> ?')
+        env.DB.prepare('DELETE FROM admins WHERE id = ? AND COALESCE(user_id, '') <> ?')
           .bind(targetId, NILESONIQ_FOUNDER_USER_ID),
         env.DB.prepare(`INSERT INTO admin_audit_log
           (id, actor_admin_id, target_admin_id, action, details_json)
@@ -8697,6 +8767,46 @@ async function processDelayedWelcomeEmails(env) {
   }
 }
 
+async function ensureSiteVisitorAnalyticsSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_visitor_events (
+    id TEXT PRIMARY KEY,
+    visitor_key TEXT NOT NULL,
+    path TEXT NOT NULL DEFAULT '/',
+    visited_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visitor_events_visited_at ON site_visitor_events(visited_at)`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visitor_events_visitor_time ON site_visitor_events(visitor_key, visited_at)`).run();
+}
+
+async function recordPublicVisitorEvent(request, env) {
+  if (request.method !== 'POST') return error('Method not allowed', 405);
+  try {
+    const ua = String(request.headers.get('user-agent') || '').slice(0, 400);
+    if (/bot|crawler|spider|headless|preview|facebookexternalhit|whatsapp/i.test(ua)) {
+      return json({ success: true, ignored: true });
+    }
+    const ip = String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+    if (!ip) return json({ success: true, recorded: false });
+    const body = await readBody(request).catch(() => ({}));
+    let pagePath = String(body?.path || '/').split('?')[0].split('#')[0];
+    if (!pagePath.startsWith('/') || pagePath.length > 300 || pagePath.startsWith('/api/')) pagePath = '/';
+    // Store only a one-way fingerprint; never store the raw IP address.
+    const source = `nilesoniq-visitor-v1|${ip}|${ua}`;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+    const visitorKey = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    await ensureSiteVisitorAnalyticsSchema(env);
+    await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at)
+      VALUES (?, ?, ?, datetime('now'))`).bind(crypto.randomUUID(), visitorKey, pagePath).run();
+    // Keep enough history for year-over-year monthly reporting without retaining raw network identifiers.
+    await env.DB.prepare(`DELETE FROM site_visitor_events WHERE datetime(visited_at) < datetime('now', '-400 days')`).run();
+    return json({ success: true, recorded: true });
+  } catch (e) {
+    console.error('Public visitor event could not be recorded:', e?.message || e);
+    // Analytics must never block normal website use.
+    return json({ success: false, recorded: false });
+  }
+}
+
 export default {
   async scheduled(event, env, ctx) {
     // A dedicated every-minute Cron Trigger processes only delayed welcome emails.
@@ -8733,7 +8843,9 @@ export default {
 
       let response;
 
-      if (path === "/api/uploads/check") {
+      if (path === "/api/analytics/visit") {
+        response = await recordPublicVisitorEvent(request, env);
+      } else if (path === "/api/uploads/check") {
         response = await uploadPreflightRoute(request, env);
       } else if (path === "/api/artist/notifications") {
         response = await artistNotificationsRoute(request, env);
