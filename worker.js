@@ -268,17 +268,54 @@ async function founderArtistManagementRoute(request, env, path) {
     const avatar = body.avatar_url == null ? '' : String(body.avatar_url).trim().slice(0, 1000);
     if (!name) return error('Artist name is required.', 422);
     if (avatar && !avatar.startsWith('/api/storage/public/avatars/')) return error('Artist photo must use NileSoniq public avatar storage.', 422);
-    const artist = await env.DB.prepare('SELECT id,user_id FROM artists WHERE id=? OR user_id=? LIMIT 1').bind(artistId, artistId).first();
+    const artist = await env.DB.prepare('SELECT id,user_id,avatar_url FROM artists WHERE id=? OR user_id=? LIMIT 1').bind(artistId, artistId).first();
     if (!artist) return error('Artist account not found.', 404);
+    const finalAvatar = Object.prototype.hasOwnProperty.call(body, 'avatar_url') ? (avatar || null) : (artist.avatar_url || null);
     try {
       await env.DB.prepare('UPDATE artists SET name=?,location=?,bio=?,avatar_url=? WHERE id=?')
-        .bind(name, location, bio, avatar || null, artist.id).run();
+        .bind(name, location, bio, finalAvatar, artist.id).run();
       await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,NULL,'founder_artist_profile_updated',?)`)
         .bind(crypto.randomUUID(), admin.id, JSON.stringify({ artist_id: artist.id, artist_user_id: artist.user_id, fields: ['name','location','bio','avatar_url'] })).run();
-      return json({ success: true, artist: { id: artist.id, user_id: artist.user_id, name, location, bio, avatar_url: avatar || null } });
+      return json({ success: true, artist: { id: artist.id, user_id: artist.user_id, name, location, bio, avatar_url: finalAvatar } });
     } catch (e) {
       console.error('Founder artist profile update failed:', e?.message || e);
       return error('Could not update the artist profile.', 500);
+    }
+  }
+
+  const deleteArtistMatch = path.match(/^\/api\/admin\/founder\/artists\/([A-Za-z0-9_-]+)$/);
+  if (deleteArtistMatch && request.method === 'DELETE') {
+    const artistId = deleteArtistMatch[1];
+    const body = await readBody(request).catch(() => ({}));
+    const reason = String(body.reason || '').trim().slice(0, 500);
+    if (reason.length < 8) return error('Enter a reason of at least 8 characters for the account removal record.', 422);
+    const artist = await env.DB.prepare('SELECT id,user_id,name FROM artists WHERE id=? OR user_id=? LIMIT 1').bind(artistId, artistId).first();
+    if (!artist || !artist.user_id) return error('Artist account not found or has no linked user account.', 404);
+    if (String(artist.user_id) === NILESONIQ_FOUNDER_USER_ID) return error('The Founder account is protected and cannot be deleted.', 403);
+    try {
+      // Ensure optional social/label tables exist before the removal transaction.
+      await ensureLabelSchema(env);
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS artist_posts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,artist_id TEXT NOT NULL,content TEXT NOT NULL,image_url TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))` ).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS artist_follows (id TEXT PRIMARY KEY,follower_user_id TEXT NOT NULL,artist_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')),UNIQUE(follower_user_id,artist_id))`).run();
+      // Disable login and remove the public artist identity/content. Financial and payment
+      // ledgers are deliberately retained for accounting, disputes and legal compliance.
+      const user = await env.DB.prepare('SELECT id,email FROM auth_users WHERE id=? AND deleted_at IS NULL LIMIT 1').bind(artist.user_id).first();
+      if (!user) return error('The artist login is already deleted or unavailable.', 404);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE auth_users SET deleted_at=datetime('now'), banned_until=datetime('now','+100 years') WHERE id=? AND deleted_at IS NULL").bind(artist.user_id),
+        env.DB.prepare("UPDATE songs SET approved=0, review_status='removed' WHERE artist_id=?").bind(artist.user_id),
+        env.DB.prepare('DELETE FROM artist_posts WHERE user_id=?').bind(artist.user_id),
+        env.DB.prepare('DELETE FROM artist_follows WHERE artist_id=? OR follower_user_id=?').bind(artist.user_id, artist.user_id),
+        env.DB.prepare('DELETE FROM label_artists WHERE artist_user_id=?').bind(artist.user_id),
+        env.DB.prepare('DELETE FROM label_managed_artists WHERE artist_user_id=?').bind(artist.user_id),
+        env.DB.prepare('DELETE FROM artists WHERE id=? AND user_id=?').bind(artist.id, artist.user_id),
+        env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,NULL,'founder_artist_account_deleted',?)`)
+          .bind(crypto.randomUUID(), admin.id, JSON.stringify({artist_id:artist.id,user_id:artist.user_id,email:user.email||'',artist_name:artist.name||'',reason,financial_records_retained:true}))
+      ]);
+      return json({success:true,message:'Artist login and public profile have been removed. Songs are hidden; financial and payment records are retained.'});
+    } catch (e) {
+      console.error('Founder artist account removal failed:', e?.stack || e?.message || e);
+      return error('Could not remove the artist account. No success was reported; check the Worker logs and database schema.', 500);
     }
   }
 
@@ -8785,21 +8822,26 @@ async function recordPublicVisitorEvent(request, env) {
     if (/bot|crawler|spider|headless|preview|facebookexternalhit|whatsapp/i.test(ua)) {
       return json({ success: true, ignored: true });
     }
-    const ip = String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-    if (!ip) return json({ success: true, recorded: false });
     const body = await readBody(request).catch(() => ({}));
     let pagePath = String(body?.path || '/').split('?')[0].split('#')[0];
     if (!pagePath.startsWith('/') || pagePath.length > 300 || pagePath.startsWith('/api/')) pagePath = '/';
-    // Store only a one-way fingerprint; never store the raw IP address.
-    const source = `nilesoniq-visitor-v1|${ip}|${ua}`;
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
-    const visitorKey = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    // A random first-party browser ID keeps repeat visits attributable without storing raw IPs.
+    // Every request is a page view; unique visitors are distinct browser IDs per reporting period.
+    const cookieHeader = String(request.headers.get('cookie') || '');
+    const cookieMatch = cookieHeader.match(/(?:^|;\s*)ns_vid=([A-Za-z0-9_-]{24,80})(?:;|$)/);
+    let visitorKey = cookieMatch ? cookieMatch[1] : '';
+    let isNewVisitorId = false;
+    if (!visitorKey) {
+      visitorKey = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      isNewVisitorId = true;
+    }
     await ensureSiteVisitorAnalyticsSchema(env);
     await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at)
       VALUES (?, ?, ?, datetime('now'))`).bind(crypto.randomUUID(), visitorKey, pagePath).run();
-    // Keep enough history for year-over-year monthly reporting without retaining raw network identifiers.
     await env.DB.prepare(`DELETE FROM site_visitor_events WHERE datetime(visited_at) < datetime('now', '-400 days')`).run();
-    return json({ success: true, recorded: true });
+    const headers = {'Cache-Control':'no-store'};
+    if (isNewVisitorId) headers['Set-Cookie'] = `ns_vid=${visitorKey}; Path=/; Max-Age=31536000; Secure; SameSite=Lax; HttpOnly`;
+    return json({ success: true, recorded: true, page_view: true }, 200, headers);
   } catch (e) {
     console.error('Public visitor event could not be recorded:', e?.message || e);
     // Analytics must never block normal website use.
