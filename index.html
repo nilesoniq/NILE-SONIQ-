@@ -4329,6 +4329,39 @@ class="table-wrap">
     </div>
     <button class="btn btn-orange" onclick="startAdminAssistedUpgrade()">Send Artist Payment Prompt</button>
   <div id="adminReferralSuperPanel" class="hidden">
+    <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
+      <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
+      <p style="color:#aaa;font-size:13px">Search any artist, edit their public profile, or submit a song directly to that artist account. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
+      <div class="field" style="position:relative">
+        <label for="founderArtistSearch">Find artist account</label>
+        <input id="founderArtistSearch" type="search" autocomplete="off" placeholder="Search artist name or account email" oninput="searchFounderArtists()" onfocus="searchFounderArtists()">
+        <input id="founderArtistId" type="hidden"><input id="founderArtistUserId" type="hidden">
+        <div id="founderArtistResults" class="hidden" style="position:relative;z-index:20;max-height:220px;overflow:auto;background:#171717;border:1px solid #555;border-radius:8px"></div>
+        <small id="founderArtistSelected" style="display:block;margin-top:6px;color:#8fd18f">No artist selected</small>
+      </div>
+      <h4>Artist profile</h4>
+      <div class="form-grid">
+        <div class="field"><label for="founderArtistName">Artist name</label><input id="founderArtistName" maxlength="100"></div>
+        <div class="field"><label for="founderArtistLocation">Location</label><input id="founderArtistLocation" maxlength="120"></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderArtistBio">Biography</label><textarea id="founderArtistBio" rows="3" maxlength="2000"></textarea></div>
+      </div>
+      <button class="btn" type="button" onclick="saveFounderArtistProfile()">Save artist profile</button>
+      <h4 style="margin-top:24px">Upload a song for this artist</h4>
+      <div class="form-grid">
+        <div class="field"><label for="founderSongTitle">Song title</label><input id="founderSongTitle" maxlength="160"></div>
+        <div class="field"><label for="founderSongGenre">Genre</label><input id="founderSongGenre" maxlength="100"></div>
+        <div class="field"><label for="founderSongAudio">Audio file (MP3, max 50 MB)</label><input id="founderSongAudio" type="file" accept=".mp3,audio/mpeg"></div>
+        <div class="field"><label for="founderSongCover">Cover image (JPG, PNG or WEBP, max 5 MB)</label><input id="founderSongCover" type="file" accept="image/jpeg,image/png,image/webp"></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderSongDescription">Song description</label><textarea id="founderSongDescription" rows="3"></textarea></div>
+        <div class="field"><label for="founderSongReleaseDate">Release date</label><input id="founderSongReleaseDate" type="date"></div>
+        <div class="field"><label for="founderSongProducer">Producer</label><input id="founderSongProducer"></div>
+        <div class="field"><label for="founderSongFeatured">Featured artists</label><input id="founderSongFeatured"></div>
+        <div class="field"><label for="founderSongLabel">Record label</label><input id="founderSongLabel"></div>
+      </div>
+      <label style="display:flex;gap:9px;align-items:flex-start;margin:12px 0;color:#ccc"><input id="founderSongPermission" type="checkbox" style="width:18px;height:18px"> I confirm the artist has authorised this upload and distribution of the song.</label>
+      <button class="btn btn-orange" type="button" id="founderSongUploadButton" onclick="uploadSongForFounderArtist()">Upload song for artist</button>
+      <div id="founderArtistManagementMessage" class="message" role="status"></div>
+    </div>
     <h3 style="margin-top:28px">Super Admin — Administrator Management</h3>
     <div class="table-wrap"><table><thead><tr><th>Admin</th><th>Rank</th><th>Referral code</th><th>Artists</th><th>Labels</th><th>Commission</th><th>Wallet</th><th>Action</th></tr></thead><tbody id="adminReferralAllAdmins"></tbody></table></div>
     <h3 style="margin-top:24px">Admin Withdrawal Approvals</h3>
@@ -13660,6 +13693,8 @@ async function loadAdminReferralDashboard(){
     document.getElementById('adminReferralCommissions').innerHTML=(x.commissions||[]).map(c=>`<tr><td>${new Date(c.created_at).toLocaleString()}</td><td>${escapeHtml(c.artist_name||c.entity_name||c.artist_id)}${c.entity_type==='label'?' <small>(Label)</small>':''}</td><td>${escapeHtml(c.source_type)}</td><td>${money(c.gross_amount)}</td><td>${money(c.amount)}</td><td>${escapeHtml(c.status)}</td></tr>`).join('')||'<tr><td colspan="6">No commissions recorded yet.</td></tr>';
     document.getElementById('adminReferralWithdrawals').innerHTML=(x.withdrawals||[]).map(w=>`<tr><td>${new Date(w.created_at).toLocaleString()}</td><td>${money(w.amount)}</td><td>${escapeHtml(w.provider)}</td><td>${escapeHtml(w.status)}</td><td>${escapeHtml(w.review_note||'—')}</td></tr>`).join('')||'<tr><td colspan="5">No withdrawal requests.</td></tr>';
     const superPanel=document.getElementById('adminReferralSuperPanel');
+    const founderArtistPanel=document.getElementById('founderArtistManagementPanel');
+    if(founderArtistPanel) founderArtistPanel.classList.toggle('hidden',x.is_founder!==true && x.is_founder!==1);
     if(x.all_admins){superPanel.classList.remove('hidden');
       document.getElementById('adminReferralAllAdmins').innerHTML=x.all_admins.map(a=>`<tr><td>${escapeHtml(a.email||a.id)}${a.is_founder?' <strong style="color:#ffd27a">Founder / Owner</strong>':''}</td><td><select id="rank-${a.id}" ${a.is_founder?'disabled title="Founder authority is protected"':''}>${['junior_admin','admin','senior_admin','admin_manager','super_admin'].map(v=>`<option value="${v}" ${(a.role==='super_admin'?'super_admin':(a.rank||'admin'))===v?'selected':''}>${v.replaceAll('_',' ')}</option>`).join('')}</select></td><td>${escapeHtml(a.referral_code||'')}</td><td>${a.referred_artists||0}</td><td>${a.referred_labels||0}</td><td>${money(a.total_commission)}</td><td>${money(a.balance)}</td><td>${a.is_founder?'Protected account':`<button class="btn" onclick="saveAdminRank('${a.id}','${a.user_id||''}','${a.email||''}')">Save rank</button> <button class="btn" onclick="toggleAdminSuspension('${a.id}',${a.active?1:0})">${a.active?'Suspend':'Reactivate'}</button>`}</td></tr>`).join('');
       document.getElementById('adminReferralPendingWithdrawals').innerHTML=(x.pending_withdrawals||[]).map(w=>`<tr><td>${escapeHtml(w.admin_email||w.admin_id)}</td><td>${money(w.amount)}</td><td>${escapeHtml(w.phone_number)}</td><td>${escapeHtml(w.provider)}</td><td><button class="btn btn-orange" onclick="reviewAdminReferralWithdrawal('${w.id}','approve')">Approve</button> <button class="btn" onclick="reviewAdminReferralWithdrawal('${w.id}','reject')">Reject</button></td></tr>`).join('')||'<tr><td colspan="5">No pending admin withdrawals.</td></tr>';
@@ -13701,6 +13736,100 @@ async function requestAdminReferralWithdrawal(){try{await adminReferralPost('/ap
 async function reviewAdminReferralWithdrawal(id,action){const note=prompt('Optional review note:')||'';if(!confirm(`${action==='approve'?'Approve':'Reject'} this admin withdrawal?`))return;try{await adminReferralPost(`/api/admin/referrals/withdrawals/${encodeURIComponent(id)}/review`,{action,note});await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
 async function saveAdminRank(id,userId,email){try{const select=document.getElementById(`rank-${id}`);if(!select)throw new Error('Could not find the selected administrator rank.');const rank=String(select.value||'').trim().toLowerCase();const result=await adminReferralPost('/api/admin/referrals/rank',{admin_id:String(id),user_id:userId||'',email:email||'',rank});if(!result||result.success!==true||String(result.rank||'').toLowerCase()!==rank)throw new Error(result?.error||result?.message||'Rank was not saved.');await loadAdminReferralDashboard();alert('Administrator type updated to '+rank.replaceAll('_',' ')+'.');}catch(e){alert(e.message||'Could not update administrator type.');}}
 async function toggleAdminSuspension(id,active){if(!confirm(active?'Suspend this administrator?':'Reactivate this administrator?'))return;try{await adminReferralPost('/api/admin/referrals/suspend',{admin_id:id,suspended:!!active});await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
+let founderArtistSearchTimer = null;
+let founderArtistSearchSequence = 0;
+function founderArtistMessage(message, isError=false) {
+  const node=document.getElementById('founderArtistManagementMessage');
+  if(node){node.textContent=message;node.className='message '+(isError?'error':'success');}
+}
+async function founderArtistRequest(path, method='GET', body=null) {
+  const options={method,credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}};
+  if(body!==null){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
+  const response=await fetch(path,options);
+  const type=String(response.headers.get('content-type')||'').toLowerCase();
+  const data=type.includes('application/json')?await response.json().catch(()=>({})):{};
+  if(!response.ok)throw new Error(data.error||data.message||`Request failed (HTTP ${response.status}).`);
+  if(!type.includes('application/json'))throw new Error('Unexpected server response.');
+  return data;
+}
+async function searchFounderArtists(){
+  const input=document.getElementById('founderArtistSearch'), box=document.getElementById('founderArtistResults');
+  if(!input||!box)return;
+  const term=String(input.value||'').trim(), sequence=++founderArtistSearchSequence;
+  box.classList.remove('hidden');box.innerHTML='<div style="padding:10px;color:#aaa">Searching artist accounts…</div>';
+  if(founderArtistSearchTimer)clearTimeout(founderArtistSearchTimer);
+  founderArtistSearchTimer=setTimeout(async()=>{
+    try{
+      const data=await founderArtistRequest('/api/admin/founder/artists'+(term?'?q='+encodeURIComponent(term):''));
+      if(sequence!==founderArtistSearchSequence)return;
+      const rows=Array.isArray(data.artists)?data.artists:[];
+      if(!rows.length){box.innerHTML='<div style="padding:10px;color:#aaa">No artist accounts found.</div>';return;}
+      box.innerHTML=rows.map(a=>`<button type="button" class="founder-artist-option" data-id="${escapeHtml(String(a.id||''))}" data-user-id="${escapeHtml(String(a.user_id||''))}" data-name="${escapeHtml(String(a.name||''))}" data-location="${escapeHtml(String(a.location||''))}" data-bio="${escapeHtml(String(a.bio||''))}" style="display:block;width:100%;text-align:left;padding:11px;background:transparent;color:#fff;border:0;border-bottom:1px solid #333;cursor:pointer"><strong>${escapeHtml(a.name||'Unnamed artist')}</strong><small style="display:block;color:#aaa">${escapeHtml(a.email||'No account email')} · ${escapeHtml(a.location||'Location not set')}</small></button>`).join('');
+      box.querySelectorAll('.founder-artist-option').forEach(button=>button.addEventListener('click',()=>{
+        document.getElementById('founderArtistId').value=button.dataset.id;
+        document.getElementById('founderArtistUserId').value=button.dataset.userId;
+        document.getElementById('founderArtistName').value=button.dataset.name;
+        document.getElementById('founderArtistLocation').value=button.dataset.location;
+        document.getElementById('founderArtistBio').value=button.dataset.bio;
+        input.value=button.dataset.name;
+        document.getElementById('founderArtistSelected').textContent='Selected: '+button.dataset.name;
+        box.classList.add('hidden');founderArtistMessage('Artist account selected.');
+      }));
+    }catch(error){if(sequence===founderArtistSearchSequence)box.innerHTML=`<div style="padding:10px;color:#ff9999">${escapeHtml(error.message)}</div>`;}
+  },180);
+}
+async function saveFounderArtistProfile(){
+  const id=document.getElementById('founderArtistId')?.value;
+  if(!id){founderArtistMessage('Select an artist account first.',true);return;}
+  try{
+    await founderArtistRequest('/api/admin/founder/artists/'+encodeURIComponent(id),'PUT',{
+      name:document.getElementById('founderArtistName').value,
+      location:document.getElementById('founderArtistLocation').value,
+      bio:document.getElementById('founderArtistBio').value
+    });
+    founderArtistMessage('Artist profile updated successfully.');
+  }catch(error){founderArtistMessage(error.message,true);}
+}
+async function uploadSongForFounderArtist(){
+  const artistId=document.getElementById('founderArtistId')?.value;
+  const artistUserId=document.getElementById('founderArtistUserId')?.value;
+  const audio=document.getElementById('founderSongAudio')?.files?.[0];
+  const cover=document.getElementById('founderSongCover')?.files?.[0];
+  const title=String(document.getElementById('founderSongTitle')?.value||'').trim();
+  const genre=String(document.getElementById('founderSongGenre')?.value||'').trim();
+  const description=String(document.getElementById('founderSongDescription')?.value||'').trim();
+  if(!artistId||!artistUserId){founderArtistMessage('Select an artist account first.',true);return;}
+  if(!title||!genre||!description||!audio||!cover){founderArtistMessage('Complete the song details and choose both audio and cover files.',true);return;}
+  if(audio.size>50*1024*1024||cover.size>5*1024*1024){founderArtistMessage('Audio must be at most 50 MB and cover image at most 5 MB.',true);return;}
+  if(!['image/jpeg','image/png','image/webp'].includes(String(cover.type||'').toLowerCase())){founderArtistMessage('Cover must be JPG, PNG or WEBP.',true);return;}
+  if(!document.getElementById('founderSongPermission').checked){founderArtistMessage('Confirm the artist has authorised this upload.',true);return;}
+  const button=document.getElementById('founderSongUploadButton');button.disabled=true;button.textContent='Uploading…';
+  try{
+    const stamp=Date.now()+'-'+crypto.randomUUID().slice(0,8);
+    const audioPath=artistUserId+'/'+stamp+'-'+safeFileName(audio.name);
+    const coverPath=artistUserId+'/'+stamp+'-'+safeFileName(cover.name);
+    async function putFile(bucket,path,file){
+      const response=await fetch('/api/storage/upload?bucket='+encodeURIComponent(bucket)+'&path='+encodeURIComponent(path),{method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||`Could not upload ${bucket} file.`);
+      return '/api/storage/public/'+bucket+'/'+path.split('/').map(encodeURIComponent).join('/');
+    }
+    const audioUrl=await putFile('audio',audioPath,audio);
+    const coverUrl=await putFile('covers',coverPath,cover);
+    const payload={title,audio_url:audioUrl,cover_url:coverUrl,description,genre,
+      release_date:document.getElementById('founderSongReleaseDate').value,
+      producer:document.getElementById('founderSongProducer').value,
+      featured_artists:document.getElementById('founderSongFeatured').value,
+      label:document.getElementById('founderSongLabel').value,
+      terms_accepted:true};
+    const result=await founderArtistRequest('/api/admin/founder/artists/'+encodeURIComponent(artistId)+'/songs','POST',payload);
+    founderArtistMessage(result.message||'Song submitted for admin approval.');
+    ['founderSongTitle','founderSongGenre','founderSongDescription','founderSongProducer','founderSongFeatured','founderSongLabel','founderSongReleaseDate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+    document.getElementById('founderSongAudio').value='';document.getElementById('founderSongCover').value='';document.getElementById('founderSongPermission').checked=false;
+  }catch(error){founderArtistMessage(error.message||'Song upload failed.',true);}
+  finally{button.disabled=false;button.textContent='Upload song for artist';}
+}
+
 let adminAssistedSearchTimer=null;
 let adminAssistedSearchSequence=0;
 async function searchAdminAssistedArtists(){
