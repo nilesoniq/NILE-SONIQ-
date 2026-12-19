@@ -123,6 +123,19 @@ function adminHasRank(admin, minimum) {
   return (ADMIN_RANK_LEVEL[adminRankOf(admin)] || 0) >= (ADMIN_RANK_LEVEL[minimum] || 99);
 }
 
+// Founder authority is separate from the five stored administrator ranks.
+// Bind it to the verified account UUID, not to a request-supplied email.
+const NILESONIQ_FOUNDER_USER_ID = "93ed41b3-6165-4588-92ca-c4043af17cf8";
+const NILESONIQ_FOUNDER_EMAIL = "nilesoniq@gmail.com";
+function isFounderUser(user) {
+  return Boolean(user && String(user.id || "") === NILESONIQ_FOUNDER_USER_ID &&
+    String(user.email || "").trim().toLowerCase() === NILESONIQ_FOUNDER_EMAIL);
+}
+function isFounderAdmin(admin) {
+  return Boolean(admin && String(admin.user_id || "") === NILESONIQ_FOUNDER_USER_ID &&
+    String(admin.email || "").trim().toLowerCase() === NILESONIQ_FOUNDER_EMAIL);
+}
+
 const ADMIN_PACKAGE_COMMISSION_RATE = 0.20;
 const ADMIN_STREAM_COMMISSION_RATE = 0.05;
 const ARTIST_STREAM_PLATFORM_RATE = 0.15;
@@ -208,7 +221,8 @@ async function adminReferralRoute(request, env, path) {
   if (!user) return error('Authentication required',401);
   const admin = await getAdmin(env,user);
   if (!admin) return error('Admin access required',403);
-  const superAdmin = admin.role === 'super_admin' || admin.rank === 'super_admin';
+  const founder = isFounderUser(user) && isFounderAdmin(admin);
+  const superAdmin = founder || admin.role === 'super_admin' || admin.rank === 'super_admin';
 
   if (request.method === 'POST' && path === '/api/admin/referrals/feature-email-tests') {
     if (!superAdmin) return error('Only Super Admin can run feature email tests.', 403);
@@ -342,9 +356,9 @@ async function adminReferralRoute(request, env, path) {
     const referrals = await env.DB.prepare(`SELECT a.id,a.name,a.created_at FROM artists a WHERE a.referring_admin_id=? ORDER BY datetime(a.created_at) DESC LIMIT 500`).bind(admin.id).all();
     const referredLabels = await env.DB.prepare(`SELECT id,name,package_code,created_at FROM labels WHERE referring_admin_id=? ORDER BY datetime(created_at) DESC LIMIT 500`).bind(admin.id).all();
     const withdrawals = await env.DB.prepare(`SELECT * FROM admin_withdrawal_requests WHERE admin_id=? ORDER BY datetime(created_at) DESC LIMIT 100`).bind(admin.id).all();
-    const result = { admin: {...admin, referral_code: (await env.DB.prepare('SELECT referral_code,rank FROM admins WHERE id=?').bind(admin.id).first())?.referral_code}, balance:Number(wallet?.balance||0), referred_artists:Number(totals?.artists||0), referred_labels:Number(referredLabels.results?.length||0), total_earnings:Number(earningsTotal?.earnings||0), commissions:commissions.results||[], referrals:referrals.results||[], labels:referredLabels.results||[], withdrawals:withdrawals.results||[] };
+    const result = { is_founder: founder, admin: {...admin, is_founder: founder, referral_code: (await env.DB.prepare('SELECT referral_code,rank FROM admins WHERE id=?').bind(admin.id).first())?.referral_code}, balance:Number(wallet?.balance||0), referred_artists:Number(totals?.artists||0), referred_labels:Number(referredLabels.results?.length||0), total_earnings:Number(earningsTotal?.earnings||0), commissions:commissions.results||[], referrals:referrals.results||[], labels:referredLabels.results||[], withdrawals:withdrawals.results||[] };
     if (superAdmin) {
-      const all = await env.DB.prepare(`SELECT ad.id,ad.user_id,ad.email,ad.role,ad.rank,ad.active,ad.referral_code,COALESCE(w.balance,0) balance,(SELECT COUNT(*) FROM artists ar WHERE ar.referring_admin_id=ad.id) referred_artists,(SELECT COUNT(*) FROM labels lb WHERE lb.referring_admin_id=ad.id) referred_labels,COALESCE((SELECT SUM(c.amount) FROM admin_referral_commissions c WHERE c.admin_id=ad.id AND c.status='posted'),0) total_commission FROM admins ad LEFT JOIN admin_wallets w ON w.admin_id=ad.id ORDER BY ad.created_at`).all();
+      const all = await env.DB.prepare(`SELECT ad.id,ad.user_id,ad.email,ad.role,ad.rank,ad.active,ad.referral_code,CASE WHEN ad.user_id='93ed41b3-6165-4588-92ca-c4043af17cf8' AND lower(trim(ad.email))='nilesoniq@gmail.com' THEN 1 ELSE 0 END is_founder,COALESCE(w.balance,0) balance,(SELECT COUNT(*) FROM artists ar WHERE ar.referring_admin_id=ad.id) referred_artists,(SELECT COUNT(*) FROM labels lb WHERE lb.referring_admin_id=ad.id) referred_labels,COALESCE((SELECT SUM(c.amount) FROM admin_referral_commissions c WHERE c.admin_id=ad.id AND c.status='posted'),0) total_commission FROM admins ad LEFT JOIN admin_wallets w ON w.admin_id=ad.id ORDER BY ad.created_at`).all();
       const pending = await env.DB.prepare(`SELECT r.*,a.email admin_email FROM admin_withdrawal_requests r JOIN admins a ON a.id=r.admin_id WHERE r.status='pending' ORDER BY r.created_at`).all();
       result.all_admins=all.results||[]; result.pending_withdrawals=pending.results||[];
       result.rank_policy=(await env.DB.prepare(`SELECT * FROM admin_rank_policy ORDER BY CASE rank WHEN 'junior_admin' THEN 1 WHEN 'admin' THEN 2 WHEN 'senior_admin' THEN 3 WHEN 'admin_manager' THEN 4 ELSE 5 END`).all()).results||[];
@@ -383,24 +397,28 @@ async function adminReferralRoute(request, env, path) {
     if(!['approve','reject'].includes(action)) return error('Choose approve or reject.',422);
     const req=await env.DB.prepare("SELECT * FROM admin_withdrawal_requests WHERE id=? AND status='pending'").bind(id).first();
     if(!req) return error('Pending withdrawal request not found.',404);
-    if(req.admin_id===admin.id) return error('You cannot approve your own withdrawal.',403);
+    if(req.admin_id===admin.id && !(founder && action==='approve')) return error('Only the verified Founder can approve their own withdrawal, and only through this audited route.',403);
     if(action==='approve'){
       const wallet=await env.DB.prepare('SELECT balance FROM admin_wallets WHERE admin_id=?').bind(req.admin_id).first();
       if(Number(wallet?.balance||0)<Number(req.amount)) return error('Insufficient available admin wallet balance.',409);
-      await env.DB.batch([
-        env.DB.prepare("UPDATE admin_withdrawal_requests SET status='approved',reviewed_by=?,review_note=?,reviewed_at=datetime('now') WHERE id=? AND status='pending'").bind(admin.id,String(body.note||'').slice(0,500),id),
-        env.DB.prepare(`UPDATE admin_wallets SET balance=balance-?,updated_at=datetime('now') WHERE admin_id=? AND balance>=?`).bind(req.amount,req.admin_id,req.amount)
+      const approvalResults = await env.DB.batch([
+        env.DB.prepare(`UPDATE admin_wallets SET balance=balance-?,updated_at=datetime('now') WHERE admin_id=? AND balance>=? AND EXISTS (SELECT 1 FROM admin_withdrawal_requests WHERE id=? AND status='pending')`).bind(req.amount,req.admin_id,req.amount,id),
+        env.DB.prepare("UPDATE admin_withdrawal_requests SET status='approved',reviewed_by=?,review_note=?,reviewed_at=datetime('now') WHERE id=? AND status='pending' AND changes()>0").bind(admin.id,String(body.note||'').slice(0,500),id)
       ]);
+      if (Number(approvalResults?.[0]?.meta?.changes || 0) !== 1 || Number(approvalResults?.[1]?.meta?.changes || 0) !== 1) {
+        return error('The withdrawal could not be approved safely. Refresh the dashboard and check its status and wallet balance.',409);
+      }
     } else await env.DB.prepare("UPDATE admin_withdrawal_requests SET status='rejected',reviewed_by=?,review_note=?,reviewed_at=datetime('now') WHERE id=? AND status='pending'").bind(admin.id,String(body.note||'').slice(0,500),id).run();
-    await env.DB.prepare('INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),admin.id,req.admin_id,`withdrawal_${action}`,JSON.stringify({request_id:id,amount:req.amount})).run();
+    await env.DB.prepare('INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),admin.id,req.admin_id,`withdrawal_${action}`,JSON.stringify({request_id:id,amount:req.amount,founder_self_approval:Boolean(founder && req.admin_id===admin.id)})).run();
     try { const recipient=await env.DB.prepare('SELECT email FROM admins WHERE id=?').bind(req.admin_id).first(); if(recipient?.email) await sendNileSoniQNotice(env, `admin-withdrawal:${id}:${action}`, recipient.email, action==='approve'?'withdrawal_approved':'withdrawal_rejected', {name:recipient.email,reference:id,amount:req.amount,reason:body.note||''}); } catch(e) { console.error('Admin withdrawal review email failed:',e?.message||e); }
     return json({success:true});
   }
   if (request.method === 'POST' && path === '/api/admin/referrals/rank') {
     // Re-check the actor's current Super Admin privileges directly in D1.
-    const actor = await env.DB.prepare('SELECT id, user_id, role, rank, active FROM admins WHERE id = ? LIMIT 1').bind(admin.id).first();
+    const actor = await env.DB.prepare('SELECT id, user_id, email, role, rank, active FROM admins WHERE id = ? LIMIT 1').bind(admin.id).first();
+    const actorIsFounder = Boolean(actor && isFounderUser(user) && String(actor.user_id || '') === NILESONIQ_FOUNDER_USER_ID && String(actor.email || '').trim().toLowerCase() === NILESONIQ_FOUNDER_EMAIL);
     const actorIsSuper = Boolean(actor && (actor.active === 1 || actor.active === true || actor.active === '1') &&
-      (String(actor.role || '').toLowerCase() === 'super_admin' || String(actor.rank || '').toLowerCase() === 'super_admin'));
+      (actorIsFounder || String(actor.role || '').toLowerCase() === 'super_admin' || String(actor.rank || '').toLowerCase() === 'super_admin'));
     if (!actorIsSuper) return error('Only Super Admin can change administrator ranks.', 403);
 
     const body = await readBody(request);
@@ -416,6 +434,7 @@ async function adminReferralRoute(request, env, path) {
     if (!target && userId) target = await env.DB.prepare('SELECT id, user_id, email, role, rank FROM admins WHERE CAST(user_id AS TEXT) = ? LIMIT 1').bind(userId).first();
     if (!target && email) target = await env.DB.prepare('SELECT id, user_id, email, role, rank FROM admins WHERE lower(trim(email)) = ? LIMIT 1').bind(email).first();
     if (!target) return error('Administrator not found. Refresh the administrator list and try again.', 404);
+    if (String(target.user_id) === NILESONIQ_FOUNDER_USER_ID && !actorIsFounder) return error('The Founder/Owner account is protected and cannot be changed by another administrator.', 403);
     if (String(target.user_id) === String(user.id) || String(target.id) === String(admin.id)) return error('You cannot change your own administrator rank.', 403);
 
     const previousRank = String(target.rank || (target.role === 'super_admin' ? 'super_admin' : 'admin'));
@@ -441,8 +460,12 @@ async function adminReferralRoute(request, env, path) {
   if(request.method==='POST' && path==='/api/admin/referrals/suspend'){
     if(!superAdmin) return error('Only Super Admin can suspend administrators.',403);
     const body=await readBody(request), targetId=String(body.admin_id||''), suspend=body.suspended!==false;
-    if(targetId===admin.id) return error('You cannot suspend your own Super Admin account.',403);
-    await env.DB.prepare("UPDATE admins SET active=?,suspended_at=? WHERE id=? AND role<>'super_admin'").bind(suspend?0:1,suspend?new Date().toISOString():null,targetId).run();
+    if(targetId===admin.id) return error('You cannot suspend your own Founder/Owner administrator account.',403);
+    const target=await env.DB.prepare('SELECT id,user_id,email,role,rank FROM admins WHERE id=? LIMIT 1').bind(targetId).first();
+    if(!target) return error('Administrator not found.',404);
+    if(String(target.user_id||'')===NILESONIQ_FOUNDER_USER_ID && !founder) return error('The Founder/Owner account is protected and cannot be suspended by another administrator.',403);
+    if(!founder && (String(target.role||'').toLowerCase()==='super_admin' || String(target.rank||'').toLowerCase()==='super_admin')) return error('Only the Founder/Owner can suspend or reactivate another Super Admin.',403);
+    await env.DB.prepare('UPDATE admins SET active=?,suspended_at=? WHERE id=?').bind(suspend?0:1,suspend?new Date().toISOString():null,targetId).run();
     await env.DB.prepare('INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),admin.id,targetId,suspend?'admin_suspended':'admin_reactivated','{}').run();
     try { const target=await env.DB.prepare('SELECT email FROM admins WHERE id=?').bind(targetId).first(); if(target?.email) await sendNileSoniQNotice(env, `admin:${targetId}:${suspend?'suspended':'activated'}:${new Date().toISOString()}`, target.email, suspend?'admin_suspended':'admin_activated', {name:target.email}); } catch(e) { console.error('Admin status email failed:',e?.message||e); }
     return json({success:true});
@@ -564,12 +587,14 @@ async function currentUser(request, env) {
 async function getAdmin(env, user) {
   if (!user) return null;
 
-  return env.DB.prepare(`
+  const admin = await env.DB.prepare(`
     SELECT id, user_id, email, role, rank, active
     FROM admins
     WHERE user_id = ? AND active = 1
     LIMIT 1
   `).bind(user.id).first();
+  if (!admin) return null;
+  return { ...admin, is_founder: isFounderUser(user) && isFounderAdmin(admin) };
 }
 
 async function isAdmin(env, user) {
@@ -578,7 +603,7 @@ async function isAdmin(env, user) {
 
 async function isSuperAdmin(env, user) {
   const admin = await getAdmin(env, user);
-  return Boolean(admin && (admin.role === "super_admin" || admin.rank === "super_admin"));
+  return Boolean(admin && ((isFounderUser(user) && isFounderAdmin(admin)) || admin.role === "super_admin" || admin.rank === "super_admin"));
 }
 
 async function createSession(env, userId) {
@@ -4200,9 +4225,10 @@ async function adminRoute(request, env, path) {
     return error("Admin access required", 403);
   }
 
-  const superAdmin = adminRankOf(admin) === "super_admin";
-  const seniorAdmin = adminHasRank(admin, "senior_admin");
-  const managerAdmin = adminHasRank(admin, "admin_manager");
+  const founder = isFounderUser(user) && isFounderAdmin(admin);
+  const superAdmin = founder || adminRankOf(admin) === "super_admin";
+  const seniorAdmin = founder || adminHasRank(admin, "senior_admin");
+  const managerAdmin = founder || adminHasRank(admin, "admin_manager");
   const url = new URL(request.url);
 
 
@@ -4842,6 +4868,7 @@ async function rpcRoute(request, env, name) {
   const body = await readBody(request);
   const user = await currentUser(request, env);
   const admin = user ? await getAdmin(env, user) : null;
+  const founder = Boolean(user && admin && isFounderUser(user) && isFounderAdmin(admin));
 
   try {
     if (name === "get_artist_earnings_adjustment") {
@@ -4877,7 +4904,7 @@ async function rpcRoute(request, env, name) {
     }
 
     if (name === "get_platform_pesajet_balance") {
-      if (!admin || admin.role !== "super_admin") {
+      if (!admin || (admin.role !== "super_admin" && !(founder && isFounderAdmin(admin)))) {
         return error("Super Admin access required", 403);
       }
       await ensurePesaJetBalanceSnapshotSchema(env);
@@ -4913,7 +4940,7 @@ async function rpcRoute(request, env, name) {
     }
 
     if (name === "get_platform_financial_summary") {
-      if (!admin || admin.role !== "super_admin") {
+      if (!admin || (admin.role !== "super_admin" && !(founder && isFounderAdmin(admin)))) {
         return error("Super Admin access required", 403);
       }
 
@@ -5215,7 +5242,7 @@ async function rpcRoute(request, env, name) {
     }
 
     if (name === "add_admin_by_email") {
-      if (!admin || admin.role !== "super_admin") {
+      if (!admin || (admin.role !== "super_admin" && !(founder && isFounderAdmin(admin)))) {
         return error("Super Admin access required", 403);
       }
 
