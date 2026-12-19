@@ -8805,6 +8805,10 @@ async function processDelayedWelcomeEmails(env) {
 }
 
 async function ensureSiteVisitorAnalyticsSchema(env) {
+  // Fail clearly before attempting any D1 operation if the binding is missing.
+  if (!env || !env.DB || typeof env.DB.prepare !== 'function') {
+    throw new Error('D1 database binding env.DB is unavailable');
+  }
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_visitor_events (
     id TEXT PRIMARY KEY,
     visitor_key TEXT NOT NULL,
@@ -8835,10 +8839,9 @@ async function recordPublicVisitorEvent(request, env) {
       visitorKey = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       isNewVisitorId = true;
     }
+    // Create the analytics table and indexes before inserting the first visit.
+    // ensureSiteVisitorAnalyticsSchema also validates the live D1 binding.
     await ensureSiteVisitorAnalyticsSchema(env);
-    if (!env.DB || typeof env.DB.prepare !== 'function') {
-      throw new Error('D1 database binding env.DB is unavailable');
-    }
     await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at)
       VALUES (?, ?, ?, datetime('now'))`).bind(crypto.randomUUID(), visitorKey, pagePath).run();
     // Run retention cleanup occasionally rather than issuing a DELETE for every page view.
