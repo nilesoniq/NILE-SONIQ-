@@ -527,7 +527,7 @@ async function adminReferralRoute(request, env, path) {
       await ensureLabelSchema(env);
       await ensurePesaJetBalanceSnapshotSchema(env);
       await ensureFounderOperatingExpensesSchema(env);
-      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet, subscriptions, featurePayments, artistCounts, songCounts, withdrawalStatuses, revenueDaily, revenueMonthly, performanceTotals, operatingExpenseTotals, performanceDaily, performanceMonthly, recentExpenses] = await Promise.all([
+      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet, subscriptions, featurePayments, artistCounts, songCounts, withdrawalStatuses, revenueDaily, revenueMonthly, performanceTotals, operatingExpenseTotals, performanceDaily, performanceMonthly, recentExpenses, healthPeriods] = await Promise.all([
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE date(visited_at)=date('now')`).first(),
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
@@ -609,7 +609,48 @@ async function adminReferralRoute(request, env, path) {
           UNION ALL
           SELECT strftime('%Y-%m',incurred_on) AS period, 0, 0, SUM(amount), 0, 0 FROM founder_operating_expenses WHERE currency='UGX' AND date(incurred_on)>=date('now','-12 months') GROUP BY strftime('%Y-%m',incurred_on)
         ) GROUP BY period ORDER BY period DESC`).all(),
-        env.DB.prepare(`SELECT id,category,description,amount,incurred_on,created_at FROM founder_operating_expenses WHERE currency='UGX' ORDER BY date(incurred_on) DESC, datetime(created_at) DESC LIMIT 50`).all()
+        env.DB.prepare(`SELECT id,category,description,amount,incurred_on,created_at FROM founder_operating_expenses WHERE currency='UGX' ORDER BY date(incurred_on) DESC, datetime(created_at) DESC LIMIT 50`).all(),
+        env.DB.prepare(`SELECT period,
+          SUM(gross_collections) AS gross_collections,
+          SUM(verified_fees) AS verified_fees,
+          SUM(expenses) AS expenses,
+          SUM(adjustments) AS adjustments,
+          SUM(payouts) AS payouts
+          FROM (
+            SELECT 'current' AS period,
+              COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' THEN amount_signed ELSE 0 END),0) AS gross_collections,
+              COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' AND status='posted' THEN pesajet_fee_amount ELSE 0 END),0) AS verified_fees,
+              0 AS expenses,
+              COALESCE(SUM(CASE WHEN event_type='adjustment' THEN amount_signed ELSE 0 END),0) AS adjustments,
+              COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts
+            FROM platform_financial_ledger
+            WHERE currency='UGX' AND status IN ('posted','fee_unverified')
+              AND date(COALESCE(occurred_at,created_at))>=date('now','start of month')
+              AND date(COALESCE(occurred_at,created_at))<=date('now')
+            UNION ALL
+            SELECT 'previous',
+              COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' THEN amount_signed ELSE 0 END),0),
+              COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' AND status='posted' THEN pesajet_fee_amount ELSE 0 END),0),
+              0,
+              COALESCE(SUM(CASE WHEN event_type='adjustment' THEN amount_signed ELSE 0 END),0),
+              COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0)
+            FROM platform_financial_ledger
+            WHERE currency='UGX' AND status IN ('posted','fee_unverified')
+              AND date(COALESCE(occurred_at,created_at))>=date('now','start of month','-1 month')
+              AND date(COALESCE(occurred_at,created_at))<=date('now','start of month','-1 month',
+                '+' || (min(CAST(strftime('%d','now') AS INTEGER),CAST(strftime('%d',date('now','start of month','-1 day')) AS INTEGER))-1) || ' days')
+            UNION ALL
+            SELECT 'current',0,0,COALESCE(SUM(amount),0),0,0
+            FROM founder_operating_expenses
+            WHERE currency='UGX' AND date(incurred_on)>=date('now','start of month') AND date(incurred_on)<=date('now')
+            UNION ALL
+            SELECT 'previous',0,0,COALESCE(SUM(amount),0),0,0
+            FROM founder_operating_expenses
+            WHERE currency='UGX' AND date(incurred_on)>=date('now','start of month','-1 month')
+              AND date(incurred_on)<=date('now','start of month','-1 month',
+                '+' || (min(CAST(strftime('%d','now') AS INTEGER),CAST(strftime('%d',date('now','start of month','-1 day')) AS INTEGER))-1) || ' days')
+          )
+          GROUP BY period`).all()
       ]);
       return json({ success: true, data: {
         visitors: {
@@ -657,6 +698,40 @@ async function adminReferralRoute(request, env, path) {
             operating_expense_count: Number(operatingExpenseTotals?.expense_count || 0),
             operating_result_before_unrecorded_costs: Number(performanceTotals?.gross_collections || 0) - Number(performanceTotals?.verified_fees || 0) - Number(operatingExpenseTotals?.expense_total || 0) + Number(performanceTotals?.adjustments || 0)
           },
+          financial_health: (() => {
+            const rows = healthPeriods.results || [];
+            const normalize = row => {
+              const gross = Number(row?.gross_collections || 0);
+              const fees = Number(row?.verified_fees || 0);
+              const expenses = Number(row?.expenses || 0);
+              const adjustments = Number(row?.adjustments || 0);
+              const result = gross - fees - expenses + adjustments;
+              return {
+                gross_collections: gross,
+                verified_fees: fees,
+                expenses,
+                adjustments,
+                payouts: Number(row?.payouts || 0),
+                operating_result: result,
+                operating_margin_percent: gross > 0 ? (result / gross) * 100 : null,
+                break_even_gap: Math.max(0, -result),
+                activity_recorded: gross !== 0 || fees !== 0 || expenses !== 0 || adjustments !== 0
+              };
+            };
+            const current = normalize(rows.find(row => row.period === 'current'));
+            const previous = normalize(rows.find(row => row.period === 'previous'));
+            const change = (a,b) => b > 0 ? ((a-b)/b)*100 : null;
+            return {
+              comparison: 'month_to_date_vs_same_elapsed_days_previous_month',
+              current_month_to_date: current,
+              previous_month_comparable_period: previous,
+              collections_change_amount: current.gross_collections - previous.gross_collections,
+              collections_change_percent: change(current.gross_collections, previous.gross_collections),
+              operating_result_change_amount: current.operating_result - previous.operating_result,
+              operating_result_change_percent: change(current.operating_result, previous.operating_result),
+              status: !current.activity_recorded ? 'no_activity' : current.operating_result > 0 ? 'profitable' : current.operating_result < 0 ? 'loss' : 'break_even'
+            };
+          })(),
           performance_daily: (performanceDaily.results || []).map(row => ({...row, operating_result: Number(row.gross_collections || 0) - Number(row.verified_fees || 0) - Number(row.expenses || 0) + Number(row.adjustments || 0)})),
           performance_monthly: (performanceMonthly.results || []).map(row => ({...row, operating_result: Number(row.gross_collections || 0) - Number(row.verified_fees || 0) - Number(row.expenses || 0) + Number(row.adjustments || 0)})),
           operating_expenses: recentExpenses.results || []
