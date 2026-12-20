@@ -486,7 +486,7 @@ async function adminReferralRoute(request, env, path) {
       await ensureSiteVisitorAnalyticsSchema(env);
       await ensureLabelSchema(env);
       await ensurePesaJetBalanceSnapshotSchema(env);
-      const [today, week, month, daily, monthly, topPages, referrers, recent, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet] = await Promise.all([
+      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet] = await Promise.all([
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE date(visited_at)=date('now')`).first(),
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
@@ -507,6 +507,12 @@ async function adminReferralRoute(request, env, path) {
           GROUP BY referrer_host ORDER BY visits DESC LIMIT 15`).all(),
         env.DB.prepare(`SELECT path, visited_at FROM site_visitor_events
           ORDER BY datetime(visited_at) DESC LIMIT 30`).all(),
+        env.DB.prepare(`SELECT strftime('%H', visited_at) AS hour_utc, COUNT(*) AS page_views, COUNT(DISTINCT visitor_key) AS unique_visitors
+          FROM site_visitor_events WHERE date(visited_at)=date('now') GROUP BY strftime('%H', visited_at) ORDER BY hour_utc`).all(),
+        env.DB.prepare(`SELECT country_code, COUNT(*) AS page_views, COUNT(DISTINCT visitor_key) AS unique_visitors
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-30 days') GROUP BY country_code ORDER BY page_views DESC LIMIT 20`).all(),
+        env.DB.prepare(`SELECT device_type, COUNT(*) AS page_views, COUNT(DISTINCT visitor_key) AS unique_visitors
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-30 days') GROUP BY device_type ORDER BY page_views DESC`).all(),
         env.DB.prepare(`SELECT
           COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income_total,
           COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payout_total,
@@ -533,6 +539,7 @@ async function adminReferralRoute(request, env, path) {
           month: { unique_visitors: Number(month?.unique_visitors || 0), page_views: Number(month?.page_views || 0) },
           daily: daily.results || [], monthly: monthly.results || [],
           top_pages: topPages.results || [], referrers: referrers.results || [], recent: recent.results || [],
+          hourly: hourly.results || [], countries: countries.results || [], devices: devices.results || [],
           timezone: 'UTC'
         },
         finance: {
@@ -8834,6 +8841,12 @@ async function ensureSiteVisitorAnalyticsSchema(env) {
   if (!(columns.results || []).some(column => column.name === 'referrer_host')) {
     await env.DB.prepare(`ALTER TABLE site_visitor_events ADD COLUMN referrer_host TEXT NOT NULL DEFAULT ''`).run();
   }
+  if (!(columns.results || []).some(column => column.name === 'country_code')) {
+    await env.DB.prepare(`ALTER TABLE site_visitor_events ADD COLUMN country_code TEXT NOT NULL DEFAULT 'XX'`).run();
+  }
+  if (!(columns.results || []).some(column => column.name === 'device_type')) {
+    await env.DB.prepare(`ALTER TABLE site_visitor_events ADD COLUMN device_type TEXT NOT NULL DEFAULT 'Unknown'`).run();
+  }
 }
 
 async function recordPublicVisitorEvent(request, env) {
@@ -8855,6 +8868,9 @@ async function recordPublicVisitorEvent(request, env) {
         if (host && !['nilesoniq.com', 'nilesoniq.workers.dev'].includes(host)) referrerHost = host.slice(0, 180);
       }
     } catch (_) {}
+    // Store only coarse country and device category; never store IP addresses or full user agents.
+    const countryCode = String(request.cf?.country || 'XX').toUpperCase().slice(0, 2);
+    const deviceType = /tablet|ipad/i.test(ua) ? 'Tablet' : (/mobile|android|iphone|ipod/i.test(ua) ? 'Mobile' : (/windows|macintosh|linux|x11/i.test(ua) ? 'Desktop' : 'Unknown'));
     // A random first-party browser ID keeps repeat visits attributable without storing raw IPs.
     // Every request is a page view; unique visitors are distinct browser IDs per reporting period.
     const cookieHeader = String(request.headers.get('cookie') || '');
@@ -8868,8 +8884,8 @@ async function recordPublicVisitorEvent(request, env) {
     // Create the analytics table and indexes before inserting the first visit.
     // ensureSiteVisitorAnalyticsSchema also validates the live D1 binding.
     await ensureSiteVisitorAnalyticsSchema(env);
-    await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at, referrer_host)
-      VALUES (?, ?, ?, datetime('now'), ?)`).bind(crypto.randomUUID(), visitorKey, pagePath, referrerHost).run();
+    await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at, referrer_host, country_code, device_type)
+      VALUES (?, ?, ?, datetime('now'), ?, ?, ?)`).bind(crypto.randomUUID(), visitorKey, pagePath, referrerHost, countryCode, deviceType).run();
     // Run retention cleanup occasionally rather than issuing a DELETE for every page view.
     if (Math.random() < 0.01) {
       await env.DB.prepare(`DELETE FROM site_visitor_events WHERE datetime(visited_at) < datetime('now', '-400 days')`).run();
