@@ -140,6 +140,34 @@ const ADMIN_PACKAGE_COMMISSION_RATE = 0.20;
 const ADMIN_STREAM_COMMISSION_RATE = 0.05;
 const ARTIST_STREAM_PLATFORM_RATE = 0.15;
 
+
+// Best-effort audit writer for successful administrator mutations.
+// Details must be deliberately constructed by callers; never pass request bodies,
+// credentials, payment destinations, API keys, tokens, or other secrets.
+async function writeAdminAudit(env, actorAdminId, action, details = {}, targetAdminId = null) {
+  if (!actorAdminId || !action) return false;
+  try {
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS admin_audit_log (
+        id TEXT PRIMARY KEY, actor_admin_id TEXT NOT NULL, target_admin_id TEXT,
+        action TEXT NOT NULL, details_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `).run();
+    const safeDetails = details && typeof details === "object" ? details : {};
+    await env.DB.prepare(`
+      INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json)
+      VALUES(?,?,?,?,?)
+    `).bind(crypto.randomUUID(), String(actorAdminId), targetAdminId ? String(targetAdminId) : null,
+      String(action).slice(0,120), JSON.stringify(safeDetails).slice(0,8000)).run();
+    return true;
+  } catch (e) {
+    // Do not turn a completed business operation into a reported failure because
+    // audit storage is temporarily unavailable; leave a server-side diagnostic.
+    console.error("Admin audit write failed:", e?.message || e);
+    return false;
+  }
+}
+
 async function ensureAdminReferralSchema(env) {
   const addColumn = async (table, column, definition) => {
     const info = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -4745,6 +4773,7 @@ async function adminRoute(request, env, path) {
             statements.push(env.DB.prepare("INSERT INTO homepage_ads (id,title,space_id,target_url,image_url,fit_mode,active,sort_order,updated_at) VALUES (?,?,?,?,?,?,1,?,datetime('now'))").bind(id,title,space,target||null,image,fit,Number(existing?.last_order||0)+i+1));
           }
           await env.DB.batch(statements);
+          await writeAdminAudit(env, admin.id, "admin_banners_created", { space_id: space, count: items.length });
           return json({success:true,created:items.length});
         }
         if (body.action === "reorder") {
@@ -4755,6 +4784,7 @@ async function adminRoute(request, env, path) {
           if(expected.length!==received.length||expected.some((id,i)=>id!==received[i])||new Set(received).size!==received.length) return error("Banner list changed. Refresh the list and try again.",409);
           const statements=items.map((x,i)=>env.DB.prepare("UPDATE homepage_ads SET sort_order=?,updated_at=datetime('now') WHERE id=? AND space_id=?").bind(i+1,String(x.id),space));
           await env.DB.batch(statements);
+          await writeAdminAudit(env, admin.id, "admin_banners_reordered", { space_id: space, count: items.length });
           return json({success:true,updated:items.length});
         }
         const id=String(body.id||crypto.randomUUID());
@@ -4765,9 +4795,17 @@ async function adminRoute(request, env, path) {
         if(!body.id){const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM homepage_ads WHERE space_id=?").bind(space).first();if(Number(count?.total||0)>=3)return error(`Banner Space ${space} can hold only 3 banners`,422);}
         else {const old=await env.DB.prepare("SELECT space_id FROM homepage_ads WHERE id=?").bind(id).first();if(old&&Number(old.space_id)!==space){const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM homepage_ads WHERE space_id=?").bind(space).first();if(Number(count?.total||0)>=3)return error(`Banner Space ${space} already has 3 banners`,422);}}
         await env.DB.prepare(`INSERT INTO homepage_ads (id,title,space_id,target_url,image_url,fit_mode,active,sort_order,updated_at) VALUES (?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET title=excluded.title,space_id=excluded.space_id,target_url=excluded.target_url,image_url=excluded.image_url,fit_mode=excluded.fit_mode,active=excluded.active,sort_order=excluded.sort_order,updated_at=datetime('now')`).bind(id,title,space,target||null,image,fit,active,sort).run();
+        await writeAdminAudit(env, admin.id, body.id ? "admin_banner_updated" : "admin_banner_created", { banner_id: id, title, space_id: space, active: Boolean(active) });
         return json({success:true,id});
       }
-      if (request.method === "DELETE") { const id=String(url.searchParams.get("id")||""); if(!id)return error("Banner ID required",422); await env.DB.prepare("DELETE FROM homepage_ads WHERE id=?").bind(id).run(); return json({success:true}); }
+      if (request.method === "DELETE") {
+        const id=String(url.searchParams.get("id")||"");
+        if(!id)return error("Banner ID required",422);
+        const existing = await env.DB.prepare("SELECT title,space_id FROM homepage_ads WHERE id=?").bind(id).first();
+        const deleted = await env.DB.prepare("DELETE FROM homepage_ads WHERE id=?").bind(id).run();
+        if (Number(deleted?.meta?.changes || 0) > 0) await writeAdminAudit(env, admin.id, "admin_banner_deleted", { banner_id: id, title: existing?.title || "", space_id: existing?.space_id ?? null });
+        return json({success:true});
+      }
       return error("Method not allowed",405);
     } catch(e) { console.error("Admin banner operation failed:",e.message); return error("Could not manage homepage banners",500); }
   }
@@ -4958,6 +4996,10 @@ async function adminRoute(request, env, path) {
         ).run();
       }
 
+      const savedAdmin = await env.DB.prepare("SELECT id, email, role, rank FROM admins WHERE user_id=? LIMIT 1").bind(target.id).first();
+      await writeAdminAudit(env, admin.id, existing ? "admin_access_updated" : "admin_access_granted", {
+        target_admin_id: savedAdmin?.id || null, target_email: target.email, role, rank: savedAdmin?.rank || role
+      }, savedAdmin?.id || null);
       return json({ success: true, error: null });
     } catch (e) {
       console.error("Admin creation failed:", e.message);
@@ -5021,6 +5063,9 @@ async function adminRoute(request, env, path) {
         adminId
       ).run();
 
+      await writeAdminAudit(env, admin.id, isTruthyDb(active) ? "admin_activated" : "admin_deactivated", {
+        target_admin_id: adminId, previous_role: target.role
+      }, adminId);
       return json({ success: true, error: null });
     } catch (e) {
       console.error("Admin update failed:", e.message);
@@ -5099,7 +5144,15 @@ async function adminRoute(request, env, path) {
   if (request.method === "POST" && path === "/api/admin/copyright-removals") {
     if (!seniorAdmin) return error("Senior Admin rank or higher is required for copyright removal.", 403);
     const body = await readBody(request);
-    return removeCopyrightContent(env, user, body);
+    const response = await removeCopyrightContent(env, user, body);
+    if (response && response.status >= 200 && response.status < 300) {
+      await writeAdminAudit(env, admin.id, "admin_copyright_content_removed", {
+        content_type: String(body.content_type || "").slice(0,20),
+        content_id: String(body.content_id || body.song_id || body.artist_id || "").slice(0,120),
+        reason: String(body.reason || "").slice(0,500)
+      });
+    }
+    return response;
   }
 
   if (request.method === "GET" && path === "/api/admin/songs") {
@@ -5191,6 +5244,12 @@ async function adminRoute(request, env, path) {
         status,
         songId
       ).run();
+      const songDetails = await env.DB.prepare("SELECT title,artist_id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+      await writeAdminAudit(env, admin.id, "admin_song_review_updated", {
+        song_id: songId, title: songDetails?.title || "", artist_id: songDetails?.artist_id || null,
+        previous_approved: Number(song.approved || 0), new_review_status: status,
+        rejection_reason: status === "rejected" ? String(body.reason || "").slice(0,500) : ""
+      });
       if (status === 'approved' || status === 'rejected') {
         const owner = await env.DB.prepare(`SELECT s.title,s.artist_id,a.name,u.email FROM songs s LEFT JOIN artists a ON (s.artist_id=a.user_id OR s.artist_id=a.id) LEFT JOIN auth_users u ON u.id=a.user_id WHERE s.id=? LIMIT 1`).bind(songId).first();
         if (owner?.email) await sendNileSoniQNotice(env, `song-review:${songId}:${status}`, owner.email, status === 'approved' ? 'song_approved' : 'song_rejected', {name:owner.name||'artist',item:owner.title||'your song',reason:status === 'rejected' ? (body.reason || 'Please review the submission requirements and contact support if you need help.') : ''});
