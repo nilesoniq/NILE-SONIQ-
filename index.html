@@ -4089,7 +4089,14 @@ Banner Ads
       <div><h3 style="color:#ffd27a;margin:0">Founder audit history</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Recent administrator and Founder actions recorded by NileSoniq.</p></div>
       <button type="button" class="btn" onclick="loadFounderAuditLog()">Refresh audit history</button>
     </div>
-    <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:600px"><thead><tr><th>Date</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="founderAuditRows"><tr><td colspan="5">Open the Founder dashboard to load audit history.</td></tr></tbody></table></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px;margin-top:14px">
+      <input id="founderAuditSearch" type="search" placeholder="Search actor, target, action or details" oninput="filterFounderAuditLog()" aria-label="Search audit history" style="width:100%;min-width:0;background:#181818;color:#fff;border:1px solid #444;border-radius:8px;padding:10px">
+      <select id="founderAuditAction" onchange="filterFounderAuditLog()" aria-label="Filter by action" style="width:100%;min-width:0;background:#181818;color:#fff;border:1px solid #444;border-radius:8px;padding:10px"><option value="">All actions</option></select>
+      <label style="color:#aaa;font-size:12px">From date<input id="founderAuditFrom" type="date" onchange="filterFounderAuditLog()" style="display:block;width:100%;background:#181818;color:#fff;border:1px solid #444;border-radius:8px;padding:9px;margin-top:4px"></label>
+      <label style="color:#aaa;font-size:12px">To date<input id="founderAuditTo" type="date" onchange="filterFounderAuditLog()" style="display:block;width:100%;background:#181818;color:#fff;border:1px solid #444;border-radius:8px;padding:9px;margin-top:4px"></label>
+      <button type="button" class="btn" onclick="resetFounderAuditFilters()" style="align-self:end">Clear filters</button>
+    </div>
+    <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:720px"><thead><tr><th>Date &amp; time</th><th>Actor (who did it)</th><th>Action</th><th>Target (who/what was affected)</th><th>Details</th></tr></thead><tbody id="founderAuditRows"><tr><td colspan="5">Open the Founder dashboard to load audit history.</td></tr></tbody></table></div>
     <div id="founderAuditMessage" class="message" role="status"></div>
   </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
@@ -14153,14 +14160,50 @@ async function saveFounderOperatingExpense(){
   }catch(error){if(message)message.textContent=error.message||'Could not record this expense.';}
 }
 
+let founderAuditItems = [];
+function filterFounderAuditLog(){
+  const rows=document.getElementById('founderAuditRows');
+  if(!rows)return;
+  const term=String(document.getElementById('founderAuditSearch')?.value||'').trim().toLowerCase();
+  const action=String(document.getElementById('founderAuditAction')?.value||'');
+  const from=String(document.getElementById('founderAuditFrom')?.value||'');
+  const to=String(document.getElementById('founderAuditTo')?.value||'');
+  const filtered=founderAuditItems.filter(x=>{
+    const stamp=String(x.created_at||'').slice(0,10);
+    const actor=String(x.actor_email||x.actor_admin_id||'Unknown');
+    const target=String(x.target_email||x.target_admin_id||'');
+    const haystack=[actor,x.actor_admin_id,x.action,target,x.target_admin_id,x.details_json].join(' ').toLowerCase();
+    return (!term||haystack.includes(term))&&(!action||String(x.action||'')===action)&&(!from||stamp>=from)&&(!to||stamp<=to);
+  });
+  rows.innerHTML=filtered.map(x=>{
+    const actor=String(x.actor_email||'Unknown');
+    const actorId=String(x.actor_admin_id||'');
+    const target=String(x.target_email||'—');
+    const targetId=String(x.target_admin_id||'');
+    const actionLabel=String(x.action||'').replace(/_/g,' ');
+    return `<tr><td>${escapeHtml(x.created_at||'')}</td><td><strong>${escapeHtml(actor)}</strong>${actorId?`<small style="display:block;color:#888">ID: ${escapeHtml(actorId)}</small>`:''}</td><td>${escapeHtml(actionLabel)}</td><td><strong>${escapeHtml(target)}</strong>${targetId?`<small style="display:block;color:#888">ID: ${escapeHtml(targetId)}</small>`:''}</td><td style="max-width:320px;white-space:normal;overflow-wrap:anywhere">${escapeHtml(x.details_json||'—')}</td></tr>`;
+  }).join('')||'<tr><td colspan="5">No audit actions match these filters.</td></tr>';
+  const msg=document.getElementById('founderAuditMessage');
+  if(msg)msg.textContent=`Showing ${filtered.length} of ${founderAuditItems.length} recorded actions.`;
+}
+function resetFounderAuditFilters(){
+  ['founderAuditSearch','founderAuditAction','founderAuditFrom','founderAuditTo'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  filterFounderAuditLog();
+}
 async function loadFounderAuditLog(){
-  const rows=document.getElementById('founderAuditRows'),msg=document.getElementById('founderAuditMessage');
+  const msg=document.getElementById('founderAuditMessage');
   if(msg)msg.textContent='Loading audit history…';
   try{
     const data=await founderArtistRequest('/api/admin/referrals/founder/audit');
-    const items=Array.isArray(data.audit)?data.audit:[];
-    if(rows)rows.innerHTML=items.map(x=>`<tr><td>${escapeHtml(x.created_at||'')}</td><td>${escapeHtml(x.actor_email||x.actor_admin_id||'Unknown')}</td><td>${escapeHtml(x.action||'')}</td><td>${escapeHtml(x.target_email||x.target_admin_id||'—')}</td><td style="max-width:280px;white-space:normal">${escapeHtml(x.details_json||'')}</td></tr>`).join('')||'<tr><td colspan="5">No audit actions have been recorded yet.</td></tr>';
-    if(msg)msg.textContent='Audit history loaded.';
+    founderAuditItems=Array.isArray(data.audit)?data.audit:[];
+    const actionSelect=document.getElementById('founderAuditAction');
+    if(actionSelect){
+      const selected=actionSelect.value;
+      const actions=[...new Set(founderAuditItems.map(x=>String(x.action||'')).filter(Boolean))].sort();
+      actionSelect.innerHTML='<option value="">All actions</option>'+actions.map(a=>`<option value="${escapeHtml(a)}">${escapeHtml(a.replace(/_/g,' '))}</option>`).join('');
+      if(actions.includes(selected))actionSelect.value=selected;
+    }
+    filterFounderAuditLog();
   }catch(e){if(msg)msg.textContent=e.message||'Could not load audit history.';}
 }
 async function removeFounderAdmin(id,email){
