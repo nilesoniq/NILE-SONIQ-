@@ -2407,6 +2407,13 @@ async function identityRoute(request, env, path) {
         statements.push(env.DB.prepare(`UPDATE artists SET verified=1 WHERE user_id=?`).bind(row.user_id));
       }
       await env.DB.batch(statements);
+      await writeAdminAudit(env, admin.id, 'admin_kyc_decision_recorded', {
+        kyc_application_id: kycId,
+        account_type: row.account_type,
+        previous_status: row.status || '',
+        new_status: status,
+        decision: action
+      });
       return json({success:true,status,message:`KYC status updated to ${status}.`});
     }
   }
@@ -2949,6 +2956,20 @@ async function dbRoute(request, env, path) {
     table === "withdrawal_requests" &&
     method === "POST" &&
     Boolean(user);
+
+  // Keep the Founder audit trail aligned with successful admin CRUD writes
+  // made through the shared database API. Only identifiers and field names
+  // are recorded; record values and sensitive financial/customer data are not.
+  const auditAdminDbWrite = async (operation, recordIds, changedFields = []) => {
+    if (!admin || !["songs", "artists", "news", "comments", "likes", "news_comments", "news_reactions", "copyright_removals", "withdrawal_requests", "withdrawals", "artist_payouts", "artist_wallets", "platform_deposits", "platform_payouts"].includes(table)) return;
+    const ids = [...new Set((recordIds || []).map(x => String(x || "")).filter(Boolean))].slice(0, 50);
+    if (!ids.length) return;
+    const details = { table, operation, record_ids: ids, count: ids.length, changed_fields: [...new Set(changedFields)].slice(0, 40) };
+    if (table === "withdrawal_requests" && operation === "updated" && changedFields.includes("status")) {
+      details.status_field_changed = true;
+    }
+    await writeAdminAudit(env, admin.id, `admin_${table}_${operation}`, details);
+  };
 
   if (
     ADMIN_TABLES.has(table) &&
@@ -3641,6 +3662,10 @@ async function dbRoute(request, env, path) {
         output.push(insertedRow);
       }
 
+      if (isAdmin && table !== "withdrawal_requests") {
+        await auditAdminDbWrite("created", output.map(row => row?.id), output.flatMap(row => Object.keys(row || {})));
+      }
+
       return json({
         data: Array.isArray(body) ? output : output[0],
         error: null
@@ -3687,16 +3712,22 @@ async function dbRoute(request, env, path) {
         }
       }
 
+      const auditBefore = isAdmin
+        ? await env.DB.prepare(`SELECT id FROM ${table}${where} LIMIT 50`).bind(...values).all()
+        : { results: [] };
       const sql = `
         UPDATE ${table}
         SET ${keys.map(k => `${k} = ?`).join(", ")}
         ${where}
       `;
 
-      await env.DB.prepare(sql).bind(
+      const updateResult = await env.DB.prepare(sql).bind(
         ...keys.map(k => body[k] ?? null),
         ...values
       ).run();
+      if (isAdmin && Number(updateResult?.meta?.changes || 0) > 0) {
+        await auditAdminDbWrite("updated", (auditBefore.results || []).map(row => row.id), keys);
+      }
 
       if (table === "withdrawal_requests" && withdrawalRows.length && Object.prototype.hasOwnProperty.call(body, "status")) {
         try {
@@ -3725,9 +3756,13 @@ async function dbRoute(request, env, path) {
         return error("Admin access required", 403);
       }
 
-      await env.DB.prepare(
+      const auditBefore = await env.DB.prepare(`SELECT id FROM ${table}${where} LIMIT 50`).bind(...values).all();
+      const deleteResult = await env.DB.prepare(
         `DELETE FROM ${table}${where}`
       ).bind(...values).run();
+      if (Number(deleteResult?.meta?.changes || 0) > 0) {
+        await auditAdminDbWrite("deleted", (auditBefore.results || []).map(row => row.id), []);
+      }
 
       return json({ data: null, error: null });
     }
