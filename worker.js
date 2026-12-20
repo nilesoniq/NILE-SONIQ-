@@ -734,6 +734,40 @@ async function adminReferralRoute(request, env, path) {
           })(),
           performance_daily: (performanceDaily.results || []).map(row => ({...row, operating_result: Number(row.gross_collections || 0) - Number(row.verified_fees || 0) - Number(row.expenses || 0) + Number(row.adjustments || 0)})),
           performance_monthly: (performanceMonthly.results || []).map(row => ({...row, operating_result: Number(row.gross_collections || 0) - Number(row.verified_fees || 0) - Number(row.expenses || 0) + Number(row.adjustments || 0)})),
+          financial_forecast: (() => {
+            const rows = performanceDaily.results || [];
+            const sum = key => rows.reduce((total, row) => total + Number(row?.[key] || 0), 0);
+            const gross30 = sum('gross_collections');
+            const fees30 = sum('verified_fees');
+            const expenses30 = sum('expenses');
+            const adjustments30 = sum('adjustments');
+            const days = 30;
+            const feeRate = gross30 > 0 ? Math.max(0, Math.min(1, fees30 / gross30)) : 0;
+            const dailyGross = gross30 / days;
+            const dailyExpenses = expenses30 / days;
+            const dailyAdjustments = adjustments30 / days;
+            const scenarios = [
+              {key:'conservative',label:'Conservative',revenue_factor:0.8},
+              {key:'expected',label:'Expected',revenue_factor:1},
+              {key:'optimistic',label:'Optimistic',revenue_factor:1.2}
+            ];
+            const horizons = [30,60,90];
+            const sufficient = gross30 > 0;
+            return {
+              basis:'last_30_calendar_days', currency:'UGX', sufficient_data:sufficient,
+              history_days:30, recorded_days:rows.length,
+              historical_gross_collections:gross30, historical_verified_fees:fees30,
+              historical_recorded_expenses:expenses30, historical_adjustments:adjustments30,
+              assumptions:{daily_gross_collections:dailyGross,daily_recorded_expenses:dailyExpenses,verified_fee_rate:feeRate,daily_adjustments:dailyAdjustments,conservative_revenue_factor:0.8,expected_revenue_factor:1,optimistic_revenue_factor:1.2},
+              projections: sufficient ? horizons.flatMap(daysAhead => scenarios.map(scenario => {
+                const gross = dailyGross * scenario.revenue_factor * daysAhead;
+                const fees = gross * feeRate;
+                const expenses = dailyExpenses * daysAhead;
+                const adjustments = dailyAdjustments * daysAhead;
+                return {days:daysAhead,scenario:scenario.key,label:scenario.label,projected_collections:gross,projected_verified_fees:fees,projected_recorded_expenses:expenses,projected_adjustments:adjustments,projected_operating_result:gross-fees-expenses+adjustments,projected_payouts:null};
+              })) : []
+            };
+          })(),
           operating_expenses: recentExpenses.results || []
         }
       }});
