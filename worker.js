@@ -486,9 +486,11 @@ async function adminReferralRoute(request, env, path) {
       await ensureSiteVisitorAnalyticsSchema(env);
       await ensureLabelSchema(env);
       await ensurePesaJetBalanceSnapshotSchema(env);
-      const [today, month, daily, monthly, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet] = await Promise.all([
+      const [today, week, month, daily, monthly, topPages, referrers, recent, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet] = await Promise.all([
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE date(visited_at)=date('now')`).first(),
+        env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-6 days')`).first(),
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE date(visited_at)>=date('now','start of month')`).first(),
         env.DB.prepare(`SELECT date(visited_at) AS period, COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
@@ -497,6 +499,14 @@ async function adminReferralRoute(request, env, path) {
         env.DB.prepare(`SELECT strftime('%Y-%m',visited_at) AS period, COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-12 months')
           GROUP BY strftime('%Y-%m',visited_at) ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT path, COUNT(*) AS page_views, COUNT(DISTINCT visitor_key) AS unique_visitors
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-30 days')
+          GROUP BY path ORDER BY page_views DESC LIMIT 15`).all(),
+        env.DB.prepare(`SELECT referrer_host, COUNT(*) AS visits
+          FROM site_visitor_events WHERE datetime(visited_at)>=datetime('now','-30 days') AND COALESCE(referrer_host,'')<>''
+          GROUP BY referrer_host ORDER BY visits DESC LIMIT 15`).all(),
+        env.DB.prepare(`SELECT path, visited_at FROM site_visitor_events
+          ORDER BY datetime(visited_at) DESC LIMIT 30`).all(),
         env.DB.prepare(`SELECT
           COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income_total,
           COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payout_total,
@@ -519,8 +529,10 @@ async function adminReferralRoute(request, env, path) {
       return json({ success: true, data: {
         visitors: {
           today: { unique_visitors: Number(today?.unique_visitors || 0), page_views: Number(today?.page_views || 0) },
+          week: { unique_visitors: Number(week?.unique_visitors || 0), page_views: Number(week?.page_views || 0) },
           month: { unique_visitors: Number(month?.unique_visitors || 0), page_views: Number(month?.page_views || 0) },
           daily: daily.results || [], monthly: monthly.results || [],
+          top_pages: topPages.results || [], referrers: referrers.results || [], recent: recent.results || [],
           timezone: 'UTC'
         },
         finance: {
@@ -8817,6 +8829,11 @@ async function ensureSiteVisitorAnalyticsSchema(env) {
   )`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visitor_events_visited_at ON site_visitor_events(visited_at)`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visitor_events_visitor_time ON site_visitor_events(visitor_key, visited_at)`).run();
+  // Safe additive migration for installations created before referrer reporting.
+  const columns = await env.DB.prepare(`PRAGMA table_info(site_visitor_events)`).all();
+  if (!(columns.results || []).some(column => column.name === 'referrer_host')) {
+    await env.DB.prepare(`ALTER TABLE site_visitor_events ADD COLUMN referrer_host TEXT NOT NULL DEFAULT ''`).run();
+  }
 }
 
 async function recordPublicVisitorEvent(request, env) {
@@ -8829,6 +8846,15 @@ async function recordPublicVisitorEvent(request, env) {
     const body = await readBody(request).catch(() => ({}));
     let pagePath = String(body?.path || '/').split('?')[0].split('#')[0];
     if (!pagePath.startsWith('/') || pagePath.length > 300 || pagePath.startsWith('/api/')) pagePath = '/';
+    let referrerHost = '';
+    try {
+      const rawReferrer = String(body?.referrer || request.headers.get('referer') || '');
+      if (rawReferrer) {
+        const parsedReferrer = new URL(rawReferrer);
+        const host = parsedReferrer.hostname.toLowerCase().replace(/^www\./, '');
+        if (host && !['nilesoniq.com', 'nilesoniq.workers.dev'].includes(host)) referrerHost = host.slice(0, 180);
+      }
+    } catch (_) {}
     // A random first-party browser ID keeps repeat visits attributable without storing raw IPs.
     // Every request is a page view; unique visitors are distinct browser IDs per reporting period.
     const cookieHeader = String(request.headers.get('cookie') || '');
@@ -8842,8 +8868,8 @@ async function recordPublicVisitorEvent(request, env) {
     // Create the analytics table and indexes before inserting the first visit.
     // ensureSiteVisitorAnalyticsSchema also validates the live D1 binding.
     await ensureSiteVisitorAnalyticsSchema(env);
-    await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at)
-      VALUES (?, ?, ?, datetime('now'))`).bind(crypto.randomUUID(), visitorKey, pagePath).run();
+    await env.DB.prepare(`INSERT INTO site_visitor_events (id, visitor_key, path, visited_at, referrer_host)
+      VALUES (?, ?, ?, datetime('now'), ?)`).bind(crypto.randomUUID(), visitorKey, pagePath, referrerHost).run();
     // Run retention cleanup occasionally rather than issuing a DELETE for every page view.
     if (Math.random() < 0.01) {
       await env.DB.prepare(`DELETE FROM site_visitor_events WHERE datetime(visited_at) < datetime('now', '-400 days')`).run();
