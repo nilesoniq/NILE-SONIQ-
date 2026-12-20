@@ -3947,6 +3947,15 @@ Banner Ads
       <div><h3 style="color:#ffd27a;margin:0">Platform overview</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Daily and monthly visitor counts plus recorded platform financial totals.</p></div>
       <button type="button" class="btn" onclick="loadFounderOverview()">Refresh overview</button>
     </div>
+    <section id="founderBusinessAlerts" style="margin:16px 0;padding:13px;border:1px solid #51432d;border-radius:10px;background:#17140f">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <h4 style="color:#ffd27a;margin:0">Founder business alerts</h4>
+        <span id="founderAlertsCheckedAt" style="color:#999;font-size:11px">Waiting for overview data</span>
+      </div>
+      <p style="color:#aaa;font-size:12px;margin:6px 0 10px">Automatically checks recorded revenue, operating costs, payment outcomes and pending withdrawals whenever this overview loads or is refreshed.</p>
+      <div id="founderBusinessAlertsList" aria-live="polite" style="display:grid;gap:8px"><div style="color:#aaa;font-size:13px">Alerts will appear when the Founder overview loads.</div></div>
+      <p style="color:#888;font-size:11px;margin:10px 0 0">These are in-dashboard checks, not SMS/email notifications. Payment failure rate uses all payment records currently returned by the dashboard; investigate provider logs before assuming a payment system fault.</p>
+    </section>
     <h4 style="margin:16px 0 8px">Website visitors</h4>
     <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px">
       <div class="analytics-card"><span>Unique visitors today</span><strong id="founderVisitorsToday">—</strong></div>
@@ -13893,6 +13902,64 @@ async function openFounderArtistManagement(){
   if(panel){panel.classList.remove('hidden');panel.scrollIntoView({behavior:'smooth',block:'start'});}
   if(!document.getElementById('founderArtistSearch')?.value) searchFounderArtists();
 }
+function renderFounderBusinessAlerts(finance, health, money, number){
+  const list=document.getElementById('founderBusinessAlertsList');
+  const checked=document.getElementById('founderAlertsCheckedAt');
+  if(!list)return;
+  const alerts=[];
+  const current=health?.current_month_to_date||{};
+  const previous=health?.previous_month_comparable_period||{};
+  const collectionChange=health?.collections_change_percent;
+  const currentResult=Number(current.operating_result||0);
+  const currentExpenses=Number(current.expenses||0);
+  const previousExpenses=Number(previous.expenses||0);
+  const currentGross=Number(current.gross_collections||0);
+  const previousGross=Number(previous.gross_collections||0);
+  const add=(level,title,detail)=>alerts.push({level,title,detail});
+
+  if(health?.status==='loss'){
+    add('critical','Operating loss recorded','The current month-to-date operating result is '+money(currentResult)+'. Review recorded collections, verified fees and expenses.');
+  }
+  if(previousGross>0 && Number.isFinite(Number(collectionChange)) && Number(collectionChange)<=-20){
+    add('warning','Collections have dropped','Collections are down '+Math.abs(Number(collectionChange)).toFixed(1)+'% versus the comparable elapsed period last month ('+money(currentGross)+' versus '+money(previousGross)+').');
+  }
+  if(previousExpenses>0 && currentExpenses>=previousExpenses*1.25 && currentExpenses-previousExpenses>=10000){
+    const rise=((currentExpenses-previousExpenses)/previousExpenses)*100;
+    add('warning','Operating expenses have risen','Recorded expenses are up '+rise.toFixed(1)+'% versus the comparable period ('+money(currentExpenses)+' versus '+money(previousExpenses)+'). Check new or duplicate expense entries.');
+  }
+
+  const feature=Array.isArray(finance?.feature_payments)?finance.feature_payments:[];
+  const subs=finance?.subscriptions||{};
+  const paymentTotal=Number(subs.total||0)+feature.reduce((n,x)=>n+Number(x.total||0),0);
+  const paymentFailed=Number(subs.failed||0)+feature.reduce((n,x)=>n+Number(x.failed||0),0);
+  const failureRate=paymentTotal>0?(paymentFailed/paymentTotal)*100:0;
+  if(paymentTotal>=10 && paymentFailed>=5 && failureRate>=30){
+    add('warning','High recorded payment failure rate',number(paymentFailed)+' of '+number(paymentTotal)+' recorded payment attempts are marked failed ('+failureRate.toFixed(1)+'%). Check the payment provider dashboard and recent failure reasons.');
+  }
+
+  const pendingArtist=Number(finance?.pending_artist_withdrawal_count||0);
+  const pendingAdmin=Number(finance?.pending_admin_withdrawal_count||0);
+  const pendingStatus=(Array.isArray(finance?.artist_withdrawal_statuses)?finance.artist_withdrawal_statuses:[])
+    .filter(x=>['pending','requested','processing','under_review'].includes(String(x.status||'').toLowerCase()))
+    .reduce((n,x)=>n+Number(x.requests||0),0);
+  const pendingCount=Math.max(pendingArtist,pendingStatus)+pendingAdmin;
+  if(pendingCount>0){
+    add('info','Withdrawals need review',number(pendingCount)+' pending artist/admin withdrawal request(s). Pending artist amount: '+money(finance?.pending_artist_withdrawals||0)+'; pending admin amount: '+money(finance?.pending_admin_withdrawals||0)+'.');
+  }
+  const unverified=Math.max(Number(finance?.fee_unverified_count||0),Number(finance?.performance?.fee_unverified_count||0));
+  if(unverified>0){
+    add('warning','Payment fees need verification',number(unverified)+' payment fee record(s) are not verified. Confirm provider fees before relying on the operating result.');
+  }
+
+  const styles={critical:'border:1px solid #8e3b36;background:#2a1716;color:#ffd9d6',warning:'border:1px solid #80632e;background:#282114;color:#ffe4ae',info:'border:1px solid #385d78;background:#14212b;color:#d4eaff'};
+  if(alerts.length){
+    list.innerHTML=alerts.map(a=>'<div style="padding:10px 11px;border-radius:8px;'+styles[a.level]+'"><strong style="display:block;font-size:13px;margin-bottom:3px">'+escapeHtml(a.title)+'</strong><span style="font-size:12px;line-height:1.45">'+escapeHtml(a.detail)+'</span></div>').join('');
+  }else{
+    list.innerHTML='<div style="padding:10px 11px;border:1px solid #326447;background:#14231a;color:#c9f1d7;border-radius:8px;font-size:13px">No alert conditions detected in the available recorded data.</div>';
+  }
+  if(checked)checked.textContent='Last checked: '+new Date().toLocaleString();
+}
+
 async function loadFounderOverview(){
   const expenseDate=document.getElementById('founderExpenseDate');if(expenseDate&&!expenseDate.value)expenseDate.value=(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})();
   const message=document.getElementById('founderOverviewMessage');
@@ -13945,6 +14012,7 @@ async function loadFounderOverview(){
     const mr=document.getElementById('founderBizMonthlyRows');if(mr)mr.innerHTML=(Array.isArray(b.revenue_monthly)?b.revenue_monthly:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No monthly platform ledger entries recorded.</td></tr>';
     const pf=b.performance||{};
     const health=b.financial_health||{}, hc=health.current_month_to_date||{}, hp=health.previous_month_comparable_period||{};
+    renderFounderBusinessAlerts(b, health, money, number);
     const healthStatus=health.status==='profitable'?'Profitable':health.status==='loss'?'Operating at a loss':health.status==='break_even'?'At break-even':'No recorded activity yet';
     set('founderHealthStatus',healthStatus);
     set('founderHealthCurrentResult',money(hc.operating_result));
