@@ -4012,6 +4012,32 @@ Banner Ads
     <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Date</th><th>Income (UGX)</th><th>Payouts (UGX)</th></tr></thead><tbody id="founderBizDailyRows"><tr><td colspan="3">No daily ledger records loaded.</td></tr></tbody></table></div>
     <h4 style="margin:18px 0 8px">Monthly platform ledger (last 12 months)</h4>
     <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Month</th><th>Income (UGX)</th><th>Payouts (UGX)</th></tr></thead><tbody id="founderBizMonthlyRows"><tr><td colspan="3">No monthly ledger records loaded.</td></tr></tbody></table></div>
+    <h3 style="color:#ffd27a;margin:24px 0 6px">Profit &amp; financial performance</h3>
+    <p style="color:#999;font-size:12px;margin:0 0 12px">Revenue excludes wallet top-ups to avoid counting the same money twice. Operating result = recorded collections − verified payment fees − expenses entered here, adjusted for recorded ledger corrections. It is provisional: unverified provider fees and expenses not entered are not included. Payouts are shown separately because a payout is a cash movement, not automatically an operating expense.</p>
+    <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+      <div class="analytics-card"><span>Recognised collections</span><strong id="founderProfitGross">—</strong></div>
+      <div class="analytics-card"><span>Verified payment fees</span><strong id="founderProfitFees">—</strong></div>
+      <div class="analytics-card"><span>Recorded operating expenses</span><strong id="founderProfitExpenses">—</strong></div>
+      <div class="analytics-card"><span>Operating result before unrecorded costs</span><strong id="founderProfitResult">—</strong></div>
+      <div class="analytics-card"><span>Recorded payouts (separate)</span><strong id="founderProfitPayouts">—</strong></div>
+      <div class="analytics-card"><span>Payments with unverified fees</span><strong id="founderProfitUnverified">—</strong></div>
+      <div class="analytics-card"><span>Ledger adjustments</span><strong id="founderProfitAdjustments">—</strong></div>
+    </div>
+    <h4 style="margin:18px 0 8px">Record an operating expense (UGX)</h4>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;align-items:end">
+      <label style="display:grid;gap:5px;color:#bbb;font-size:12px">Category<select id="founderExpenseCategory" class="form-control"><option value="hosting">Hosting</option><option value="marketing">Marketing</option><option value="staff">Staff</option><option value="content">Content</option><option value="software">Software</option><option value="equipment">Equipment</option><option value="transport">Transport</option><option value="legal">Legal</option><option value="other">Other</option></select></label>
+      <label style="display:grid;gap:5px;color:#bbb;font-size:12px">Amount (UGX)<input id="founderExpenseAmount" type="number" min="1" step="0.01" class="form-control" placeholder="e.g. 50000"></label>
+      <label style="display:grid;gap:5px;color:#bbb;font-size:12px">Date<input id="founderExpenseDate" type="date" class="form-control"></label>
+      <label style="display:grid;gap:5px;color:#bbb;font-size:12px;grid-column:span 2">Description<input id="founderExpenseDescription" maxlength="250" class="form-control" placeholder="What was this expense for?"></label>
+      <button type="button" class="btn" onclick="saveFounderOperatingExpense()">Record expense</button>
+    </div>
+    <p id="founderExpenseMessage" class="message" role="status" style="margin-top:8px"></p>
+    <h4 style="margin:18px 0 8px">Daily performance (last 30 days)</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:650px"><thead><tr><th>Date</th><th>Collections</th><th>Verified fees</th><th>Expenses</th><th>Adjustments</th><th>Operating result</th></tr></thead><tbody id="founderProfitDailyRows"><tr><td colspan="6">No daily financial performance records loaded.</td></tr></tbody></table></div>
+    <h4 style="margin:18px 0 8px">Monthly performance (last 12 months)</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:650px"><thead><tr><th>Month</th><th>Collections</th><th>Verified fees</th><th>Expenses</th><th>Adjustments</th><th>Operating result</th></tr></thead><tbody id="founderProfitMonthlyRows"><tr><td colspan="6">No monthly financial performance records loaded.</td></tr></tbody></table></div>
+    <h4 style="margin:18px 0 8px">Recently recorded operating expenses</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:540px"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount (UGX)</th></tr></thead><tbody id="founderExpenseRows"><tr><td colspan="4">No operating expenses recorded yet.</td></tr></tbody></table></div>
     <p id="founderOverviewMessage" class="message" role="status" style="margin-top:10px">Open the Founder dashboard to load platform overview.</p>
     <p style="color:#888;font-size:11px;margin:4px 0 0">Financial figures reflect entries recorded in NileSoniq's ledgers, not a live bank balance. Every website opening or refresh adds a page view, including repeat visits. Unique visitors count each browser once per day or month; returning after a longer gap is counted again in the new reporting period. Visitor totals begin when this update is deployed; older visits cannot be reconstructed. Visitor reporting is UTC.</p>
   </section>
@@ -13853,6 +13879,7 @@ async function openFounderArtistManagement(){
   if(!document.getElementById('founderArtistSearch')?.value) searchFounderArtists();
 }
 async function loadFounderOverview(){
+  const expenseDate=document.getElementById('founderExpenseDate');if(expenseDate&&!expenseDate.value)expenseDate.value=(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})();
   const message=document.getElementById('founderOverviewMessage');
   if(message)message.textContent='Loading platform overview…';
   try{
@@ -13901,9 +13928,30 @@ async function loadFounderOverview(){
     const wr=document.getElementById('founderBizWithdrawalRows');if(wr)wr.innerHTML=(Array.isArray(b.artist_withdrawal_statuses)?b.artist_withdrawal_statuses:[]).map(x=>`<tr><td>${escapeHtml(x.status||'unknown')}</td><td>${number(x.requests)}</td><td>${money(x.amount)}</td></tr>`).join('')||'<tr><td colspan="3">No artist withdrawal requests recorded.</td></tr>';
     const dr=document.getElementById('founderBizDailyRows');if(dr)dr.innerHTML=(Array.isArray(b.revenue_daily)?b.revenue_daily:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No daily platform ledger entries in this period.</td></tr>';
     const mr=document.getElementById('founderBizMonthlyRows');if(mr)mr.innerHTML=(Array.isArray(b.revenue_monthly)?b.revenue_monthly:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No monthly platform ledger entries recorded.</td></tr>';
+    const pf=b.performance||{};
+    set('founderProfitGross',money(pf.gross_collections));set('founderProfitFees',money(pf.verified_fees));set('founderProfitExpenses',money(pf.operating_expenses));set('founderProfitResult',money(pf.operating_result_before_unrecorded_costs));set('founderProfitPayouts',money(pf.payouts));set('founderProfitUnverified',number(pf.fee_unverified_count));set('founderProfitAdjustments',money(pf.adjustments));
+    const performanceRows=(arr)=> (Array.isArray(arr)?arr:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.gross_collections)}</td><td>${money(x.verified_fees)}</td><td>${money(x.expenses)}</td><td>${money(x.adjustments)}</td><td>${money(x.operating_result)}</td></tr>`).join('');
+    const pdr=document.getElementById('founderProfitDailyRows');if(pdr)pdr.innerHTML=performanceRows(b.performance_daily)||'<tr><td colspan="6">No daily performance entries recorded.</td></tr>';
+    const pmr=document.getElementById('founderProfitMonthlyRows');if(pmr)pmr.innerHTML=performanceRows(b.performance_monthly)||'<tr><td colspan="6">No monthly performance entries recorded.</td></tr>';
+    const er=document.getElementById('founderExpenseRows');if(er)er.innerHTML=(Array.isArray(b.operating_expenses)?b.operating_expenses:[]).map(x=>`<tr><td>${escapeHtml(x.incurred_on||'')}</td><td>${escapeHtml(x.category||'')}</td><td>${escapeHtml(x.description||'')}</td><td>${money(x.amount)}</td></tr>`).join('')||'<tr><td colspan="4">No operating expenses recorded yet.</td></tr>';
     if(message)message.textContent='Platform overview loaded. Financial values are ledger/wallet records; visitor dates use UTC.';
   }catch(e){if(message)message.textContent=e.message||'Could not load platform overview.';}
 }
+async function saveFounderOperatingExpense(){
+  const message=document.getElementById('founderExpenseMessage');
+  const category=document.getElementById('founderExpenseCategory')?.value||'other';
+  const amount=Number(document.getElementById('founderExpenseAmount')?.value);
+  const incurred_on=document.getElementById('founderExpenseDate')?.value||'';
+  const description=String(document.getElementById('founderExpenseDescription')?.value||'').trim();
+  if(!Number.isFinite(amount)||amount<=0||!incurred_on||!description){if(message)message.textContent='Enter the amount, date and description before saving.';return;}
+  try{
+    const result=await founderArtistRequest('/api/admin/referrals/founder/expenses','POST',{category,amount,incurred_on,description});
+    if(message)message.textContent=result.message||'Expense recorded.';
+    document.getElementById('founderExpenseAmount').value='';document.getElementById('founderExpenseDescription').value='';
+    await loadFounderOverview();
+  }catch(error){if(message)message.textContent=error.message||'Could not record this expense.';}
+}
+
 async function loadFounderAuditLog(){
   const rows=document.getElementById('founderAuditRows'),msg=document.getElementById('founderAuditMessage');
   if(msg)msg.textContent='Loading audit history…';
