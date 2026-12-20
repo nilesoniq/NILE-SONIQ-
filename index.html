@@ -4035,6 +4035,9 @@ Banner Ads
       <div class="analytics-card"><span>Amount needed to break even</span><strong id="founderHealthBreakEven">—</strong></div>
     </div>
     <p id="founderHealthExplanation" style="color:#aaa;font-size:12px;margin:10px 0 18px">Financial health comparison will appear when the Founder overview loads.</p>
+    <h3 style="color:#ffd27a;margin:24px 0 6px">30-, 60- and 90-day financial forecast</h3>
+    <p id="founderForecastNote" style="color:#aaa;font-size:12px;margin:0 0 12px">Forecasts use the last 30 calendar days of recorded collections, verified fees, expenses and adjustments. They are directional scenarios, not guaranteed income.</p>
+    <div style="overflow:auto"><table style="width:100%;min-width:760px"><thead><tr><th>Period</th><th>Scenario</th><th>Projected collections</th><th>Verified fees</th><th>Recorded expenses</th><th>Projected operating result</th></tr></thead><tbody id="founderForecastRows"><tr><td colspan="6">Forecast will appear when the Founder overview loads.</td></tr></tbody></table></div>
     <h4 style="margin:18px 0 8px">Record an operating expense (UGX)</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;align-items:end">
       <label style="display:grid;gap:5px;color:#bbb;font-size:12px">Category<select id="founderExpenseCategory" class="form-control"><option value="hosting">Hosting</option><option value="marketing">Marketing</option><option value="staff">Staff</option><option value="content">Content</option><option value="software">Software</option><option value="equipment">Equipment</option><option value="transport">Transport</option><option value="legal">Legal</option><option value="other">Other</option></select></label>
@@ -13968,6 +13971,17 @@ async function loadFounderOverview(){
     const performanceRows=(arr)=> (Array.isArray(arr)?arr:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.gross_collections)}</td><td>${money(x.verified_fees)}</td><td>${money(x.expenses)}</td><td>${money(x.adjustments)}</td><td>${money(x.operating_result)}</td></tr>`).join('');
     const pdr=document.getElementById('founderProfitDailyRows');if(pdr)pdr.innerHTML=performanceRows(b.performance_daily)||'<tr><td colspan="6">No daily performance entries recorded.</td></tr>';
     const pmr=document.getElementById('founderProfitMonthlyRows');if(pmr)pmr.innerHTML=performanceRows(b.performance_monthly)||'<tr><td colspan="6">No monthly performance entries recorded.</td></tr>';
+    const forecast=b.financial_forecast||{}, forecastRows=document.getElementById('founderForecastRows'), forecastNote=document.getElementById('founderForecastNote');
+    if(forecastRows){
+      const projections=Array.isArray(forecast.projections)?forecast.projections:[];
+      forecastRows.innerHTML=projections.map(x=>`<tr><td>${number(x.days)} days</td><td>${escapeHtml(x.label||x.scenario||'')}</td><td>${money(x.projected_collections)}</td><td>${money(x.projected_verified_fees)}</td><td>${money(x.projected_recorded_expenses)}</td><td>${money(x.projected_operating_result)}</td></tr>`).join('')||'<tr><td colspan="6">Not enough recorded collection history to produce a forecast yet.</td></tr>';
+    }
+    if(forecastNote){
+      if(forecast.sufficient_data){
+        const a=forecast.assumptions||{};
+        forecastNote.textContent='Based on the last 30 calendar days: '+money(forecast.historical_gross_collections)+' recorded collections, '+money(forecast.historical_verified_fees)+' verified fees and '+money(forecast.historical_recorded_expenses)+' recorded expenses. Conservative assumes 20% lower collections; expected assumes the same pace; optimistic assumes 20% higher collections. Recorded expenses are held at the recent daily average. Unverified fees, unrecorded costs and future payouts are not forecast.';
+      }else forecastNote.textContent='Not enough recorded collection history yet. Once the platform has recorded collections in the financial ledger, the 30-, 60- and 90-day scenarios will be calculated. Forecasts are estimates, not guaranteed income.';
+    }
     const er=document.getElementById('founderExpenseRows');if(er)er.innerHTML=(Array.isArray(b.operating_expenses)?b.operating_expenses:[]).map(x=>`<tr><td>${escapeHtml(x.incurred_on||'')}</td><td>${escapeHtml(x.category||'')}</td><td>${escapeHtml(x.description||'')}</td><td>${money(x.amount)}</td></tr>`).join('')||'<tr><td colspan="4">No operating expenses recorded yet.</td></tr>';
     if(message)message.textContent='Platform overview loaded. Financial values are ledger/wallet records; visitor dates use UTC.';
   }catch(e){if(message)message.textContent=e.message||'Could not load platform overview.';}
