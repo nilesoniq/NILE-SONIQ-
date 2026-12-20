@@ -4540,12 +4540,15 @@ async function adminSupportChatRoute(request,env,path) {
       const id = crypto.randomUUID();
       await env.DB.prepare("INSERT INTO assistant_knowledge(id,title,content,status,created_by) VALUES(?,?,?,'published',?)")
         .bind(id,title,content,String(admin.email||'admin').slice(0,120)).run();
+      await writeAdminAudit(env, admin.id, 'admin_assistant_knowledge_published', { knowledge_id:id, title });
       return json({success:true,id,message:'Approved guidance published. The assistant can use it in future answers.'},201);
     }
     const learningDelete = path.match(/^\/api\/admin\/support\/assistant-learning\/([^/]+)$/);
     if (request.method === 'DELETE' && learningDelete) {
+      const existing = await env.DB.prepare("SELECT id,title FROM assistant_knowledge WHERE id=?").bind(learningDelete[1]).first();
       const result = await env.DB.prepare("DELETE FROM assistant_knowledge WHERE id=?").bind(learningDelete[1]).run();
       if (!Number(result?.meta?.changes||0)) return error('Knowledge entry not found.',404);
+      await writeAdminAudit(env, admin.id, 'admin_assistant_knowledge_deleted', { knowledge_id:learningDelete[1], title:existing?.title || '' });
       return json({success:true,message:'Knowledge entry deleted.'});
     }
     return error('Assistant learning route not found.',404);
@@ -4581,13 +4584,16 @@ async function adminSupportChatRoute(request,env,path) {
       env.DB.prepare(`INSERT INTO support_chat_messages(id,chat_id,author_type,author_name,message) VALUES(?,?,'admin',?,?)`).bind(crypto.randomUUID(),reply[1],String(admin.email||'NileSoniQ Support').slice(0,120),message),
       env.DB.prepare(`UPDATE support_chats SET status='waiting_customer',updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=?`).bind(reply[1])
     ]);
+    await writeAdminAudit(env, admin.id, 'admin_support_chat_replied', { chat_id:reply[1], reply_length:message.length });
     return json({success:true,message:'Reply sent.'});
   }
   if(statusMatch&&(request.method==='POST'||request.method==='PATCH')){
     const body=await readBody(request),status=String(body.status||'').toLowerCase();
     if(!['open','waiting_customer','resolved'].includes(status))return error('Choose a valid conversation status.',422);
+    const previous = await env.DB.prepare(`SELECT status FROM support_chats WHERE id=?`).bind(statusMatch[1]).first();
     const result=await env.DB.prepare(`UPDATE support_chats SET status=?,updated_at=datetime('now') WHERE id=?`).bind(status,statusMatch[1]).run();
     if(!Number(result?.meta?.changes||0))return error('Support conversation not found.',404);
+    if (String(previous?.status || '') !== status) await writeAdminAudit(env, admin.id, 'admin_support_chat_status_changed', { chat_id:statusMatch[1], previous_status:previous?.status || '', new_status:status });
     return json({success:true,status});
   }
   return error('Support chat route not found.',404);
@@ -4717,14 +4723,17 @@ async function adminSupportRoute(request, env, path) {
     ]);
     const ticketEmail = await env.DB.prepare(`SELECT customer_email,customer_name,reference,subject FROM support_tickets WHERE id=?`).bind(reply[1]).first();
     if (ticketEmail?.customer_email) await sendNileSoniQNotice(env, `support-ticket:${reply[1]}:reply:${await supportTokenHash(message)}`, ticketEmail.customer_email, 'support_reply', {name:ticketEmail.customer_name,item:ticketEmail.subject,reference:ticketEmail.reference});
+    await writeAdminAudit(env, admin.id, 'admin_support_ticket_replied', { ticket_id:reply[1], ticket_reference:ticketEmail?.reference || '', reply_length:message.length });
     return json({ success:true, message:'Reply sent to the ticket.' });
   }
   if (statusMatch && (request.method === 'POST' || request.method === 'PATCH')) {
     const body = await readBody(request);
     const status = String(body.status || '').toLowerCase();
     if (!['open','waiting_customer','resolved'].includes(status)) return error('Choose a valid ticket status.',422);
+    const previous = await env.DB.prepare(`SELECT status,reference FROM support_tickets WHERE id=?`).bind(statusMatch[1]).first();
     const result = await env.DB.prepare(`UPDATE support_tickets SET status=?,updated_at=datetime('now') WHERE id=?`).bind(status,statusMatch[1]).run();
     if (!Number(result?.meta?.changes || 0)) return error('Support ticket not found.',404);
+    if (String(previous?.status || '') !== status) await writeAdminAudit(env, admin.id, 'admin_support_ticket_status_changed', { ticket_id:statusMatch[1], ticket_reference:previous?.reference || '', previous_status:previous?.status || '', new_status:status });
     return json({ success:true, status });
   }
   return error('Support route not found',404);
@@ -4813,7 +4822,7 @@ async function adminRoute(request, env, path) {
   const artistPayoutMatch = path.match(/^\/api\/admin\/withdrawals\/([^/]+)\/pay$/);
   if (request.method === "POST" && artistPayoutMatch) {
     if (!managerAdmin) return error("Admin Manager rank or higher is required to pay artist withdrawals.", 403);
-    return artistWithdrawalPayoutRoute(env, path);
+    return artistWithdrawalPayoutRoute(env, path, admin);
   }
 
   if (request.method === "GET" && path === "/api/admin/withdrawals") {
@@ -6872,7 +6881,7 @@ async function applyPremiumPaymentStatus(
 
   const payment = await env.DB.prepare(`
     SELECT id, user_id, artist_id, amount, currency, status, provider_transaction_id,
-           referring_admin_id, initiated_by_admin_id
+           package_name, referring_admin_id, initiated_by_admin_id
     FROM premium_subscriptions WHERE reference = ? LIMIT 1
   `).bind(ref).first();
   if (!payment) return { matched: false, reason: "unknown_reference" };
@@ -7039,6 +7048,12 @@ async function applyPremiumPaymentStatus(
     // even on a concurrent duplicate callback; activation itself remains idempotent.
     await syncArtistPremiumEntitlement(env, payment.user_id, artistId);
     if (changed) {
+      if (payment.initiated_by_admin_id) {
+        await writeAdminAudit(env, payment.initiated_by_admin_id, 'assisted_upgrade_completed', {
+          subscription_id:payment.id, artist_id:artistId, package_code:String(payment.package_name || ''),
+          amount:expectedAmount, currency:expectedCurrency, reference:ref
+        });
+      }
       try { await sendArtistPackagePurchaseReceipt(env, payment.id); }
       catch (e) { console.error("Artist package purchase receipt processing failed:", e.message); }
     }
@@ -7046,7 +7061,7 @@ async function applyPremiumPaymentStatus(
   }
 
   if (["FAILED", "FAILURE", "ERROR", "EXPIRED", "REJECTED", "DECLINED", "CANCELLED", "CANCELED", "TIMED_OUT", "TIMEOUT", "TIME_OUT", "INSUFFICIENT_BALANCE", "INSUFFICIENT_FUNDS", "AUTHORIZATION_FAILED", "LIMIT_EXCEEDED"].includes(normalized)) {
-    await env.DB.prepare(`
+    const failed = await env.DB.prepare(`
       UPDATE premium_subscriptions
       SET status='failed',
           provider_transaction_id=COALESCE(NULLIF(?,''),provider_transaction_id),
@@ -7060,6 +7075,12 @@ async function applyPremiumPaymentStatus(
       incomingTransactionId,
       incomingTransactionId
     ).run();
+    if (Number(failed?.meta?.changes || 0) > 0 && payment.initiated_by_admin_id) {
+      await writeAdminAudit(env, payment.initiated_by_admin_id, 'assisted_upgrade_failed', {
+        subscription_id:payment.id, artist_id:artistId, package_code:String(payment.package_name || ''),
+        amount:Number(payment.amount), currency:String(payment.currency || 'UGX'), reference:ref, provider_status:normalized
+      });
+    }
   }
   return { matched: true, changed: false, reason: "non_success_status" };
 }
@@ -8183,7 +8204,7 @@ async function applyArtistWithdrawalPaymentStatus(env, reference, status, transa
   return { matched: true, changed: false, reason: "non_terminal_status" };
 }
 
-async function artistWithdrawalPayoutRoute(env, path) {
+async function artistWithdrawalPayoutRoute(env, path, admin) {
   await ensureArtistWithdrawalPayoutColumns(env);
   const match = path.match(/^\/api\/admin\/withdrawals\/([^/]+)\/pay$/);
   if (!match) return error("Invalid artist withdrawal payout route", 404);
@@ -8249,6 +8270,7 @@ async function artistWithdrawalPayoutRoute(env, path) {
     const definitive = (response.status >= 400 && response.status < 500) || result?.success === false || ["FAILED", "FAILURE", "ERROR", "EXPIRED", "REJECTED", "DECLINED", "CANCELLED", "CANCELED", "TIMED_OUT", "TIMEOUT", "INSUFFICIENT_BALANCE", "INSUFFICIENT_FUNDS", "LIMIT_EXCEEDED"].includes(status);
     if (definitive) {
       await applyArtistWithdrawalPaymentStatus(env, reference, "FAILED", transactionId, amount, "UGX", String(result?.message || result?.error?.message || result?.error || status));
+      await writeAdminAudit(env, admin?.id, 'admin_artist_withdrawal_payout_failed', { withdrawal_id:row.id, artist_id:row.artist_id, amount, currency:'UGX', provider:'pesajet', outcome:status });
       return error(String(result?.message || result?.error?.message || result?.error || "PesaJet rejected the payout."), response.status >= 400 && response.status < 500 ? response.status : 502);
     }
     return error("PesaJet's response is uncertain. The request remains Processing; check PesaJet before retrying.", 502);
@@ -8259,10 +8281,12 @@ async function artistWithdrawalPayoutRoute(env, path) {
     if (!applied.changed && applied.reason !== "already_processed") {
       return error("PesaJet reported success, but the payment confirmation could not be matched safely. Please contact support before taking further action.", 502);
     }
+    await writeAdminAudit(env, admin?.id, 'admin_artist_withdrawal_paid', { withdrawal_id:row.id, artist_id:row.artist_id, amount, currency:'UGX', provider:'pesajet', payout_reference:reference });
     return json({ success: true, status: "PAID", reference, transactionId, message: "PesaJet confirmed the artist payout." });
   }
 
   await env.DB.prepare(`UPDATE withdrawal_requests SET pesajet_transaction_id=COALESCE(NULLIF(?,''),pesajet_transaction_id) WHERE id=? AND payout_reference=? AND lower(status)='processing'`).bind(transactionId, row.id, reference).run();
+  await writeAdminAudit(env, admin?.id, 'admin_artist_withdrawal_payout_submitted', { withdrawal_id:row.id, artist_id:row.artist_id, amount, currency:'UGX', provider:'pesajet', payout_reference:reference, provider_status:status });
   return json({ success: true, status: "PROCESSING", reference, transactionId: transactionId || null, message: "PesaJet accepted the artist payout request. The artist's balance will be deducted only after payment confirmation." }, 202);
 }
 
