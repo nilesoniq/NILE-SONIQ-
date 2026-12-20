@@ -486,7 +486,7 @@ async function adminReferralRoute(request, env, path) {
       await ensureSiteVisitorAnalyticsSchema(env);
       await ensureLabelSchema(env);
       await ensurePesaJetBalanceSnapshotSchema(env);
-      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet] = await Promise.all([
+      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet, subscriptions, featurePayments, artistCounts, songCounts, withdrawalStatuses, revenueDaily, revenueMonthly] = await Promise.all([
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE date(visited_at)=date('now')`).first(),
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
@@ -530,7 +530,14 @@ async function adminReferralRoute(request, env, path) {
         env.DB.prepare(`SELECT COALESCE(SUM(balance),0) AS balance, COALESCE(SUM(lifetime_earnings),0) AS lifetime_earnings FROM label_wallets`).first(),
         env.DB.prepare(`SELECT COALESCE(SUM(amount),0) AS pending_amount, COUNT(*) AS pending_count
           FROM admin_withdrawal_requests WHERE lower(status) IN ('pending','approved','processing')`).first(),
-        env.DB.prepare(`SELECT balance,currency,updated_at,snapshot_status FROM platform_pesajet_balance WHERE id=1`).first()
+        env.DB.prepare(`SELECT balance,currency,updated_at,snapshot_status FROM platform_pesajet_balance WHERE id=1`).first(),
+        env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN lower(status) IN ('active','paid','completed','success','successful') THEN 1 ELSE 0 END) AS successful, SUM(CASE WHEN lower(status) IN ('pending','processing') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN lower(status) IN ('failed','cancelled','canceled','expired') THEN 1 ELSE 0 END) AS failed, COALESCE(SUM(CASE WHEN lower(status) IN ('active','paid','completed','success','successful') THEN amount ELSE 0 END),0) AS collected FROM premium_subscriptions WHERE currency='UGX'`).first(),
+        env.DB.prepare(`SELECT payment_type, COUNT(*) AS total, SUM(CASE WHEN lower(status) IN ('active','paid','completed','success','successful') THEN 1 ELSE 0 END) AS successful, SUM(CASE WHEN lower(status) IN ('pending','processing') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN lower(status) IN ('failed','cancelled','canceled','expired') THEN 1 ELSE 0 END) AS failed, COALESCE(SUM(CASE WHEN lower(status) IN ('active','paid','completed','success','successful') THEN amount ELSE 0 END),0) AS collected FROM nilesoniq_feature_payments WHERE currency='UGX' GROUP BY payment_type`).all(),
+        env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN lower(COALESCE(package_name,'free'))<>'free' AND (package_expiry_date IS NULL OR datetime(package_expiry_date)>=datetime('now')) THEN 1 ELSE 0 END) AS paid_active, SUM(CASE WHEN datetime(created_at)>=datetime('now','-29 days') THEN 1 ELSE 0 END) AS new_30d FROM artists`).first(),
+        env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN approved=1 THEN 1 ELSE 0 END) AS approved, SUM(CASE WHEN COALESCE(approved,0)<>1 THEN 1 ELSE 0 END) AS awaiting_review FROM songs`).first(),
+        env.DB.prepare(`SELECT lower(status) AS status, COUNT(*) AS requests, COALESCE(SUM(amount),0) AS amount FROM withdrawal_requests GROUP BY lower(status) ORDER BY lower(status)`).all(),
+        env.DB.prepare(`SELECT date(COALESCE(occurred_at,created_at)) AS period, COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income, COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts FROM platform_financial_ledger WHERE currency='UGX' AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-29 days') GROUP BY date(COALESCE(occurred_at,created_at)) ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT strftime('%Y-%m',COALESCE(occurred_at,created_at)) AS period, COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income, COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts FROM platform_financial_ledger WHERE currency='UGX' AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-12 months') GROUP BY strftime('%Y-%m',COALESCE(occurred_at,created_at)) ORDER BY period DESC`).all()
       ]);
       return json({ success: true, data: {
         visitors: {
@@ -560,7 +567,14 @@ async function adminReferralRoute(request, env, path) {
           pending_admin_withdrawal_count: Number(adminPending?.pending_count || 0),
           pesajet_last_reported_balance: pesaJet ? Number(pesaJet.balance || 0) : null,
           pesajet_balance_updated_at: pesaJet?.updated_at || null,
-          pesajet_balance_status: pesaJet?.snapshot_status || null
+          pesajet_balance_status: pesaJet?.snapshot_status || null,
+          subscriptions: { total: Number(subscriptions?.total || 0), successful: Number(subscriptions?.successful || 0), pending: Number(subscriptions?.pending || 0), failed: Number(subscriptions?.failed || 0), collected: Number(subscriptions?.collected || 0) },
+          feature_payments: (featurePayments.results || []).map(row => ({ payment_type: row.payment_type, total: Number(row.total || 0), successful: Number(row.successful || 0), pending: Number(row.pending || 0), failed: Number(row.failed || 0), collected: Number(row.collected || 0) })),
+          artist_accounts: { total: Number(artistCounts?.total || 0), paid_active: Number(artistCounts?.paid_active || 0), new_30d: Number(artistCounts?.new_30d || 0) },
+          song_catalogue: { total: Number(songCounts?.total || 0), approved: Number(songCounts?.approved || 0), awaiting_review: Number(songCounts?.awaiting_review || 0) },
+          artist_withdrawal_statuses: (withdrawalStatuses.results || []).map(row => ({ status: row.status, requests: Number(row.requests || 0), amount: Number(row.amount || 0) })),
+          revenue_daily: revenueDaily.results || [],
+          revenue_monthly: revenueMonthly.results || []
         }
       }});
     } catch (e) {
