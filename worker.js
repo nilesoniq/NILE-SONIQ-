@@ -216,6 +216,20 @@ async function creditAdminCommission(env, { eventKey, adminId, artistId, labelId
   return Number(results?.[0]?.meta?.changes || 0) > 0;
 }
 
+async function ensureFounderOperatingExpensesSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_operating_expenses (
+    id TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    description TEXT NOT NULL,
+    amount REAL NOT NULL CHECK(amount > 0),
+    currency TEXT NOT NULL DEFAULT 'UGX',
+    incurred_on TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_operating_expenses_date ON founder_operating_expenses(incurred_on, created_at)`).run();
+}
+
 async function founderArtistManagementRoute(request, env, path) {
   const user = await currentUser(request, env);
   if (!user) return error('Authentication required', 401);
@@ -480,13 +494,40 @@ async function adminReferralRoute(request, env, path) {
     }
   }
 
+  if (request.method === 'POST' && path === '/api/admin/referrals/founder/expenses') {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      await ensureFounderOperatingExpensesSchema(env);
+      const body = await readBody(request);
+      const category = String(body.category || '').trim().toLowerCase();
+      const description = String(body.description || '').trim();
+      const amount = Number(body.amount);
+      const incurredOn = String(body.incurred_on || '').trim();
+      const allowedCategories = new Set(['hosting','marketing','staff','content','payment_fees','software','equipment','transport','legal','other']);
+      if (!allowedCategories.has(category)) return error('Choose a valid expense category.', 400);
+      if (!description || description.length > 250) return error('Enter an expense description (maximum 250 characters).', 400);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000000) return error('Enter a valid positive expense amount in UGX.', 400);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(incurredOn) || !Number.isFinite(Date.parse(incurredOn + 'T00:00:00Z')) || new Date(incurredOn + 'T00:00:00Z').toISOString().slice(0,10) !== incurredOn) return error('Choose a valid expense date.', 400);
+      const id = crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO founder_operating_expenses(id,category,description,amount,currency,incurred_on,created_by) VALUES(?,?,?,?,'UGX',?,?)`).bind(id,category,description,amount,incurredOn,admin.id),
+        env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,NULL,'founder_operating_expense_recorded',?)`).bind(crypto.randomUUID(),admin.id,JSON.stringify({expense_id:id,category,amount,currency:'UGX',incurred_on:incurredOn,description}))
+      ]);
+      return json({success:true,message:'Operating expense recorded.',expense:{id,category,description,amount,currency:'UGX',incurred_on:incurredOn}});
+    } catch (e) {
+      console.error('Founder operating expense save failed:', e?.message || e);
+      return error('Could not record the operating expense.', 500);
+    }
+  }
+
   if (request.method === 'GET' && path === '/api/admin/referrals/founder/overview') {
     if (!founder) return error('Founder / Owner authority required.', 403);
     try {
       await ensureSiteVisitorAnalyticsSchema(env);
       await ensureLabelSchema(env);
       await ensurePesaJetBalanceSnapshotSchema(env);
-      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet, subscriptions, featurePayments, artistCounts, songCounts, withdrawalStatuses, revenueDaily, revenueMonthly] = await Promise.all([
+      await ensureFounderOperatingExpensesSchema(env);
+      const [today, week, month, daily, monthly, topPages, referrers, recent, hourly, countries, devices, platform, artists, pending, adminWallets, labelWallets, adminPending, pesaJet, subscriptions, featurePayments, artistCounts, songCounts, withdrawalStatuses, revenueDaily, revenueMonthly, performanceTotals, operatingExpenseTotals, performanceDaily, performanceMonthly, recentExpenses] = await Promise.all([
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
           FROM site_visitor_events WHERE date(visited_at)=date('now')`).first(),
         env.DB.prepare(`SELECT COUNT(DISTINCT visitor_key) AS unique_visitors, COUNT(*) AS page_views
@@ -537,7 +578,38 @@ async function adminReferralRoute(request, env, path) {
         env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN approved=1 THEN 1 ELSE 0 END) AS approved, SUM(CASE WHEN COALESCE(approved,0)<>1 THEN 1 ELSE 0 END) AS awaiting_review FROM songs`).first(),
         env.DB.prepare(`SELECT lower(status) AS status, COUNT(*) AS requests, COALESCE(SUM(amount),0) AS amount FROM withdrawal_requests GROUP BY lower(status) ORDER BY lower(status)`).all(),
         env.DB.prepare(`SELECT date(COALESCE(occurred_at,created_at)) AS period, COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income, COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts FROM platform_financial_ledger WHERE currency='UGX' AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-29 days') GROUP BY date(COALESCE(occurred_at,created_at)) ORDER BY period DESC`).all(),
-        env.DB.prepare(`SELECT strftime('%Y-%m',COALESCE(occurred_at,created_at)) AS period, COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income, COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts FROM platform_financial_ledger WHERE currency='UGX' AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-12 months') GROUP BY strftime('%Y-%m',COALESCE(occurred_at,created_at)) ORDER BY period DESC`).all()
+        env.DB.prepare(`SELECT strftime('%Y-%m',COALESCE(occurred_at,created_at)) AS period, COALESCE(SUM(CASE WHEN event_type='income' THEN amount_signed ELSE 0 END),0) AS income, COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts FROM platform_financial_ledger WHERE currency='UGX' AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-12 months') GROUP BY strftime('%Y-%m',COALESCE(occurred_at,created_at)) ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT
+          COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' THEN amount_signed ELSE 0 END),0) AS gross_collections,
+          COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' AND status='posted' THEN pesajet_fee_amount ELSE 0 END),0) AS verified_fees,
+          COALESCE(SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' AND status='fee_unverified' THEN 1 ELSE 0 END),0) AS fee_unverified_count,
+          COALESCE(SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END),0) AS payouts,
+          COALESCE(SUM(CASE WHEN event_type='adjustment' THEN amount_signed ELSE 0 END),0) AS adjustments
+          FROM platform_financial_ledger WHERE currency='UGX' AND status IN ('posted','fee_unverified')`).first(),
+        env.DB.prepare(`SELECT COUNT(*) AS expense_count, COALESCE(SUM(amount),0) AS expense_total FROM founder_operating_expenses WHERE currency='UGX'`).first(),
+        env.DB.prepare(`SELECT period, SUM(gross_collections) AS gross_collections, SUM(verified_fees) AS verified_fees, SUM(expenses) AS expenses, SUM(payouts) AS payouts, SUM(adjustments) AS adjustments FROM (
+          SELECT date(COALESCE(occurred_at,created_at)) AS period,
+            SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' THEN amount_signed ELSE 0 END) AS gross_collections,
+            SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' AND status='posted' THEN pesajet_fee_amount ELSE 0 END) AS verified_fees,
+            0 AS expenses,
+            SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END) AS payouts,
+            SUM(CASE WHEN event_type='adjustment' THEN amount_signed ELSE 0 END) AS adjustments
+          FROM platform_financial_ledger WHERE currency='UGX' AND status IN ('posted','fee_unverified') AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-29 days') GROUP BY date(COALESCE(occurred_at,created_at))
+          UNION ALL
+          SELECT date(incurred_on) AS period, 0, 0, SUM(amount), 0, 0 FROM founder_operating_expenses WHERE currency='UGX' AND date(incurred_on)>=date('now','-29 days') GROUP BY date(incurred_on)
+        ) GROUP BY period ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT period, SUM(gross_collections) AS gross_collections, SUM(verified_fees) AS verified_fees, SUM(expenses) AS expenses, SUM(payouts) AS payouts, SUM(adjustments) AS adjustments FROM (
+          SELECT strftime('%Y-%m',COALESCE(occurred_at,created_at)) AS period,
+            SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' THEN amount_signed ELSE 0 END) AS gross_collections,
+            SUM(CASE WHEN event_type IN ('income','collection') AND COALESCE(source_type,'')<>'platform_deposit' AND status='posted' THEN pesajet_fee_amount ELSE 0 END) AS verified_fees,
+            0 AS expenses,
+            SUM(CASE WHEN event_type='payout' THEN -amount_signed ELSE 0 END) AS payouts,
+            SUM(CASE WHEN event_type='adjustment' THEN amount_signed ELSE 0 END) AS adjustments
+          FROM platform_financial_ledger WHERE currency='UGX' AND status IN ('posted','fee_unverified') AND datetime(COALESCE(occurred_at,created_at))>=datetime('now','-12 months') GROUP BY strftime('%Y-%m',COALESCE(occurred_at,created_at))
+          UNION ALL
+          SELECT strftime('%Y-%m',incurred_on) AS period, 0, 0, SUM(amount), 0, 0 FROM founder_operating_expenses WHERE currency='UGX' AND date(incurred_on)>=date('now','-12 months') GROUP BY strftime('%Y-%m',incurred_on)
+        ) GROUP BY period ORDER BY period DESC`).all(),
+        env.DB.prepare(`SELECT id,category,description,amount,incurred_on,created_at FROM founder_operating_expenses WHERE currency='UGX' ORDER BY date(incurred_on) DESC, datetime(created_at) DESC LIMIT 50`).all()
       ]);
       return json({ success: true, data: {
         visitors: {
@@ -574,7 +646,20 @@ async function adminReferralRoute(request, env, path) {
           song_catalogue: { total: Number(songCounts?.total || 0), approved: Number(songCounts?.approved || 0), awaiting_review: Number(songCounts?.awaiting_review || 0) },
           artist_withdrawal_statuses: (withdrawalStatuses.results || []).map(row => ({ status: row.status, requests: Number(row.requests || 0), amount: Number(row.amount || 0) })),
           revenue_daily: revenueDaily.results || [],
-          revenue_monthly: revenueMonthly.results || []
+          revenue_monthly: revenueMonthly.results || [],
+          performance: {
+            gross_collections: Number(performanceTotals?.gross_collections || 0),
+            verified_fees: Number(performanceTotals?.verified_fees || 0),
+            fee_unverified_count: Number(performanceTotals?.fee_unverified_count || 0),
+            payouts: Number(performanceTotals?.payouts || 0),
+            adjustments: Number(performanceTotals?.adjustments || 0),
+            operating_expenses: Number(operatingExpenseTotals?.expense_total || 0),
+            operating_expense_count: Number(operatingExpenseTotals?.expense_count || 0),
+            operating_result_before_unrecorded_costs: Number(performanceTotals?.gross_collections || 0) - Number(performanceTotals?.verified_fees || 0) - Number(operatingExpenseTotals?.expense_total || 0) + Number(performanceTotals?.adjustments || 0)
+          },
+          performance_daily: (performanceDaily.results || []).map(row => ({...row, operating_result: Number(row.gross_collections || 0) - Number(row.verified_fees || 0) - Number(row.expenses || 0) + Number(row.adjustments || 0)})),
+          performance_monthly: (performanceMonthly.results || []).map(row => ({...row, operating_result: Number(row.gross_collections || 0) - Number(row.verified_fees || 0) - Number(row.expenses || 0) + Number(row.adjustments || 0)})),
+          operating_expenses: recentExpenses.results || []
         }
       }});
     } catch (e) {
