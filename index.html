@@ -2644,6 +2644,25 @@ footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
   footer.nile-footer .nile-footer-column button{font-size:14px;}
 }
 
+
+/* Founder overview cards with real destinations */
+#founderOverviewPanel .founder-action-card{
+  appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;
+  text-align:left;color:inherit;font:inherit;cursor:pointer;position:relative;
+  transition:border-color .16s ease,background .16s ease,transform .16s ease;
+}
+#founderOverviewPanel .founder-action-card::after{
+  content:"Open details  →";display:block;margin-top:7px;color:#ff9a45;
+  font-size:11px;font-weight:700;
+}
+#founderOverviewPanel .founder-action-card:hover,
+#founderOverviewPanel .founder-action-card:focus-visible{
+  border-color:#ff8a2b;background:#21180f;outline:none;
+}
+#founderOverviewPanel .founder-action-card:focus-visible{
+  box-shadow:0 0 0 2px rgba(255,138,43,.35);
+}
+
 </style>
 
 <!-- Google AdSense -->
@@ -3956,14 +3975,14 @@ Banner Ads
       <div id="founderBusinessAlertsList" aria-live="polite" style="display:grid;gap:8px"><div style="color:#aaa;font-size:13px">Alerts will appear when the Founder overview loads.</div></div>
       <p style="color:#888;font-size:11px;margin:10px 0 0">These are in-dashboard checks, not SMS/email notifications. Payment failure rate uses all payment records currently returned by the dashboard; investigate provider logs before assuming a payment system fault.</p>
     </section>
-    <h4 style="margin:16px 0 8px">Website visitors</h4>
+    <h4 id="founderVisitorDetails" style="margin:16px 0 8px">Website visitors</h4>
     <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px">
-      <div class="analytics-card"><span>Unique visitors today</span><strong id="founderVisitorsToday">—</strong></div>
-      <div class="analytics-card"><span>Page views today</span><strong id="founderViewsToday">—</strong></div>
-      <div class="analytics-card"><span>Unique visitors (7 days)</span><strong id="founderVisitorsWeek">—</strong></div>
-      <div class="analytics-card"><span>Page views (7 days)</span><strong id="founderViewsWeek">—</strong></div>
-      <div class="analytics-card"><span>Unique visitors this month</span><strong id="founderVisitorsMonth">—</strong></div>
-      <div class="analytics-card"><span>Page views this month</span><strong id="founderViewsMonth">—</strong></div>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="visitor" onclick="openFounderDetail('visitor')"><span>Unique visitors today</span><strong id="founderVisitorsToday">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="visitor" onclick="openFounderDetail('visitor')"><span>Page views today</span><strong id="founderViewsToday">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="visitor" onclick="openFounderDetail('visitor')"><span>Unique visitors (7 days)</span><strong id="founderVisitorsWeek">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="visitor" onclick="openFounderDetail('visitor')"><span>Page views (7 days)</span><strong id="founderViewsWeek">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="visitor" onclick="openFounderDetail('visitor')"><span>Unique visitors this month</span><strong id="founderVisitorsMonth">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="visitor" onclick="openFounderDetail('visitor')"><span>Page views this month</span><strong id="founderViewsMonth">—</strong></button>
     </div>
     <h4 style="margin:18px 0 8px">Today's activity by hour (UTC)</h4>
     <div style="overflow:auto"><table style="width:100%;min-width:360px"><thead><tr><th>Hour</th><th>Unique visitors</th><th>Page views</th></tr></thead><tbody id="founderHourlyRows"><tr><td colspan="3">Hourly activity will appear as visits are recorded.</td></tr></tbody></table></div>
@@ -3979,72 +3998,72 @@ Banner Ads
     <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Page</th><th>Page views</th><th>Unique visitors</th></tr></thead><tbody id="founderPopularPagesRows"><tr><td colspan="3">Loading page activity…</td></tr></tbody></table></div>
     <h4 style="margin:18px 0 8px">Traffic sources (last 30 days)</h4>
     <div style="overflow:auto"><table style="width:100%;min-width:360px"><thead><tr><th>Referring website</th><th>Visits</th></tr></thead><tbody id="founderReferrerRows"><tr><td colspan="2">Traffic sources will appear when visitors arrive from other websites.</td></tr></tbody></table></div>
-    <h4 style="margin:18px 0 8px">Recent page activity</h4>
+    <h4 id="founderRecentDetails" style="margin:18px 0 8px">Recent page activity</h4>
     <p style="color:#999;font-size:11px;margin:0 0 8px">Latest recorded page openings. This is not a real-time identity or location tracker.</p>
     <div style="overflow:auto"><table style="width:100%;min-width:360px"><thead><tr><th>Time (UTC)</th><th>Page</th></tr></thead><tbody id="founderRecentActivityRows"><tr><td colspan="2">Recent activity will appear after tracking visits.</td></tr></tbody></table></div>
-    <h4 style="margin:18px 0 8px">Platform financial overview (UGX)</h4>
+    <h4 id="founderFinanceDetails" style="margin:18px 0 8px">Platform financial overview (UGX)</h4>
     <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
-      <div class="analytics-card"><span>Recorded platform income</span><strong id="founderFinanceIncome">—</strong></div>
-      <div class="analytics-card"><span>Recorded platform payouts</span><strong id="founderFinancePayouts">—</strong></div>
-      <div class="analytics-card"><span>Verified PesaJet fees</span><strong id="founderFinanceFees">—</strong></div>
-      <div class="analytics-card"><span>Artist gross earnings</span><strong id="founderFinanceArtistGross">—</strong></div>
-      <div class="analytics-card"><span>Artist net earnings recorded</span><strong id="founderFinanceArtistNet">—</strong></div>
-      <div class="analytics-card"><span>Artist commission recorded</span><strong id="founderFinanceCommission">—</strong></div>
-      <div class="analytics-card"><span>Artist tax allocation</span><strong id="founderFinanceTax">—</strong></div>
-      <div class="analytics-card"><span>Pending artist withdrawals</span><strong id="founderFinancePending">—</strong></div>
-      <div class="analytics-card"><span>Admin wallet balances</span><strong id="founderFinanceAdminWallets">—</strong></div>
-      <div class="analytics-card"><span>Label wallet balances</span><strong id="founderFinanceLabelWallets">—</strong></div>
-      <div class="analytics-card"><span>Label lifetime earnings</span><strong id="founderFinanceLabelLifetime">—</strong></div>
-      <div class="analytics-card"><span>Pending admin withdrawals</span><strong id="founderFinanceAdminPending">—</strong></div>
-      <div class="analytics-card"><span>Last reported PesaJet balance</span><strong id="founderFinancePesaJet">—</strong></div>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="revenue" onclick="openFounderDetail('revenue')"><span>Recorded platform income</span><strong id="founderFinanceIncome">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="revenue" onclick="openFounderDetail('revenue')"><span>Recorded platform payouts</span><strong id="founderFinancePayouts">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Verified PesaJet fees</span><strong id="founderFinanceFees">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Artist gross earnings</span><strong id="founderFinanceArtistGross">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Artist net earnings recorded</span><strong id="founderFinanceArtistNet">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Artist commission recorded</span><strong id="founderFinanceCommission">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Artist tax allocation</span><strong id="founderFinanceTax">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="withdrawals" onclick="openFounderDetail('withdrawals')"><span>Pending artist withdrawals</span><strong id="founderFinancePending">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="adminwallets" onclick="openFounderDetail('adminwallets')"><span>Admin wallet balances</span><strong id="founderFinanceAdminWallets">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="adminwallets" onclick="openFounderDetail('adminwallets')"><span>Label wallet balances</span><strong id="founderFinanceLabelWallets">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="adminwallets" onclick="openFounderDetail('adminwallets')"><span>Label lifetime earnings</span><strong id="founderFinanceLabelLifetime">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="adminwallets" onclick="openFounderDetail('adminwallets')"><span>Pending admin withdrawals</span><strong id="founderFinanceAdminPending">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="pesajet" onclick="openFounderDetail('pesajet')"><span>Last reported PesaJet balance</span><strong id="founderFinancePesaJet">—</strong></button>
     </div>
-    <h3 style="color:#ffd27a;margin:22px 0 8px">Business &amp; revenue performance</h3>
+    <h3 id="founderPaymentDetails" style="color:#ffd27a;margin:22px 0 8px">Business &amp; revenue performance</h3>
     <p style="color:#999;font-size:12px;margin:0 0 12px">Counts come from recorded NileSoniq accounts, payment records and financial ledger entries. UGX amounts are not a live bank balance.</p>
     <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px">
-      <div class="analytics-card"><span>Total artist accounts</span><strong id="founderBizArtists">—</strong></div>
-      <div class="analytics-card"><span>Active paid artist packages</span><strong id="founderBizPaidArtists">—</strong></div>
-      <div class="analytics-card"><span>New artists (30 days)</span><strong id="founderBizNewArtists">—</strong></div>
-      <div class="analytics-card"><span>Total songs</span><strong id="founderBizSongs">—</strong></div>
-      <div class="analytics-card"><span>Approved songs</span><strong id="founderBizApprovedSongs">—</strong></div>
-      <div class="analytics-card"><span>Subscriptions successful / total</span><strong id="founderBizSubs">—</strong></div>
-      <div class="analytics-card"><span>Subscription collections</span><strong id="founderBizSubsIncome">—</strong></div>
-      <div class="analytics-card"><span>Song Boost successful / total</span><strong id="founderBizBoosts">—</strong></div>
-      <div class="analytics-card"><span>Song Boost collections</span><strong id="founderBizBoostIncome">—</strong></div>
-      <div class="analytics-card"><span>Listener subscriptions successful / total</span><strong id="founderBizFans">—</strong></div>
-      <div class="analytics-card"><span>Listener subscription collections</span><strong id="founderBizFansIncome">—</strong></div>
-      <div class="analytics-card"><span>Pending payment records</span><strong id="founderBizPending">—</strong></div>
-      <div class="analytics-card"><span>Failed payment records</span><strong id="founderBizFailed">—</strong></div>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="artists" onclick="openFounderDetail('artists')"><span>Total artist accounts</span><strong id="founderBizArtists">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="artists" onclick="openFounderDetail('artists')"><span>Active paid artist packages</span><strong id="founderBizPaidArtists">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="artists" onclick="openFounderDetail('artists')"><span>New artists (30 days)</span><strong id="founderBizNewArtists">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="songs" onclick="openFounderDetail('songs')"><span>Total songs</span><strong id="founderBizSongs">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="songs" onclick="openFounderDetail('songs')"><span>Approved songs</span><strong id="founderBizApprovedSongs">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Subscriptions successful / total</span><strong id="founderBizSubs">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Subscription collections</span><strong id="founderBizSubsIncome">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Song Boost successful / total</span><strong id="founderBizBoosts">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Song Boost collections</span><strong id="founderBizBoostIncome">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Listener subscriptions successful / total</span><strong id="founderBizFans">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Listener subscription collections</span><strong id="founderBizFansIncome">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Pending payment records</span><strong id="founderBizPending">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Failed payment records</span><strong id="founderBizFailed">—</strong></button>
     </div>
-    <h4 style="margin:18px 0 8px">Artist withdrawals by status</h4>
+    <h4 id="founderWithdrawalDetails" style="margin:18px 0 8px">Artist withdrawals by status</h4>
     <div style="overflow:auto"><table style="width:100%;min-width:380px"><thead><tr><th>Status</th><th>Requests</th><th>Amount (UGX)</th></tr></thead><tbody id="founderBizWithdrawalRows"><tr><td colspan="3">No withdrawal records loaded.</td></tr></tbody></table></div>
-    <h4 style="margin:18px 0 8px">Daily platform ledger (last 30 days)</h4>
+    <h4 id="founderRevenueDaily" style="margin:18px 0 8px">Daily platform ledger (last 30 days)</h4>
     <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Date</th><th>Income (UGX)</th><th>Payouts (UGX)</th></tr></thead><tbody id="founderBizDailyRows"><tr><td colspan="3">No daily ledger records loaded.</td></tr></tbody></table></div>
-    <h4 style="margin:18px 0 8px">Monthly platform ledger (last 12 months)</h4>
+    <h4 id="founderRevenueMonthly" style="margin:18px 0 8px">Monthly platform ledger (last 12 months)</h4>
     <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Month</th><th>Income (UGX)</th><th>Payouts (UGX)</th></tr></thead><tbody id="founderBizMonthlyRows"><tr><td colspan="3">No monthly ledger records loaded.</td></tr></tbody></table></div>
-    <h3 style="color:#ffd27a;margin:24px 0 6px">Profit &amp; financial performance</h3>
+    <h3 id="founderProfitDetails" style="color:#ffd27a;margin:24px 0 6px">Profit &amp; financial performance</h3>
     <p style="color:#999;font-size:12px;margin:0 0 12px">Revenue excludes wallet top-ups to avoid counting the same money twice. Operating result = recorded collections − verified payment fees − expenses entered here, adjusted for recorded ledger corrections. It is provisional: unverified provider fees and expenses not entered are not included. Payouts are shown separately because a payout is a cash movement, not automatically an operating expense.</p>
     <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
-      <div class="analytics-card"><span>Recognised collections</span><strong id="founderProfitGross">—</strong></div>
-      <div class="analytics-card"><span>Verified payment fees</span><strong id="founderProfitFees">—</strong></div>
-      <div class="analytics-card"><span>Recorded operating expenses</span><strong id="founderProfitExpenses">—</strong></div>
-      <div class="analytics-card"><span>Operating result before unrecorded costs</span><strong id="founderProfitResult">—</strong></div>
-      <div class="analytics-card"><span>Recorded payouts (separate)</span><strong id="founderProfitPayouts">—</strong></div>
-      <div class="analytics-card"><span>Payments with unverified fees</span><strong id="founderProfitUnverified">—</strong></div>
-      <div class="analytics-card"><span>Ledger adjustments</span><strong id="founderProfitAdjustments">—</strong></div>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Recognised collections</span><strong id="founderProfitGross">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Verified payment fees</span><strong id="founderProfitFees">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="expenses" onclick="openFounderDetail('expenses')"><span>Recorded operating expenses</span><strong id="founderProfitExpenses">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Operating result before unrecorded costs</span><strong id="founderProfitResult">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="revenue" onclick="openFounderDetail('revenue')"><span>Recorded payouts (separate)</span><strong id="founderProfitPayouts">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="payments" onclick="openFounderDetail('payments')"><span>Payments with unverified fees</span><strong id="founderProfitUnverified">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="profit" onclick="openFounderDetail('profit')"><span>Ledger adjustments</span><strong id="founderProfitAdjustments">—</strong></button>
     </div>
-    <h3 style="color:#ffd27a;margin:24px 0 6px">Financial health overview</h3>
+    <h3 id="founderHealthDetails" style="color:#ffd27a;margin:24px 0 6px">Financial health overview</h3>
     <p style="color:#999;font-size:12px;margin:0 0 12px">Compares month-to-date with the same elapsed calendar days of the previous month, so an incomplete month is not compared with a full month. Status uses the provisional operating result: collections − verified fees − recorded expenses + ledger adjustments. Unverified fees and unrecorded costs can change the result.</p>
     <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
-      <div class="analytics-card"><span>Current financial health</span><strong id="founderHealthStatus">—</strong></div>
-      <div class="analytics-card"><span>Current month-to-date result</span><strong id="founderHealthCurrentResult">—</strong></div>
-      <div class="analytics-card"><span>Comparable previous-period result</span><strong id="founderHealthPreviousResult">—</strong></div>
-      <div class="analytics-card"><span>Operating result change</span><strong id="founderHealthResultChange">—</strong></div>
-      <div class="analytics-card"><span>Collections change</span><strong id="founderHealthCollectionsChange">—</strong></div>
-      <div class="analytics-card"><span>Current operating margin</span><strong id="founderHealthMargin">—</strong></div>
-      <div class="analytics-card"><span>Amount needed to break even</span><strong id="founderHealthBreakEven">—</strong></div>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Current financial health</span><strong id="founderHealthStatus">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Current month-to-date result</span><strong id="founderHealthCurrentResult">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Comparable previous-period result</span><strong id="founderHealthPreviousResult">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Operating result change</span><strong id="founderHealthResultChange">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Collections change</span><strong id="founderHealthCollectionsChange">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Current operating margin</span><strong id="founderHealthMargin">—</strong></button>
+      <button type="button" class="analytics-card founder-action-card" data-founder-action="health" onclick="openFounderDetail('health')"><span>Amount needed to break even</span><strong id="founderHealthBreakEven">—</strong></button>
     </div>
     <p id="founderHealthExplanation" style="color:#aaa;font-size:12px;margin:10px 0 18px">Financial health comparison will appear when the Founder overview loads.</p>
-    <h3 style="color:#ffd27a;margin:24px 0 6px">30-, 60- and 90-day financial forecast</h3>
+    <h3 id="founderForecastDetails" style="color:#ffd27a;margin:24px 0 6px">30-, 60- and 90-day financial forecast</h3>
     <p id="founderForecastNote" style="color:#aaa;font-size:12px;margin:0 0 12px">Forecasts use the last 30 calendar days of recorded collections, verified fees, expenses and adjustments. They are directional scenarios, not guaranteed income.</p>
     <div style="overflow:auto"><table style="width:100%;min-width:760px"><thead><tr><th>Period</th><th>Scenario</th><th>Projected collections</th><th>Verified fees</th><th>Recorded expenses</th><th>Projected operating result</th></tr></thead><tbody id="founderForecastRows"><tr><td colspan="6">Forecast will appear when the Founder overview loads.</td></tr></tbody></table></div>
     <h4 style="margin:18px 0 8px">Record an operating expense (UGX)</h4>
@@ -13897,6 +13916,48 @@ async function requestAdminReferralWithdrawal(){try{await adminReferralPost('/ap
 async function reviewAdminReferralWithdrawal(id,action){const note=prompt('Optional review note:')||'';if(!confirm(`${action==='approve'?'Approve':'Reject'} this admin withdrawal?`))return;try{await adminReferralPost(`/api/admin/referrals/withdrawals/${encodeURIComponent(id)}/review`,{action,note});await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
 async function saveAdminRank(id,userId,email){try{const select=document.getElementById(`rank-${id}`);if(!select)throw new Error('Could not find the selected administrator rank.');const rank=String(select.value||'').trim().toLowerCase();const result=await adminReferralPost('/api/admin/referrals/rank',{admin_id:String(id),user_id:userId||'',email:email||'',rank});if(!result||result.success!==true||String(result.rank||'').toLowerCase()!==rank)throw new Error(result?.error||result?.message||'Rank was not saved.');await loadAdminReferralDashboard();alert('Administrator type updated to '+rank.replaceAll('_',' ')+'.');}catch(e){alert(e.message||'Could not update administrator type.');}}
 async function toggleAdminSuspension(id,active){if(!confirm(active?'Suspend this administrator?':'Reactivate this administrator?'))return;try{await adminReferralPost('/api/admin/referrals/suspend',{admin_id:id,suspended:!!active});await loadAdminReferralDashboard();}catch(e){alert(e.message);}}
+async function openFounderDetail(destination){
+  const scrollTo = (id) => {
+    const node=document.getElementById(id);
+    if(node){node.scrollIntoView({behavior:'smooth',block:'start'});return true;}
+    return false;
+  };
+  if(destination==='artists'){
+    openFounderArtistManagement();
+    return;
+  }
+  if(destination==='songs'){
+    await showAdminTab('songs');
+    const panel=document.getElementById('adminSongsPanel');
+    if(panel&&!panel.classList.contains('hidden'))panel.scrollIntoView({behavior:'smooth',block:'start'});
+    return;
+  }
+  if(destination==='withdrawals'){
+    await showAdminTab('withdrawals');
+    const panel=document.getElementById('adminWithdrawalsPanel');
+    if(panel&&!panel.classList.contains('hidden'))panel.scrollIntoView({behavior:'smooth',block:'start'});
+    return;
+  }
+  if(destination==='pesajet'){
+    await showAdminTab('wallet');
+    const panel=document.getElementById('adminWalletPanel');
+    if(panel&&!panel.classList.contains('hidden'))panel.scrollIntoView({behavior:'smooth',block:'start'});
+    return;
+  }
+  const targets={
+    visitor:'founderVisitorDetails',revenue:'founderRevenueDaily',profit:'founderProfitDetails',
+    expenses:'founderExpenseRows',payments:'founderPaymentDetails',health:'founderHealthDetails',
+    adminwallets:'founderFinanceDetails'
+  };
+  const target=targets[destination];
+  if(target)scrollTo(target);
+  const message=document.getElementById('founderOverviewMessage');
+  if(destination==='payments'&&message){
+    message.textContent='Payment cards show aggregate counts and collections from the Founder overview. This response does not include individual payment transaction rows.';
+  }else if(destination==='adminwallets'&&message){
+    message.textContent='Wallet totals are aggregate balances. Individual wallet records are not included in this overview.';
+  }
+}
 async function openFounderArtistManagement(){
   const panel=document.getElementById('founderArtistManagementPanel');
   if(panel){panel.classList.remove('hidden');panel.scrollIntoView({behavior:'smooth',block:'start'});}
