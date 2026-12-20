@@ -4023,6 +4023,18 @@ Banner Ads
       <div class="analytics-card"><span>Payments with unverified fees</span><strong id="founderProfitUnverified">—</strong></div>
       <div class="analytics-card"><span>Ledger adjustments</span><strong id="founderProfitAdjustments">—</strong></div>
     </div>
+    <h3 style="color:#ffd27a;margin:24px 0 6px">Financial health overview</h3>
+    <p style="color:#999;font-size:12px;margin:0 0 12px">Compares month-to-date with the same elapsed calendar days of the previous month, so an incomplete month is not compared with a full month. Status uses the provisional operating result: collections − verified fees − recorded expenses + ledger adjustments. Unverified fees and unrecorded costs can change the result.</p>
+    <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+      <div class="analytics-card"><span>Current financial health</span><strong id="founderHealthStatus">—</strong></div>
+      <div class="analytics-card"><span>Current month-to-date result</span><strong id="founderHealthCurrentResult">—</strong></div>
+      <div class="analytics-card"><span>Comparable previous-period result</span><strong id="founderHealthPreviousResult">—</strong></div>
+      <div class="analytics-card"><span>Operating result change</span><strong id="founderHealthResultChange">—</strong></div>
+      <div class="analytics-card"><span>Collections change</span><strong id="founderHealthCollectionsChange">—</strong></div>
+      <div class="analytics-card"><span>Current operating margin</span><strong id="founderHealthMargin">—</strong></div>
+      <div class="analytics-card"><span>Amount needed to break even</span><strong id="founderHealthBreakEven">—</strong></div>
+    </div>
+    <p id="founderHealthExplanation" style="color:#aaa;font-size:12px;margin:10px 0 18px">Financial health comparison will appear when the Founder overview loads.</p>
     <h4 style="margin:18px 0 8px">Record an operating expense (UGX)</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;align-items:end">
       <label style="display:grid;gap:5px;color:#bbb;font-size:12px">Category<select id="founderExpenseCategory" class="form-control"><option value="hosting">Hosting</option><option value="marketing">Marketing</option><option value="staff">Staff</option><option value="content">Content</option><option value="software">Software</option><option value="equipment">Equipment</option><option value="transport">Transport</option><option value="legal">Legal</option><option value="other">Other</option></select></label>
@@ -13929,6 +13941,29 @@ async function loadFounderOverview(){
     const dr=document.getElementById('founderBizDailyRows');if(dr)dr.innerHTML=(Array.isArray(b.revenue_daily)?b.revenue_daily:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No daily platform ledger entries in this period.</td></tr>';
     const mr=document.getElementById('founderBizMonthlyRows');if(mr)mr.innerHTML=(Array.isArray(b.revenue_monthly)?b.revenue_monthly:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No monthly platform ledger entries recorded.</td></tr>';
     const pf=b.performance||{};
+    const health=b.financial_health||{}, hc=health.current_month_to_date||{}, hp=health.previous_month_comparable_period||{};
+    const healthStatus=health.status==='profitable'?'Profitable':health.status==='loss'?'Operating at a loss':health.status==='break_even'?'At break-even':'No recorded activity yet';
+    set('founderHealthStatus',healthStatus);
+    set('founderHealthCurrentResult',money(hc.operating_result));
+    set('founderHealthPreviousResult',money(hp.operating_result));
+    const signedMoney=n=>(Number(n||0)>0?'+':'')+money(n);
+    const pct=n=>n===null||n===undefined?'Not available':(Number(n)>0?'+':'')+Number(n).toFixed(1)+'%';
+    set('founderHealthResultChange',signedMoney(health.operating_result_change_amount)+' ('+pct(health.operating_result_change_percent)+')');
+    set('founderHealthCollectionsChange',signedMoney(health.collections_change_amount)+' ('+pct(health.collections_change_percent)+')');
+    set('founderHealthMargin',hc.operating_margin_percent===null||hc.operating_margin_percent===undefined?'Not available':Number(hc.operating_margin_percent).toFixed(1)+'%');
+    set('founderHealthBreakEven',money(hc.break_even_gap));
+    const healthNote=document.getElementById('founderHealthExplanation');
+    if(healthNote){
+      const trend=Number(health.operating_result_change_amount||0);
+      const trendText=trend>0?'Operating result improved':trend<0?'Operating result declined':'Operating result was unchanged';
+      healthNote.textContent=health.status==='no_activity'
+        ?'No collections, recorded fees, expenses or adjustments have been recorded for the current month-to-date period.'
+        :health.status==='profitable'
+          ?trendText+' versus the comparable period last month. The platform is above break-even by '+money(hc.operating_result)+'.'
+          :health.status==='loss'
+            ?trendText+' versus the comparable period last month. The current recorded shortfall to break-even is '+money(hc.break_even_gap)+'.'
+            :'Recorded income and costs are currently equal for this period.';
+    }
     set('founderProfitGross',money(pf.gross_collections));set('founderProfitFees',money(pf.verified_fees));set('founderProfitExpenses',money(pf.operating_expenses));set('founderProfitResult',money(pf.operating_result_before_unrecorded_costs));set('founderProfitPayouts',money(pf.payouts));set('founderProfitUnverified',number(pf.fee_unverified_count));set('founderProfitAdjustments',money(pf.adjustments));
     const performanceRows=(arr)=> (Array.isArray(arr)?arr:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.gross_collections)}</td><td>${money(x.verified_fees)}</td><td>${money(x.expenses)}</td><td>${money(x.adjustments)}</td><td>${money(x.operating_result)}</td></tr>`).join('');
     const pdr=document.getElementById('founderProfitDailyRows');if(pdr)pdr.innerHTML=performanceRows(b.performance_daily)||'<tr><td colspan="6">No daily performance entries recorded.</td></tr>';
