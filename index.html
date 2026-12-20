@@ -3989,6 +3989,29 @@ Banner Ads
       <div class="analytics-card"><span>Pending admin withdrawals</span><strong id="founderFinanceAdminPending">—</strong></div>
       <div class="analytics-card"><span>Last reported PesaJet balance</span><strong id="founderFinancePesaJet">—</strong></div>
     </div>
+    <h3 style="color:#ffd27a;margin:22px 0 8px">Business &amp; revenue performance</h3>
+    <p style="color:#999;font-size:12px;margin:0 0 12px">Counts come from recorded NileSoniq accounts, payment records and financial ledger entries. UGX amounts are not a live bank balance.</p>
+    <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px">
+      <div class="analytics-card"><span>Total artist accounts</span><strong id="founderBizArtists">—</strong></div>
+      <div class="analytics-card"><span>Active paid artist packages</span><strong id="founderBizPaidArtists">—</strong></div>
+      <div class="analytics-card"><span>New artists (30 days)</span><strong id="founderBizNewArtists">—</strong></div>
+      <div class="analytics-card"><span>Total songs</span><strong id="founderBizSongs">—</strong></div>
+      <div class="analytics-card"><span>Approved songs</span><strong id="founderBizApprovedSongs">—</strong></div>
+      <div class="analytics-card"><span>Subscriptions successful / total</span><strong id="founderBizSubs">—</strong></div>
+      <div class="analytics-card"><span>Subscription collections</span><strong id="founderBizSubsIncome">—</strong></div>
+      <div class="analytics-card"><span>Song Boost successful / total</span><strong id="founderBizBoosts">—</strong></div>
+      <div class="analytics-card"><span>Song Boost collections</span><strong id="founderBizBoostIncome">—</strong></div>
+      <div class="analytics-card"><span>Listener subscriptions successful / total</span><strong id="founderBizFans">—</strong></div>
+      <div class="analytics-card"><span>Listener subscription collections</span><strong id="founderBizFansIncome">—</strong></div>
+      <div class="analytics-card"><span>Pending payment records</span><strong id="founderBizPending">—</strong></div>
+      <div class="analytics-card"><span>Failed payment records</span><strong id="founderBizFailed">—</strong></div>
+    </div>
+    <h4 style="margin:18px 0 8px">Artist withdrawals by status</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:380px"><thead><tr><th>Status</th><th>Requests</th><th>Amount (UGX)</th></tr></thead><tbody id="founderBizWithdrawalRows"><tr><td colspan="3">No withdrawal records loaded.</td></tr></tbody></table></div>
+    <h4 style="margin:18px 0 8px">Daily platform ledger (last 30 days)</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Date</th><th>Income (UGX)</th><th>Payouts (UGX)</th></tr></thead><tbody id="founderBizDailyRows"><tr><td colspan="3">No daily ledger records loaded.</td></tr></tbody></table></div>
+    <h4 style="margin:18px 0 8px">Monthly platform ledger (last 12 months)</h4>
+    <div style="overflow:auto"><table style="width:100%;min-width:420px"><thead><tr><th>Month</th><th>Income (UGX)</th><th>Payouts (UGX)</th></tr></thead><tbody id="founderBizMonthlyRows"><tr><td colspan="3">No monthly ledger records loaded.</td></tr></tbody></table></div>
     <p id="founderOverviewMessage" class="message" role="status" style="margin-top:10px">Open the Founder dashboard to load platform overview.</p>
     <p style="color:#888;font-size:11px;margin:4px 0 0">Financial figures reflect entries recorded in NileSoniq's ledgers, not a live bank balance. Every website opening or refresh adds a page view, including repeat visits. Unique visitors count each browser once per day or month; returning after a longer gap is counted again in the new reporting period. Visitor totals begin when this update is deployed; older visits cannot be reconstructed. Visitor reporting is UTC.</p>
   </section>
@@ -13866,6 +13889,18 @@ async function loadFounderOverview(){
     set('founderFinanceLabelLifetime',money(f.label_lifetime_earnings));
     set('founderFinanceAdminPending',money(f.pending_admin_withdrawals)+' ('+number(f.pending_admin_withdrawal_count)+')');
     set('founderFinancePesaJet',f.pesajet_last_reported_balance===null||f.pesajet_last_reported_balance===undefined?'Not reported':money(f.pesajet_last_reported_balance));
+    const b=data.data?.finance||{}, feature=Array.isArray(b.feature_payments)?b.feature_payments:[];
+    const boost=feature.find(x=>x.payment_type==='boost')||{}, fan=feature.find(x=>x.payment_type==='listener_subscription')||{};
+    set('founderBizArtists',number(b.artist_accounts?.total));set('founderBizPaidArtists',number(b.artist_accounts?.paid_active));set('founderBizNewArtists',number(b.artist_accounts?.new_30d));
+    set('founderBizSongs',number(b.song_catalogue?.total));set('founderBizApprovedSongs',number(b.song_catalogue?.approved));
+    set('founderBizSubs',number(b.subscriptions?.successful)+' / '+number(b.subscriptions?.total));set('founderBizSubsIncome',money(b.subscriptions?.collected));
+    set('founderBizBoosts',number(boost.successful)+' / '+number(boost.total));set('founderBizBoostIncome',money(boost.collected));
+    set('founderBizFans',number(fan.successful)+' / '+number(fan.total));set('founderBizFansIncome',money(fan.collected));
+    set('founderBizPending',number(b.subscriptions?.pending)+number(feature.reduce((n,x)=>n+Number(x.pending||0),0)));
+    set('founderBizFailed',number(b.subscriptions?.failed)+number(feature.reduce((n,x)=>n+Number(x.failed||0),0)));
+    const wr=document.getElementById('founderBizWithdrawalRows');if(wr)wr.innerHTML=(Array.isArray(b.artist_withdrawal_statuses)?b.artist_withdrawal_statuses:[]).map(x=>`<tr><td>${escapeHtml(x.status||'unknown')}</td><td>${number(x.requests)}</td><td>${money(x.amount)}</td></tr>`).join('')||'<tr><td colspan="3">No artist withdrawal requests recorded.</td></tr>';
+    const dr=document.getElementById('founderBizDailyRows');if(dr)dr.innerHTML=(Array.isArray(b.revenue_daily)?b.revenue_daily:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No daily platform ledger entries in this period.</td></tr>';
+    const mr=document.getElementById('founderBizMonthlyRows');if(mr)mr.innerHTML=(Array.isArray(b.revenue_monthly)?b.revenue_monthly:[]).map(x=>`<tr><td>${escapeHtml(x.period||'')}</td><td>${money(x.income)}</td><td>${money(x.payouts)}</td></tr>`).join('')||'<tr><td colspan="3">No monthly platform ledger entries recorded.</td></tr>';
     if(message)message.textContent='Platform overview loaded. Financial values are ledger/wallet records; visitor dates use UTC.';
   }catch(e){if(message)message.textContent=e.message||'Could not load platform overview.';}
 }
