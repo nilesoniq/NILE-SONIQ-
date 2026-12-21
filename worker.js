@@ -561,7 +561,22 @@ async function adminReferralRoute(request, env, path) {
         MAX(created_at) AS latest_attempt FROM founder_security_events
         WHERE event_type='admin_login_failed' AND datetime(created_at)>=datetime('now','-15 minutes')
         GROUP BY account_email HAVING COUNT(*)>=5 ORDER BY failed_attempts DESC LIMIT 50`).all();
-      return json({success:true,events:rows.results||[],alerts:alerts.results||[]});
+      // Reuse the existing immutable audit history for administrator access changes.
+      // This keeps one source of truth and avoids duplicating access events.
+      const access = await env.DB.prepare(`SELECT log.id, log.action, log.details_json, log.created_at,
+          COALESCE(actor.email,'') AS actor_email,
+          COALESCE(target.email,'') AS target_email
+        FROM admin_audit_log log
+        LEFT JOIN admins actor ON actor.id=log.actor_admin_id
+        LEFT JOIN admins target ON target.id=log.target_admin_id
+        WHERE log.action IN (
+          'admin_access_granted','admin_access_updated',
+          'admin_access_granted_via_rpc','admin_access_updated_via_rpc',
+          'admin_activated','admin_deactivated','admin_suspended','admin_reactivated',
+          'rank_changed','founder_admin_access_removed'
+        )
+        ORDER BY datetime(log.created_at) DESC LIMIT 250`).all();
+      return json({success:true,events:rows.results||[],alerts:alerts.results||[],access_events:access.results||[]});
     } catch (e) {
       console.error('Founder security events load failed:', e?.message || e);
       return error('Could not load Founder security events.',500);
