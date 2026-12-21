@@ -5895,6 +5895,19 @@ async function rpcRoute(request, env, name) {
         ).run();
       }
 
+      // This legacy RPC is still used by some admin screens. Keep it aligned
+      // with the newer /api/admins endpoint so every successful grant/update
+      // is visible in Founder Audit History. Do not log credentials.
+      const savedAdmin = await env.DB.prepare(
+        "SELECT id, email, role, rank FROM admins WHERE user_id = ? LIMIT 1"
+      ).bind(targetUser.id).first();
+      await writeAdminAudit(env, admin.id,
+        existing ? "admin_access_updated_via_rpc" : "admin_access_granted_via_rpc",
+        { target_admin_id: savedAdmin?.id || null, target_email: targetUser.email,
+          role: savedAdmin?.role || role, rank: savedAdmin?.rank || role },
+        savedAdmin?.id || null
+      );
+
       return json({ data: true, error: null });
     }
 
