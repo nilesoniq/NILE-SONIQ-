@@ -4105,6 +4105,9 @@ Banner Ads
       <button type="button" class="btn" onclick="loadFounderSecurityEvents()">Refresh security events</button>
     </div>
     <div id="founderSecurityAlerts" style="margin-top:12px;padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Repeated failed-login alerts will appear here when five or more failed attempts are recorded for an administrator account within 15 minutes.</div>
+    <h4 style="color:#ffbd75;margin:18px 0 6px">Suspicious activity alerts</h4>
+    <p style="color:#999;font-size:12px;margin:0 0 8px">Review alerts for repeated login failures, sensitive access removals/suspensions, permission changes made by another administrator, and bursts of access changes. Alerts are indicators for review, not proof of malicious activity; no accounts are automatically blocked.</p>
+    <div id="founderSecurityActivityAlerts" style="padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Suspicious activity alerts will appear here when detected in the last 24 hours.</div>
     <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:620px"><thead><tr><th>Date &amp; time (UTC)</th><th>Account</th><th>Event</th><th>Details</th></tr></thead><tbody id="founderSecurityRows"><tr><td colspan="4">Open the Founder dashboard to load security events.</td></tr></tbody></table></div>
     <h4 style="color:#a8e6b0;margin:20px 0 6px">Administrator access &amp; permission changes</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Grants, role/rank changes, activation, suspension, reactivation and access removal. These entries are read from the existing Founder Audit History.</p>
@@ -14228,6 +14231,16 @@ async function loadFounderSecurityEvents(){
     const events=Array.isArray(data.events)?data.events:[];
     const repeated=Array.isArray(data.alerts)?data.alerts:[];
     const accessEvents=Array.isArray(data.access_events)?data.access_events:[];
+    const activityAlerts=Array.isArray(data.activity_alerts)?data.activity_alerts:[];
+    const activityNode=document.getElementById('founderSecurityActivityAlerts');
+    if(activityNode){
+      activityNode.innerHTML=activityAlerts.length?activityAlerts.map(a=>{
+        const high=a.severity==='high';
+        const title=String(a.type||'activity alert').replace(/_/g,' ');
+        const meta=[a.actor?'Actor: '+a.actor:'',a.account?'Account: '+a.account:'',a.count?String(a.count)+' events':'',a.window||'',a.created_at||''].filter(Boolean).join(' · ');
+        return `<div style="padding:9px 0;border-bottom:1px solid #38312a"><strong style="color:${high?'#ff8d82':'#ffca80'}">${high?'HIGH PRIORITY':'REVIEW'} — ${escapeHtml(title)}</strong><div style="margin-top:4px">${escapeHtml(a.detail||'Review this activity.')}</div><small style="display:block;color:#999;margin-top:4px">${escapeHtml(meta)}</small></div>`;
+      }).join(''):'No suspicious-activity indicators detected in the last 24 hours.';
+    }
     if(alerts){
       alerts.innerHTML=repeated.length
         ? '<strong style="color:#ffb36b">Repeated failed login attempts detected</strong>'+repeated.map(a=>`<div style="margin-top:6px">${escapeHtml(a.account_email||'Administrator account')}: ${Number(a.failed_attempts)||0} failed attempts in the last 15 minutes. Latest: ${escapeHtml(a.latest_attempt||'')}</div>`).join('')
@@ -14246,7 +14259,7 @@ async function loadFounderSecurityEvents(){
         return `<tr><td>${escapeHtml(e.created_at||'')}</td><td>${escapeHtml(e.actor_email||'Unknown administrator')}</td><td>${escapeHtml(e.target_email||detail.target_email||detail.removed_email||'Administrator record')}</td><td><span class="status ${/suspend|deactivat|remov/.test(String(e.action||''))?'rejected':'active'}">${escapeHtml(action)}</span></td><td>${escapeHtml(detailText||'No additional details')}</td></tr>`;
       }).join(''):'<tr><td colspan="5">No administrator access or permission changes have been recorded yet.</td></tr>';
     }
-    if(msg)msg.textContent='Showing '+events.length+' recent login/security events and '+accessEvents.length+' administrator access changes.';
+    if(msg)msg.textContent='Showing '+events.length+' recent login/security events, '+accessEvents.length+' administrator access changes and '+activityAlerts.length+' suspicious-activity alerts.';
   }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
 }
 
