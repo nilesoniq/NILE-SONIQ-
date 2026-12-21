@@ -597,7 +597,7 @@ async function adminReferralRoute(request, env, path) {
       for (const item of (alerts.results || [])) {
         activityAlerts.push({severity: Number(item.failed_attempts) >= 10 ? 'high' : 'review',
           type: 'repeated_login_failures', account: item.account_email || 'Administrator account',
-          count: Number(item.failed_attempts) || 0, window: '15 minutes',
+          count: Number(item.failed_attempts) || 0, window: '15 minutes', created_at: item.latest_attempt,
           detail: 'Repeated failed login attempts detected.'});
       }
       const recentRows = recentAccess.results || [];
@@ -633,10 +633,62 @@ async function adminReferralRoute(request, env, path) {
           created_at:newest.created_at, detail:'Multiple administrator access or permission changes were recorded in a short period.'});
       }
       activityAlerts.sort((a,b) => (a.severity === 'high' ? 0 : 1) - (b.severity === 'high' ? 0 : 1));
-      return json({success:true,events:rows.results||[],alerts:alerts.results||[],access_events:access.results||[],activity_alerts:activityAlerts.slice(0,100)});
+
+      // Stage 5: keep a durable incident history separate from the live alert feed.
+      // A stable incident key prevents the same alert being duplicated on every refresh.
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_incidents (
+        id TEXT PRIMARY KEY, incident_key TEXT NOT NULL UNIQUE, severity TEXT NOT NULL,
+        incident_type TEXT NOT NULL, account_email TEXT NOT NULL DEFAULT '',
+        actor_email TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+        detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+        status TEXT NOT NULL DEFAULT 'open', reviewed_by TEXT, reviewed_at TEXT
+      )`).run();
+      await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_security_incidents_detected
+        ON founder_security_incidents(detected_at)`).run();
+      for (const alert of activityAlerts.slice(0,100)) {
+        const incidentKey = [alert.type || 'activity', alert.severity || 'review',
+          alert.account || '', alert.actor || '', alert.created_at || alert.latest_attempt || '',
+          alert.count || ''].join('|').slice(0,900);
+        await env.DB.prepare(`INSERT OR IGNORE INTO founder_security_incidents
+          (id,incident_key,severity,incident_type,account_email,actor_email,detail,detected_at)
+          VALUES(?,?,?,?,?,?,?,COALESCE(?,datetime('now')))`)
+          .bind(crypto.randomUUID(), incidentKey, String(alert.severity || 'review'),
+            String(alert.type || 'security_activity').slice(0,100),
+            String(alert.account || '').slice(0,254), String(alert.actor || '').slice(0,254),
+            String(alert.detail || '').slice(0,500), alert.created_at || alert.latest_attempt || null).run();
+      }
+      const incidentRows = await env.DB.prepare(`SELECT id,severity,incident_type,account_email,actor_email,
+        detail,detected_at,status,reviewed_by,reviewed_at FROM founder_security_incidents
+        ORDER BY datetime(detected_at) DESC LIMIT 250`).all();
+      return json({success:true,events:rows.results||[],alerts:alerts.results||[],access_events:access.results||[],
+        activity_alerts:activityAlerts.slice(0,100),incidents:incidentRows.results||[]});
     } catch (e) {
       console.error('Founder security events load failed:', e?.message || e);
       return error('Could not load Founder security events.',500);
+    }
+  }
+
+  const founderIncidentReviewMatch = path.match(/^\/api\/admin\/referrals\/founder\/security\/incidents\/([^/]+)\/review$/);
+  if (request.method === 'POST' && founderIncidentReviewMatch) {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      const incidentId = decodeURIComponent(founderIncidentReviewMatch[1]).slice(0,100);
+      const reviewer = String(admin?.email || admin?.id || 'Verified Founder').slice(0,254);
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_incidents (
+        id TEXT PRIMARY KEY, incident_key TEXT NOT NULL UNIQUE, severity TEXT NOT NULL,
+        incident_type TEXT NOT NULL, account_email TEXT NOT NULL DEFAULT '',
+        actor_email TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+        detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+        status TEXT NOT NULL DEFAULT 'open', reviewed_by TEXT, reviewed_at TEXT
+      )`).run();
+      const result = await env.DB.prepare(`UPDATE founder_security_incidents
+        SET status='reviewed', reviewed_by=?, reviewed_at=datetime('now')
+        WHERE id=?`).bind(reviewer, incidentId).run();
+      if (!Number(result.meta?.changes || 0)) return error('Incident was not found. Refresh the security history and try again.',404);
+      return json({success:true,message:'Incident marked as reviewed.',reviewed_by:reviewer});
+    } catch (e) {
+      console.error('Founder security incident review failed:',e?.message || e);
+      return error('Could not update the incident review status.',500);
     }
   }
 
