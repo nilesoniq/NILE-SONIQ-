@@ -4104,6 +4104,7 @@ Banner Ads
       <div><h3 style="color:#a8e6b0;margin:0">Founder security &amp; access monitoring</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Administrator and Founder login activity. Passwords, session tokens and IP addresses are never displayed.</p></div>
       <button type="button" class="btn" onclick="loadFounderSecurityEvents()">Refresh security events</button>
     </div>
+    <div id="founderSecurityPriorityBanner" role="alert" aria-live="assertive" style="display:none;margin-top:12px;padding:13px;border:1px solid #a83e38;border-left:5px solid #ff6b62;border-radius:10px;background:#2a1111;color:#ffe3e0;font-size:13px"></div>
     <div id="founderSecurityAlerts" style="margin-top:12px;padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Repeated failed-login alerts will appear here when five or more failed attempts are recorded for an administrator account within 15 minutes.</div>
     <h4 style="color:#ffbd75;margin:18px 0 6px">Suspicious activity alerts</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Review alerts for repeated login failures, sensitive access removals/suspensions, permission changes made by another administrator, and bursts of access changes. Alerts are indicators for review, not proof of malicious activity; no accounts are automatically blocked.</p>
@@ -14232,6 +14233,26 @@ async function loadFounderSecurityEvents(){
     const repeated=Array.isArray(data.alerts)?data.alerts:[];
     const accessEvents=Array.isArray(data.access_events)?data.access_events:[];
     const activityAlerts=Array.isArray(data.activity_alerts)?data.activity_alerts:[];
+    // Stage 4: prominently notify the verified Founder when any high-priority
+    // suspicious-activity alert is returned by the existing security endpoint.
+    const highPriorityAlerts=activityAlerts.filter(a=>String(a.severity||'').toLowerCase()==='high');
+    const priorityBanner=document.getElementById('founderSecurityPriorityBanner');
+    if(priorityBanner){
+      if(highPriorityAlerts.length){
+        const preview=highPriorityAlerts.slice(0,3).map(a=>{
+          const title=String(a.type||'security activity').replace(/_/g,' ');
+          const subject=a.account?'Account: '+a.account:(a.actor?'Actor: '+a.actor:'');
+          const when=a.created_at||'';
+          return `<div style="margin-top:7px"><strong>${escapeHtml(title)}</strong><div>${escapeHtml(a.detail||'Review this activity immediately.')}</div><small style="color:#e8b9b5">${escapeHtml([subject,when].filter(Boolean).join(' · '))}</small></div>`;
+        }).join('');
+        const extra=highPriorityAlerts.length>3?`<div style="margin-top:7px;color:#ffd2ce">+ ${highPriorityAlerts.length-3} more high-priority alert(s) below.</div>`:'';
+        priorityBanner.style.display='block';
+        priorityBanner.innerHTML=`<strong style="font-size:14px">HIGH-PRIORITY SECURITY ALERT — ${highPriorityAlerts.length} item(s) need Founder review</strong><div style="margin-top:4px">Review the activity below and confirm that the actions were authorised. No account has been automatically blocked.</div>${preview}${extra}`;
+      }else{
+        priorityBanner.style.display='none';
+        priorityBanner.textContent='';
+      }
+    }
     const activityNode=document.getElementById('founderSecurityActivityAlerts');
     if(activityNode){
       activityNode.innerHTML=activityAlerts.length?activityAlerts.map(a=>{
