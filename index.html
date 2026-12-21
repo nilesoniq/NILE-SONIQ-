@@ -4110,6 +4110,9 @@ Banner Ads
     <p style="color:#999;font-size:12px;margin:0 0 8px">Review alerts for repeated login failures, sensitive access removals/suspensions, permission changes made by another administrator, and bursts of access changes. Alerts are indicators for review, not proof of malicious activity; no accounts are automatically blocked.</p>
     <div id="founderSecurityActivityAlerts" style="padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Suspicious activity alerts will appear here when detected in the last 24 hours.</div>
     <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:620px"><thead><tr><th>Date &amp; time (UTC)</th><th>Account</th><th>Event</th><th>Details</th></tr></thead><tbody id="founderSecurityRows"><tr><td colspan="4">Open the Founder dashboard to load security events.</td></tr></tbody></table></div>
+    <h4 style="color:#ffca80;margin:22px 0 6px">Security incident history</h4>
+    <p style="color:#999;font-size:12px;margin:0 0 8px">Detected security incidents are saved here so you can track them after the live alert window. Mark an incident reviewed after checking it. Review actions record the verified Founder account and review time.</p>
+    <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:850px"><thead><tr><th>Detected (UTC)</th><th>Severity</th><th>Incident</th><th>Affected account</th><th>Details</th><th>Status / reviewer</th><th>Action</th></tr></thead><tbody id="founderSecurityIncidentRows"><tr><td colspan="7">Open the Founder dashboard to load incident history.</td></tr></tbody></table></div>
     <h4 style="color:#a8e6b0;margin:20px 0 6px">Administrator access &amp; permission changes</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Grants, role/rank changes, activation, suspension, reactivation and access removal. These entries are read from the existing Founder Audit History.</p>
     <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:760px"><thead><tr><th>Date &amp; time (UTC)</th><th>Changed by</th><th>Administrator</th><th>Change</th><th>Details</th></tr></thead><tbody id="founderSecurityAccessRows"><tr><td colspan="5">Open the Founder dashboard to load administrator access history.</td></tr></tbody></table></div>
@@ -14270,6 +14273,17 @@ async function loadFounderSecurityEvents(){
     if(rows){
       rows.innerHTML=events.length?events.map(e=>`<tr><td>${escapeHtml(e.created_at||'')}</td><td>${escapeHtml(e.account_email||'Unknown account')}</td><td><span class="status ${String(e.event_type||'').includes('failed')?'rejected':'active'}">${escapeHtml(String(e.event_type||'security event').replace(/_/g,' '))}</span></td><td>${escapeHtml(e.detail||'')}</td></tr>`).join(''):'<tr><td colspan="4">No administrator or Founder login events have been recorded yet.</td></tr>';
     }
+    const incidentRows=document.getElementById('founderSecurityIncidentRows');
+    const incidents=Array.isArray(data.incidents)?data.incidents:[];
+    if(incidentRows){
+      incidentRows.innerHTML=incidents.length?incidents.map(i=>{
+        const reviewed=String(i.status||'open')==='reviewed';
+        const severity=String(i.severity||'review').toUpperCase();
+        const statusText=reviewed?'Reviewed by '+(i.reviewed_by||'Founder')+' · '+(i.reviewed_at||''):'Open — awaiting review';
+        const action=reviewed?'<span style="color:#8fd69a">Reviewed</span>':`<button type="button" class="btn" onclick="reviewFounderSecurityIncident('${escapeHtml(i.id||'')}')">Mark reviewed</button>`;
+        return `<tr><td>${escapeHtml(i.detected_at||'')}</td><td><span class="status ${severity==='HIGH'?'rejected':'active'}">${escapeHtml(severity)}</span></td><td>${escapeHtml(String(i.incident_type||'security activity').replace(/_/g,' '))}</td><td>${escapeHtml(i.account_email||'—')}</td><td>${escapeHtml(i.detail||'')}</td><td>${escapeHtml(statusText)}</td><td>${action}</td></tr>`;
+      }).join(''):'<tr><td colspan="7">No security incidents have been saved yet. New suspicious-activity alerts will be recorded here.</td></tr>';
+    }
     const accessRows=document.getElementById('founderSecurityAccessRows');
     if(accessRows){
       accessRows.innerHTML=accessEvents.length?accessEvents.map(e=>{
@@ -14282,6 +14296,15 @@ async function loadFounderSecurityEvents(){
     }
     if(msg)msg.textContent='Showing '+events.length+' recent login/security events, '+accessEvents.length+' administrator access changes and '+activityAlerts.length+' suspicious-activity alerts.';
   }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
+}
+
+async function reviewFounderSecurityIncident(id){
+  if(!id)return;
+  if(!confirm('Mark this security incident as reviewed? The action will record your Founder account and the review time.'))return;
+  try{
+    await founderArtistRequest('/api/admin/referrals/founder/security/incidents/'+encodeURIComponent(id)+'/review','POST',{});
+    await loadFounderSecurityEvents();
+  }catch(e){alert(e.message||'Could not update the incident review status.');}
 }
 
 async function removeFounderAdmin(id,email){
