@@ -168,6 +168,29 @@ async function writeAdminAudit(env, actorAdminId, action, details = {}, targetAd
   }
 }
 
+// Founder-only security event ledger. Store account identifiers and event metadata only;
+// never store passwords, session tokens, IP addresses, or raw request headers.
+async function writeFounderSecurityEvent(env, { email = '', userId = null, eventType, detail = '' } = {}) {
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_events (
+      id TEXT PRIMARY KEY, account_email TEXT NOT NULL DEFAULT '', user_id TEXT,
+      event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`).run();
+    await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_security_events_time
+      ON founder_security_events(created_at)`).run();
+    await env.DB.prepare(`INSERT INTO founder_security_events
+      (id,account_email,user_id,event_type,detail) VALUES(?,?,?,?,?)`)
+      .bind(crypto.randomUUID(), String(email || '').trim().toLowerCase().slice(0,254),
+        userId ? String(userId).slice(0,100) : null, String(eventType || 'security_event').slice(0,80),
+        String(detail || '').slice(0,240)).run();
+    return true;
+  } catch (e) {
+    console.error('Founder security event write failed:', e?.message || e);
+    return false;
+  }
+}
+
 async function ensureAdminReferralSchema(env) {
   const addColumn = async (table, column, definition) => {
     const info = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -519,6 +542,29 @@ async function adminReferralRoute(request, env, path) {
     } catch (e) {
       console.error('Founder audit history load failed:', e?.message || e);
       return error('Could not load Founder audit history.', 500);
+    }
+  }
+
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/events') {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_events (
+        id TEXT PRIMARY KEY, account_email TEXT NOT NULL DEFAULT '', user_id TEXT,
+        event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_security_events_time
+        ON founder_security_events(created_at)`).run();
+      const rows = await env.DB.prepare(`SELECT id,account_email,event_type,detail,created_at
+        FROM founder_security_events ORDER BY datetime(created_at) DESC LIMIT 250`).all();
+      const alerts = await env.DB.prepare(`SELECT account_email, COUNT(*) AS failed_attempts,
+        MAX(created_at) AS latest_attempt FROM founder_security_events
+        WHERE event_type='admin_login_failed' AND datetime(created_at)>=datetime('now','-15 minutes')
+        GROUP BY account_email HAVING COUNT(*)>=5 ORDER BY failed_attempts DESC LIMIT 50`).all();
+      return json({success:true,events:rows.results||[],alerts:alerts.results||[]});
+    } catch (e) {
+      console.error('Founder security events load failed:', e?.message || e);
+      return error('Could not load Founder security events.',500);
     }
   }
 
@@ -2774,13 +2820,23 @@ async function authRoute(request, env, path) {
     }
 
     try {
+      const normalizedLoginEmail = String(email || '').trim().toLowerCase();
+      const securityCandidate = await env.DB.prepare(`SELECT id,email FROM admins
+        WHERE lower(email)=? LIMIT 1`).bind(normalizedLoginEmail).first().catch(() => null);
+      const shouldTrackSecurity = Boolean(securityCandidate || normalizedLoginEmail === NILESONIQ_FOUNDER_EMAIL);
+      const recordFailedAdminLogin = async () => {
+        if (shouldTrackSecurity) await writeFounderSecurityEvent(env, {
+          email: normalizedLoginEmail, userId: securityCandidate?.id || null,
+          eventType: 'admin_login_failed', detail: 'Administrator or Founder login authentication failed.'
+        });
+      };
       const user = await env.DB.prepare(`
         SELECT id, email, encrypted_password, phone,
                raw_user_meta_data, deleted_at, banned_until
         FROM auth_users
         WHERE lower(email) = ?
         LIMIT 1
-      `).bind(email).first();
+      `).bind(normalizedLoginEmail).first();
 
       if (
         !user ||
@@ -2791,10 +2847,12 @@ async function authRoute(request, env, path) {
           new Date(user.banned_until).getTime() > Date.now()
         )
       ) {
+        await recordFailedAdminLogin();
         return error("Invalid email or password.", 401);
       }
 
       if (!/^\$2[aby]\$\d\d\$/.test(user.encrypted_password)) {
+        await recordFailedAdminLogin();
         return error(
           "This account's password format is not supported.",
           401
@@ -2802,7 +2860,16 @@ async function authRoute(request, env, path) {
       }
 
       if (!(await bcrypt.compare(password, user.encrypted_password))) {
+        await recordFailedAdminLogin();
         return error("Invalid email or password.", 401);
+      }
+
+      if (normalizedLoginEmail === NILESONIQ_FOUNDER_EMAIL && user.id === NILESONIQ_FOUNDER_USER_ID) {
+        await writeFounderSecurityEvent(env, { email: normalizedLoginEmail, userId: user.id,
+          eventType: 'founder_login_success', detail: 'Founder login succeeded.' });
+      } else if (shouldTrackSecurity && securityCandidate) {
+        await writeFounderSecurityEvent(env, { email: normalizedLoginEmail, userId: user.id,
+          eventType: 'admin_login_success', detail: 'Administrator login succeeded.' });
       }
 
       await env.DB.prepare(
