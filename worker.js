@@ -564,6 +564,7 @@ async function adminReferralRoute(request, env, path) {
       // Reuse the existing immutable audit history for administrator access changes.
       // This keeps one source of truth and avoids duplicating access events.
       const access = await env.DB.prepare(`SELECT log.id, log.action, log.details_json, log.created_at,
+          log.actor_admin_id, log.target_admin_id,
           COALESCE(actor.email,'') AS actor_email,
           COALESCE(target.email,'') AS target_email
         FROM admin_audit_log log
@@ -576,7 +577,63 @@ async function adminReferralRoute(request, env, path) {
           'rank_changed','founder_admin_access_removed'
         )
         ORDER BY datetime(log.created_at) DESC LIMIT 250`).all();
-      return json({success:true,events:rows.results||[],alerts:alerts.results||[],access_events:access.results||[]});
+      const recentAccess = await env.DB.prepare(`SELECT log.id, log.action, log.details_json, log.created_at,
+          log.actor_admin_id, log.target_admin_id,
+          COALESCE(actor.email,'') AS actor_email,
+          COALESCE(target.email,'') AS target_email
+        FROM admin_audit_log log
+        LEFT JOIN admins actor ON actor.id=log.actor_admin_id
+        LEFT JOIN admins target ON target.id=log.target_admin_id
+        WHERE log.action IN (
+          'admin_access_granted','admin_access_updated',
+          'admin_access_granted_via_rpc','admin_access_updated_via_rpc',
+          'admin_activated','admin_deactivated','admin_suspended','admin_reactivated',
+          'rank_changed','founder_admin_access_removed'
+        ) AND datetime(log.created_at)>=datetime('now','-24 hours')
+        ORDER BY datetime(log.created_at) DESC LIMIT 500`).all();
+
+      // Heuristic alerts only: flag activity for Founder review; never auto-block accounts.
+      const activityAlerts = [];
+      for (const item of (alerts.results || [])) {
+        activityAlerts.push({severity: Number(item.failed_attempts) >= 10 ? 'high' : 'review',
+          type: 'repeated_login_failures', account: item.account_email || 'Administrator account',
+          count: Number(item.failed_attempts) || 0, window: '15 minutes',
+          detail: 'Repeated failed login attempts detected.'});
+      }
+      const recentRows = recentAccess.results || [];
+      const sensitiveActions = new Set(['admin_deactivated','admin_suspended','founder_admin_access_removed']);
+      for (const item of recentRows) {
+        if (sensitiveActions.has(String(item.action || ''))) {
+          activityAlerts.push({severity:'high', type:'sensitive_access_change',
+            account:item.target_email || 'Administrator account', actor:item.actor_email || 'Unknown administrator',
+            created_at:item.created_at, detail:'An administrator was suspended, deactivated, or had access removed. Verify this change was authorised.'});
+        }
+        if (String(item.actor_admin_id || '') !== String(admin.id || '')) {
+          activityAlerts.push({severity:'review', type:'non_founder_access_change',
+            account:item.target_email || 'Administrator account', actor:item.actor_email || 'Unknown administrator',
+            created_at:item.created_at, detail:'An administrator other than the signed-in Founder recorded an access or permission change. Review authorisation.'});
+        }
+      }
+      const byActor = new Map();
+      for (const item of recentRows) {
+        const actorKey = String(item.actor_admin_id || item.actor_email || 'unknown');
+        if (!byActor.has(actorKey)) byActor.set(actorKey, []);
+        byActor.get(actorKey).push(item);
+      }
+      for (const items of byActor.values()) {
+        const newest = items[0];
+        const newestMs = Date.parse(String(newest?.created_at || '').replace(' ', 'T') + (String(newest?.created_at || '').endsWith('Z') ? '' : 'Z'));
+        if (!Number.isFinite(newestMs)) continue;
+        const burst = items.filter(item => {
+          const ms = Date.parse(String(item.created_at || '').replace(' ', 'T') + (String(item.created_at || '').endsWith('Z') ? '' : 'Z'));
+          return Number.isFinite(ms) && newestMs - ms <= 10 * 60 * 1000;
+        });
+        if (burst.length >= 3) activityAlerts.push({severity:'review', type:'access_change_burst',
+          actor:newest.actor_email || 'Unknown administrator', count:burst.length, window:'10 minutes',
+          created_at:newest.created_at, detail:'Multiple administrator access or permission changes were recorded in a short period.'});
+      }
+      activityAlerts.sort((a,b) => (a.severity === 'high' ? 0 : 1) - (b.severity === 'high' ? 0 : 1));
+      return json({success:true,events:rows.results||[],alerts:alerts.results||[],access_events:access.results||[],activity_alerts:activityAlerts.slice(0,100)});
     } catch (e) {
       console.error('Founder security events load failed:', e?.message || e);
       return error('Could not load Founder security events.',500);
