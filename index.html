@@ -4099,6 +4099,15 @@ Banner Ads
     <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:720px"><thead><tr><th>Date &amp; time</th><th>Actor (who did it)</th><th>Action</th><th>Target (who/what was affected)</th><th>Details</th></tr></thead><tbody id="founderAuditRows"><tr><td colspan="5">Open the Founder dashboard to load audit history.</td></tr></tbody></table></div>
     <div id="founderAuditMessage" class="message" role="status"></div>
   </section>
+  <section id="founderSecurityPanel" style="margin:18px 0;padding:15px;border:1px solid #3b493b;border-radius:12px;background:#101510">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><h3 style="color:#a8e6b0;margin:0">Founder security &amp; access monitoring</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Administrator and Founder login activity. Passwords, session tokens and IP addresses are never displayed.</p></div>
+      <button type="button" class="btn" onclick="loadFounderSecurityEvents()">Refresh security events</button>
+    </div>
+    <div id="founderSecurityAlerts" style="margin-top:12px;padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Repeated failed-login alerts will appear here when five or more failed attempts are recorded for an administrator account within 15 minutes.</div>
+    <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:620px"><thead><tr><th>Date &amp; time (UTC)</th><th>Account</th><th>Event</th><th>Details</th></tr></thead><tbody id="founderSecurityRows"><tr><td colspan="4">Open the Founder dashboard to load security events.</td></tr></tbody></table></div>
+    <p id="founderSecurityMessage" class="message" role="status"></p>
+  </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
       <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
       <p style="color:#aaa;font-size:13px">Search any artist, upload or change their profile picture, edit their public profile, submit an authorised song, or remove an artist account for a documented rule violation. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
@@ -6189,7 +6198,7 @@ async function showAdminTab(tab){
     if(founderPanel)founderPanel.classList.remove("hidden");
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
-    await Promise.all([loadFounderOverview(), loadFounderAuditLog()]);
+    await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents()]);
   }
 
   if(tab === "referrals"){
@@ -14206,6 +14215,27 @@ async function loadFounderAuditLog(){
     filterFounderAuditLog();
   }catch(e){if(msg)msg.textContent=e.message||'Could not load audit history.';}
 }
+async function loadFounderSecurityEvents(){
+  const rows=document.getElementById('founderSecurityRows');
+  const msg=document.getElementById('founderSecurityMessage');
+  const alerts=document.getElementById('founderSecurityAlerts');
+  if(msg)msg.textContent='Loading security events…';
+  try{
+    const data=await founderArtistRequest('/api/admin/referrals/founder/security/events');
+    const events=Array.isArray(data.events)?data.events:[];
+    const repeated=Array.isArray(data.alerts)?data.alerts:[];
+    if(alerts){
+      alerts.innerHTML=repeated.length
+        ? '<strong style="color:#ffb36b">Repeated failed login attempts detected</strong>'+repeated.map(a=>`<div style="margin-top:6px">${escapeHtml(a.account_email||'Administrator account')}: ${Number(a.failed_attempts)||0} failed attempts in the last 15 minutes. Latest: ${escapeHtml(a.latest_attempt||'')}</div>`).join('')
+        : 'No repeated failed-login threshold alerts in the last 15 minutes.';
+    }
+    if(rows){
+      rows.innerHTML=events.length?events.map(e=>`<tr><td>${escapeHtml(e.created_at||'')}</td><td>${escapeHtml(e.account_email||'Unknown account')}</td><td><span class="status ${String(e.event_type||'').includes('failed')?'rejected':'active'}">${escapeHtml(String(e.event_type||'security event').replace(/_/g,' '))}</span></td><td>${escapeHtml(e.detail||'')}</td></tr>`).join(''):'<tr><td colspan="4">No administrator or Founder login events have been recorded yet.</td></tr>';
+    }
+    if(msg)msg.textContent='Showing '+events.length+' recent security events.';
+  }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
+}
+
 async function removeFounderAdmin(id,email){
   if(!confirm('Remove administrator access for '+email+'? This does not delete their NileSoniq user account.'))return;
   try{
