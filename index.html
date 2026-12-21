@@ -4106,6 +4106,9 @@ Banner Ads
     </div>
     <div id="founderSecurityAlerts" style="margin-top:12px;padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Repeated failed-login alerts will appear here when five or more failed attempts are recorded for an administrator account within 15 minutes.</div>
     <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:620px"><thead><tr><th>Date &amp; time (UTC)</th><th>Account</th><th>Event</th><th>Details</th></tr></thead><tbody id="founderSecurityRows"><tr><td colspan="4">Open the Founder dashboard to load security events.</td></tr></tbody></table></div>
+    <h4 style="color:#a8e6b0;margin:20px 0 6px">Administrator access &amp; permission changes</h4>
+    <p style="color:#999;font-size:12px;margin:0 0 8px">Grants, role/rank changes, activation, suspension, reactivation and access removal. These entries are read from the existing Founder Audit History.</p>
+    <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:760px"><thead><tr><th>Date &amp; time (UTC)</th><th>Changed by</th><th>Administrator</th><th>Change</th><th>Details</th></tr></thead><tbody id="founderSecurityAccessRows"><tr><td colspan="5">Open the Founder dashboard to load administrator access history.</td></tr></tbody></table></div>
     <p id="founderSecurityMessage" class="message" role="status"></p>
   </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
@@ -14224,6 +14227,7 @@ async function loadFounderSecurityEvents(){
     const data=await founderArtistRequest('/api/admin/referrals/founder/security/events');
     const events=Array.isArray(data.events)?data.events:[];
     const repeated=Array.isArray(data.alerts)?data.alerts:[];
+    const accessEvents=Array.isArray(data.access_events)?data.access_events:[];
     if(alerts){
       alerts.innerHTML=repeated.length
         ? '<strong style="color:#ffb36b">Repeated failed login attempts detected</strong>'+repeated.map(a=>`<div style="margin-top:6px">${escapeHtml(a.account_email||'Administrator account')}: ${Number(a.failed_attempts)||0} failed attempts in the last 15 minutes. Latest: ${escapeHtml(a.latest_attempt||'')}</div>`).join('')
@@ -14232,7 +14236,17 @@ async function loadFounderSecurityEvents(){
     if(rows){
       rows.innerHTML=events.length?events.map(e=>`<tr><td>${escapeHtml(e.created_at||'')}</td><td>${escapeHtml(e.account_email||'Unknown account')}</td><td><span class="status ${String(e.event_type||'').includes('failed')?'rejected':'active'}">${escapeHtml(String(e.event_type||'security event').replace(/_/g,' '))}</span></td><td>${escapeHtml(e.detail||'')}</td></tr>`).join(''):'<tr><td colspan="4">No administrator or Founder login events have been recorded yet.</td></tr>';
     }
-    if(msg)msg.textContent='Showing '+events.length+' recent security events.';
+    const accessRows=document.getElementById('founderSecurityAccessRows');
+    if(accessRows){
+      accessRows.innerHTML=accessEvents.length?accessEvents.map(e=>{
+        let detail={};try{detail=JSON.parse(e.details_json||'{}')||{};}catch(_){detail={};}
+        const detailText=Object.entries(detail).filter(([k,v])=>v!==null&&v!==undefined&&v!=='')
+          .map(([k,v])=>k.replace(/_/g,' ')+': '+String(v)).join(' · ');
+        const action=String(e.action||'access change').replace(/_/g,' ');
+        return `<tr><td>${escapeHtml(e.created_at||'')}</td><td>${escapeHtml(e.actor_email||'Unknown administrator')}</td><td>${escapeHtml(e.target_email||detail.target_email||detail.removed_email||'Administrator record')}</td><td><span class="status ${/suspend|deactivat|remov/.test(String(e.action||''))?'rejected':'active'}">${escapeHtml(action)}</span></td><td>${escapeHtml(detailText||'No additional details')}</td></tr>`;
+      }).join(''):'<tr><td colspan="5">No administrator access or permission changes have been recorded yet.</td></tr>';
+    }
+    if(msg)msg.textContent='Showing '+events.length+' recent login/security events and '+accessEvents.length+' administrator access changes.';
   }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
 }
 
