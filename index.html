@@ -4105,6 +4105,14 @@ Banner Ads
       <button type="button" class="btn" onclick="loadFounderSecurityEvents()">Refresh security events</button>
     </div>
     <div id="founderSecurityPriorityBanner" role="alert" aria-live="assertive" style="display:none;margin-top:12px;padding:13px;border:1px solid #a83e38;border-left:5px solid #ff6b62;border-radius:10px;background:#2a1111;color:#ffe3e0;font-size:13px"></div>
+    <section id="founderSecurityNotificationPanel" aria-live="polite" style="display:block;margin-top:12px;padding:13px;border:1px solid #66552d;border-radius:10px;background:#17150f;color:#eee">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <strong style="color:#ffcf75">Founder security notifications</strong>
+        <span id="founderSecurityNotificationCounts" style="font-size:12px;color:#c9bd9e">Waiting for security events…</span>
+      </div>
+      <div id="founderSecurityNotificationItems" style="margin-top:8px;font-size:12px;color:#bbb">Notifications will appear here when security incidents need attention. This panel refreshes automatically while the Founder dashboard is open.</div>
+      <div style="margin-top:8px;font-size:11px;color:#8f897b">Automatic refresh: every 60 seconds while the Founder dashboard is open. Notifications do not automatically block accounts.</div>
+    </section>
     <div id="founderSecurityAlerts" style="margin-top:12px;padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Repeated failed-login alerts will appear here when five or more failed attempts are recorded for an administrator account within 15 minutes.</div>
     <h4 style="color:#ffbd75;margin:18px 0 6px">Suspicious activity alerts</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Review alerts for repeated login failures, sensitive access removals/suspensions, permission changes made by another administrator, and bursts of access changes. Alerts are indicators for review, not proof of malicious activity; no accounts are automatically blocked.</p>
@@ -6209,6 +6217,7 @@ async function showAdminTab(tab){
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
     await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents()]);
+    startFounderSecurityNotificationRefresh();
   }
 
   if(tab === "referrals"){
@@ -14225,6 +14234,17 @@ async function loadFounderAuditLog(){
     filterFounderAuditLog();
   }catch(e){if(msg)msg.textContent=e.message||'Could not load audit history.';}
 }
+let founderSecurityNotificationTimer = null;
+function startFounderSecurityNotificationRefresh(){
+  if(founderSecurityNotificationTimer) return;
+  founderSecurityNotificationTimer=window.setInterval(()=>{
+    const panel=document.getElementById('adminFounderPanel');
+    const adminPage=document.getElementById('adminPage');
+    const isFounderOpen=panel&&!panel.classList.contains('hidden')&&adminPage&&adminPage.classList.contains('active');
+    if(isFounderOpen&&!document.hidden) loadFounderSecurityEvents();
+  },60000);
+}
+
 async function loadFounderSecurityEvents(){
   const rows=document.getElementById('founderSecurityRows');
   const msg=document.getElementById('founderSecurityMessage');
@@ -14275,6 +14295,27 @@ async function loadFounderSecurityEvents(){
     }
     const incidentRows=document.getElementById('founderSecurityIncidentRows');
     const incidents=Array.isArray(data.incidents)?data.incidents:[];
+    // Stage 6: Founder notification inbox, derived from durable incident history.
+    const notificationCounts=document.getElementById('founderSecurityNotificationCounts');
+    const notificationItems=document.getElementById('founderSecurityNotificationItems');
+    const openIncidents=incidents.filter(i=>String(i.status||'open').toLowerCase()!=='reviewed');
+    const openHigh=openIncidents.filter(i=>String(i.severity||'').toLowerCase()==='high');
+    const openReview=openIncidents.filter(i=>String(i.severity||'').toLowerCase()!=='high');
+    if(notificationCounts) notificationCounts.textContent=`${openIncidents.length} open · ${openHigh.length} high priority · ${openReview.length} review`;
+    if(notificationItems){
+      const sortedOpen=[...openIncidents].sort((a,b)=>{
+        const ah=String(a.severity||'').toLowerCase()==='high'?0:1;
+        const bh=String(b.severity||'').toLowerCase()==='high'?0:1;
+        return ah-bh;
+      }).slice(0,6);
+      notificationItems.innerHTML=sortedOpen.length?sortedOpen.map(i=>{
+        const high=String(i.severity||'').toLowerCase()==='high';
+        const label=high?'HIGH PRIORITY':'REVIEW';
+        const when=i.detected_at||'Detection time unavailable';
+        const account=i.account_email||'Account not specified';
+        return `<div style="padding:9px 0;border-top:1px solid #383328"><strong style="color:${high?'#ff8b80':'#ffcf75'}">${label} — ${escapeHtml(String(i.incident_type||'security incident').replace(/_/g,' '))}</strong><div style="margin-top:3px;color:#ddd">${escapeHtml(i.detail||'Review this security incident.')}</div><small style="display:block;margin-top:4px;color:#999">${escapeHtml(account)} · Detected ${escapeHtml(when)} · Open</small></div>`;
+      }).join('')+(openIncidents.length>6?`<div style="margin-top:7px;color:#c9bd9e">And ${openIncidents.length-6} more open incident(s). See Security Incident History below.</div>`:''):'<div style="padding:8px 0;color:#9bd5a5">No open security incidents. All recorded incidents are marked reviewed.</div>';
+    }
     if(incidentRows){
       incidentRows.innerHTML=incidents.length?incidents.map(i=>{
         const reviewed=String(i.status||'open')==='reviewed';
