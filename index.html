@@ -4121,7 +4121,7 @@ Banner Ads
     <div id="founderSecurityActivityAlerts" style="padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Suspicious activity alerts will appear here when detected in the last 24 hours.</div>
     <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:620px"><thead><tr><th>Date &amp; time (UTC)</th><th>Account</th><th>Event</th><th>Details</th></tr></thead><tbody id="founderSecurityRows"><tr><td colspan="4">Open the Founder dashboard to load security events.</td></tr></tbody></table></div>
     <h4 style="color:#ffca80;margin:22px 0 6px">Security incident history</h4>
-    <p style="color:#999;font-size:12px;margin:0 0 8px">Detected security incidents are saved here after the live alert window. Track each incident through Open, Acknowledged, Investigating and Resolved. Status changes record the verified Founder account; resolving an incident records the resolution time.</p>
+    <p style="color:#999;font-size:12px;margin:0 0 8px">Detected security incidents are saved here after the live alert window. Track each incident through Open, Acknowledged, Investigating and Resolved. Add dated investigation notes, findings, actions, evidence references and resolution details. Notes are private to the verified Founder account and are retained in the database.</p>
     <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:850px"><thead><tr><th>Detected (UTC)</th><th>Severity</th><th>Incident</th><th>Affected account</th><th>Details</th><th>Status / reviewer</th><th>Action</th></tr></thead><tbody id="founderSecurityIncidentRows"><tr><td colspan="7">Open the Founder dashboard to load incident history.</td></tr></tbody></table></div>
     <section id="founderSecurityAuditReport" style="margin-top:22px;padding:14px;border:1px solid #365b45;border-radius:10px;background:#111a14">
       <h4 style="margin:0 0 6px;color:#a8e6b0">Founder security audit reports</h4>
@@ -14412,7 +14412,10 @@ async function loadFounderSecurityEvents(){
         const statusLabels={open:'Open',acknowledged:'Acknowledged',investigating:'Investigating',resolved:'Resolved'};
         const statusText=statusLabels[currentStatus]+(currentStatus==='resolved'&&i.reviewed_by?' by '+i.reviewed_by+' · '+(i.reviewed_at||''):'');
         const action=`<div style="display:flex;gap:6px;align-items:center;min-width:190px;flex-wrap:wrap"><select id="founderIncidentStatus_${escapeHtml(i.id||'')}" aria-label="Incident status" style="background:#202820;color:#fff;border:1px solid #536354;border-radius:6px;padding:7px"><option value="open" ${currentStatus==='open'?'selected':''}>Open</option><option value="acknowledged" ${currentStatus==='acknowledged'?'selected':''}>Acknowledged</option><option value="investigating" ${currentStatus==='investigating'?'selected':''}>Investigating</option><option value="resolved" ${currentStatus==='resolved'?'selected':''}>Resolved</option></select><button type="button" class="btn" onclick="changeFounderSecurityIncidentStatus('${escapeHtml(i.id||'')}')">Update</button></div>`;
-        return `<tr><td>${escapeHtml(i.detected_at||'')}</td><td><span class="status ${severity==='HIGH'?'rejected':'active'}">${escapeHtml(severity)}</span></td><td>${escapeHtml(String(i.incident_type||'security activity').replace(/_/g,' '))}</td><td>${escapeHtml(i.account_email||'—')}</td><td>${escapeHtml(i.detail||'')}</td><td>${escapeHtml(statusText)}</td><td>${action}</td></tr>`;
+        const noteList=Array.isArray(i.notes)?i.notes:[];
+        const noteHistory=noteList.length?noteList.map(n=>`<div style="padding:7px 0;border-top:1px solid #3a443b"><strong style="color:#b8dfbd">${escapeHtml(String(n.note_type||'general').replace(/_/g,' '))}</strong><div style="margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;color:#ddd">${escapeHtml(n.note||'')}</div><small style="color:#999">${escapeHtml(n.created_by||'Founder')} · ${escapeHtml(n.created_at||'')}</small></div>`).join(''):'<div style="color:#999;padding:6px 0">No investigation notes yet.</div>';
+        const noteBox=`<details style="margin-top:8px;min-width:240px"><summary style="cursor:pointer;color:#b8d9bf">Investigation notes (${noteList.length})</summary><div style="margin-top:8px">${noteHistory}<label style="display:block;margin-top:8px;color:#bbb;font-size:12px">Note type<select id="founderIncidentNoteType_${escapeHtml(i.id||'')}" style="display:block;width:100%;margin-top:4px;padding:7px;background:#202820;color:#fff;border:1px solid #536354;border-radius:6px"><option value="general">General update</option><option value="finding">Finding</option><option value="action">Action taken</option><option value="evidence">Evidence reference</option><option value="resolution">Resolution</option></select></label><textarea id="founderIncidentNote_${escapeHtml(i.id||'')}" maxlength="3000" rows="3" placeholder="Record what you found, what action was taken, or an evidence reference…" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:8px;background:#151c16;color:#fff;border:1px solid #536354;border-radius:6px"></textarea><button type="button" class="btn" style="margin-top:7px" onclick="addFounderSecurityIncidentNote('${escapeHtml(i.id||'')}')">Save note</button></div></details>`;
+        return `<tr><td>${escapeHtml(i.detected_at||'')}</td><td><span class="status ${severity==='HIGH'?'rejected':'active'}">${escapeHtml(severity)}</span></td><td>${escapeHtml(String(i.incident_type||'security activity').replace(/_/g,' '))}</td><td>${escapeHtml(i.account_email||'—')}</td><td>${escapeHtml(i.detail||'')}${noteBox}</td><td>${escapeHtml(statusText)}</td><td>${action}</td></tr>`;
       }).join(''):'<tr><td colspan="7">No security incidents have been saved yet. New suspicious-activity alerts will be recorded here.</td></tr>';
     }
     const accessRows=document.getElementById('founderSecurityAccessRows');
@@ -14428,6 +14431,24 @@ async function loadFounderSecurityEvents(){
     if(msg)msg.textContent='Showing '+events.length+' recent login/security events, '+accessEvents.length+' administrator access changes and '+activityAlerts.length+' suspicious-activity alerts.';
   }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
   finally{founderSecurityLoadInFlight=false;}
+}
+
+async function addFounderSecurityIncidentNote(id){
+  if(!id)return;
+  const noteNode=document.getElementById('founderIncidentNote_'+id);
+  const typeNode=document.getElementById('founderIncidentNoteType_'+id);
+  const note=String(noteNode?.value||'').trim();
+  const note_type=String(typeNode?.value||'general').toLowerCase();
+  if(!note){alert('Enter an investigation note before saving.');return;}
+  if(note.length>3000){alert('Keep the note to 3,000 characters or fewer.');return;}
+  try{
+    await founderArtistRequest('/api/admin/referrals/founder/security/incidents/'+encodeURIComponent(id)+'/notes','POST',{note,note_type});
+    await loadFounderSecurityEvents();
+    const refreshed=document.getElementById('founderIncidentNote_'+id);
+    if(refreshed)refreshed.value='';
+    const details=refreshed?.closest('details');
+    if(details)details.open=true;
+  }catch(e){alert(e.message||'Could not save the investigation note.');}
 }
 
 async function changeFounderSecurityIncidentStatus(id){
