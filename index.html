@@ -4136,6 +4136,37 @@ Banner Ads
     <h4 style="color:#a8e6b0;margin:20px 0 6px">Administrator access &amp; permission changes</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Grants, role/rank changes, activation, suspension, reactivation and access removal. These entries are read from the existing Founder Audit History.</p>
     <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:760px"><thead><tr><th>Date &amp; time (UTC)</th><th>Changed by</th><th>Administrator</th><th>Change</th><th>Details</th></tr></thead><tbody id="founderSecurityAccessRows"><tr><td colspan="5">Open the Founder dashboard to load administrator access history.</td></tr></tbody></table></div>
+    <section id="founderSecurityControlCentre" style="margin-top:22px;padding:14px;border:1px solid #526b55;border-radius:10px;background:#111a14">
+      <h4 style="margin:0 0 6px;color:#a8e6b0">Advanced security control centre — Stages 11–15</h4>
+      <p style="margin:0 0 12px;color:#aaa;font-size:12px">Private evidence references, rule-based threat indicators, active administrator sessions and emergency admin-control lockdown. These tools do not expose session tokens.</p>
+      <div id="founderSecurityOverview" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;color:#ddd"><div>Loading security overview…</div></div>
+      <div style="margin-top:14px;padding:12px;border:1px solid #3b493b;border-radius:8px;background:#151d16">
+        <strong style="color:#c2e4c5">Stage 11 — Private evidence vault (reference register)</strong>
+        <p style="font-size:11px;color:#999;margin:4px 0 9px">Save incident evidence descriptions, secure HTTPS links or internal record references. This register does not upload files or make links public.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">
+          <input id="founderEvidenceTitle" maxlength="160" placeholder="Evidence title" style="padding:9px;background:#202820;color:#fff;border:1px solid #536354;border-radius:6px">
+          <select id="founderEvidenceType" style="padding:9px;background:#202820;color:#fff;border:1px solid #536354;border-radius:6px"><option value="note">Note</option><option value="url">HTTPS link</option><option value="record_id">Internal record ID</option><option value="email_reference">Email reference</option><option value="other">Other reference</option></select>
+          <input id="founderEvidenceIncident" maxlength="100" placeholder="Incident ID (optional)" style="padding:9px;background:#202820;color:#fff;border:1px solid #536354;border-radius:6px">
+        </div>
+        <input id="founderEvidenceReference" maxlength="1500" placeholder="Evidence reference / HTTPS link" style="display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:9px;background:#202820;color:#fff;border:1px solid #536354;border-radius:6px">
+        <textarea id="founderEvidenceDescription" maxlength="2000" rows="2" placeholder="Description (optional)" style="display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:9px;background:#202820;color:#fff;border:1px solid #536354;border-radius:6px"></textarea>
+        <button type="button" class="btn" style="margin-top:8px" onclick="saveFounderSecurityEvidence()">Save private evidence reference</button>
+        <div id="founderEvidenceRows" style="margin-top:10px;color:#bbb;font-size:12px">Evidence references will appear here.</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:12px">
+        <div style="padding:12px;border:1px solid #3b493b;border-radius:8px;background:#151d16"><strong style="color:#ffca80">Stage 12 — Threat indicators</strong><div id="founderThreatIndicators" style="font-size:12px;color:#bbb;margin-top:8px">Loading indicators…</div></div>
+        <div style="padding:12px;border:1px solid #3b493b;border-radius:8px;background:#151d16"><strong style="color:#c2e4c5">Stage 13 — Active admin sessions</strong><div id="founderAdminSessions" style="font-size:12px;color:#bbb;margin-top:8px">Loading active sessions…</div></div>
+      </div>
+      <div style="margin-top:12px;padding:12px;border:1px solid #8a4a3e;border-radius:8px;background:#211513">
+        <strong style="color:#ffb5a9">Stage 14 — Emergency admin-control lockdown</strong>
+        <p id="founderLockdownStatus" style="font-size:12px;color:#ddd;margin:6px 0">Checking lockdown status…</p>
+        <p style="font-size:11px;color:#c6a9a4;margin:0 0 8px">Scope: blocks non-Founder access to the admin referral/control-centre API family only. It does not shut down the public website or artist accounts. The verified Founder account is exempt and can always turn it off.</p>
+        <button type="button" class="btn" onclick="setFounderSecurityLockdown(true)" style="background:#8d342b">Enable emergency lockdown</button>
+        <button type="button" class="btn" onclick="setFounderSecurityLockdown(false)" style="margin-left:6px">Disable lockdown</button>
+      </div>
+      <p id="founderSecurityAdvancedMessage" role="status" style="font-size:12px;color:#a8e6b0;margin:10px 0 0"></p>
+      <button type="button" class="btn" onclick="loadFounderSecurityAdvanced()" style="margin-top:10px">Refresh advanced security centre</button>
+    </section>
     <p id="founderSecurityMessage" class="message" role="status"></p>
   </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
@@ -14429,8 +14460,54 @@ async function loadFounderSecurityEvents(){
       }).join(''):'<tr><td colspan="5">No administrator access or permission changes have been recorded yet.</td></tr>';
     }
     if(msg)msg.textContent='Showing '+events.length+' recent login/security events, '+accessEvents.length+' administrator access changes and '+activityAlerts.length+' suspicious-activity alerts.';
+    loadFounderSecurityAdvanced();
   }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
   finally{founderSecurityLoadInFlight=false;}
+}
+
+async function loadFounderSecurityAdvanced(){
+  const overview=document.getElementById('founderSecurityOverview');
+  try{
+    const [o,e,t,s,l]=await Promise.all([
+      founderArtistRequest('/api/admin/referrals/founder/security/overview'),
+      founderArtistRequest('/api/admin/referrals/founder/security/evidence'),
+      founderArtistRequest('/api/admin/referrals/founder/security/threats'),
+      founderArtistRequest('/api/admin/referrals/founder/security/sessions'),
+      founderArtistRequest('/api/admin/referrals/founder/security/lockdown')
+    ]);
+    const v=o.summary||{};
+    if(overview)overview.innerHTML=[['Events (24h)',v.events_24h],['All incidents',v.incidents],['Unresolved',v.unresolved_incidents],['High priority open',v.high_priority_open],['Evidence refs',v.evidence_references],['Active admin sessions',v.active_admin_sessions]].map(([k,n])=>`<div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#fff">${Number(n||0)}</strong><span style="color:#aeb9ae;font-size:11px">${k}</span></div>`).join('');
+    const ev=document.getElementById('founderEvidenceRows');
+    if(ev){const items=Array.isArray(e.evidence)?e.evidence:[];ev.innerHTML=items.length?items.map(x=>`<div style="padding:7px 0;border-top:1px solid #354237"><strong>${escapeHtml(x.title||'Evidence')}</strong> · ${escapeHtml(x.evidence_type||'reference')}<div style="overflow-wrap:anywhere">${escapeHtml(x.reference||'')}</div><small style="color:#999">${escapeHtml(x.created_by||'Founder')} · ${escapeHtml(x.created_at||'')}${x.incident_id?' · Incident '+escapeHtml(x.incident_id):''}</small>${x.description?`<div>${escapeHtml(x.description)}</div>`:''}</div>`).join(''):'No evidence references saved yet.';}
+    const th=document.getElementById('founderThreatIndicators');
+    if(th){const items=Array.isArray(t.indicators)?t.indicators:[];th.innerHTML=items.length?items.map(x=>`<div style="padding:7px 0;border-top:1px solid #354237"><strong style="color:${x.severity==='high'?'#ff9288':'#ffcf75'}">${escapeHtml(String(x.severity||'review').toUpperCase())}</strong> · ${escapeHtml(x.type||'indicator')}<div>${escapeHtml(x.message||'Review recommended.')}</div><small>${escapeHtml(x.subject||'')} · ${Number(x.count||0)} events · ${escapeHtml(x.window||'')}</small></div>`).join(''):'No rule-based threat indicators currently meet the review thresholds.';}
+    const sn=document.getElementById('founderAdminSessions');
+    if(sn){const items=Array.isArray(s.sessions)?s.sessions:[];sn.innerHTML=items.length?items.map(x=>`<div style="padding:6px 0;border-top:1px solid #354237"><strong>${escapeHtml(x.email||'Administrator')}</strong><div>${escapeHtml(x.role||'admin')} ${escapeHtml(x.rank||'')} · Started ${escapeHtml(x.created_at||'')}</div><small>Expires ${escapeHtml(x.expires_at||'')} · User ${escapeHtml(String(x.user_id||'').slice(0,12))}…</small></div>`).join(''):'No active administrator sessions found.';}
+    const ls=document.getElementById('founderLockdownStatus');if(ls)ls.textContent=l.enabled?'EMERGENCY LOCKDOWN IS ENABLED. Non-Founder access to the admin referral/control-centre API family is restricted.':'Emergency lockdown is currently disabled.';
+    const msg=document.getElementById('founderSecurityAdvancedMessage');if(msg)msg.textContent='Advanced security centre refreshed. '+(t.method||'Rule-based checks only.');
+  }catch(err){const msg=document.getElementById('founderSecurityAdvancedMessage');if(msg)msg.textContent=err.message||'Could not load advanced security data.';}
+}
+
+async function saveFounderSecurityEvidence(){
+  const title=String(document.getElementById('founderEvidenceTitle')?.value||'').trim();
+  const evidence_type=String(document.getElementById('founderEvidenceType')?.value||'note');
+  const incident_id=String(document.getElementById('founderEvidenceIncident')?.value||'').trim();
+  const reference=String(document.getElementById('founderEvidenceReference')?.value||'').trim();
+  const description=String(document.getElementById('founderEvidenceDescription')?.value||'').trim();
+  if(!title||!reference){alert('Enter an evidence title and reference.');return;}
+  try{await founderArtistRequest('/api/admin/referrals/founder/security/evidence','POST',{title,evidence_type,incident_id,reference,description});
+    ['founderEvidenceTitle','founderEvidenceIncident','founderEvidenceReference','founderEvidenceDescription'].forEach(id=>{const n=document.getElementById(id);if(n)n.value='';});
+    await loadFounderSecurityAdvanced();alert('Private evidence reference saved.');
+  }catch(e){alert(e.message||'Could not save evidence reference.');}
+}
+
+async function setFounderSecurityLockdown(enabled){
+  const phrase=prompt((enabled?'To ENABLE':'To DISABLE')+' emergency admin-control lockdown, type exactly: LOCKDOWN NILESONIQ');
+  if(phrase===null)return;
+  if(phrase!=='LOCKDOWN NILESONIQ'){alert('The confirmation phrase did not match. No change was made.');return;}
+  try{await founderArtistRequest('/api/admin/referrals/founder/security/lockdown','POST',{enabled,confirmation:phrase});
+    await loadFounderSecurityAdvanced();alert(enabled?'Emergency admin-control lockdown enabled. Founder access remains available.':'Emergency admin-control lockdown disabled.');
+  }catch(e){alert(e.message||'Could not change lockdown state.');}
 }
 
 async function addFounderSecurityIncidentNote(id){
