@@ -4111,8 +4111,10 @@ Banner Ads
         <span id="founderSecurityNotificationCounts" style="font-size:12px;color:#c9bd9e">Waiting for security events…</span>
       </div>
       <div id="founderSecurityNotificationItems" style="margin-top:8px;font-size:12px;color:#bbb">Notifications will appear here when security incidents need attention. This panel refreshes automatically while the Founder dashboard is open.</div>
-      <div style="margin-top:8px;font-size:11px;color:#8f897b">Automatic refresh: every 60 seconds while the Founder dashboard is open. Notifications do not automatically block accounts.</div>
+      <div style="margin-top:8px;font-size:11px;color:#8f897b">Live monitoring checks every 15 seconds while the Founder dashboard is open. New high-priority incidents trigger an on-screen alert once. Notifications do not automatically block accounts.</div>
+      <div id="founderSecurityLiveStatus" role="status" style="margin-top:9px;font-size:11px;color:#a9c8b0">Live monitoring: checks every 15 seconds while this dashboard is open.</div>
     </section>
+    <div id="founderSecurityLiveToast" role="alert" aria-live="assertive" aria-atomic="true" style="display:none;margin-top:10px;padding:12px;border:1px solid #b94b42;border-left:5px solid #ff7168;border-radius:9px;background:#2a1111;color:#ffe5e2;font-size:13px"></div>
     <div id="founderSecurityAlerts" style="margin-top:12px;padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Repeated failed-login alerts will appear here when five or more failed attempts are recorded for an administrator account within 15 minutes.</div>
     <h4 style="color:#ffbd75;margin:18px 0 6px">Suspicious activity alerts</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Review alerts for repeated login failures, sensitive access removals/suspensions, permission changes made by another administrator, and bursts of access changes. Alerts are indicators for review, not proof of malicious activity; no accounts are automatically blocked.</p>
@@ -14285,6 +14287,9 @@ function exportFounderSecurityAuditReport(){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 let founderSecurityNotificationTimer = null;
+let founderSecuritySeenIncidentIds = null;
+let founderSecurityLoadInFlight = false;
+let founderSecurityToastTimer = null;
 function startFounderSecurityNotificationRefresh(){
   if(founderSecurityNotificationTimer) return;
   founderSecurityNotificationTimer=window.setInterval(()=>{
@@ -14292,10 +14297,27 @@ function startFounderSecurityNotificationRefresh(){
     const adminPage=document.getElementById('adminPage');
     const isFounderOpen=panel&&!panel.classList.contains('hidden')&&adminPage&&adminPage.classList.contains('active');
     if(isFounderOpen&&!document.hidden) loadFounderSecurityEvents();
-  },60000);
+  },15000);
+}
+
+function notifyFounderOfNewSecurityIncidents(newIncidents){
+  const toast=document.getElementById('founderSecurityLiveToast');
+  if(!toast||!newIncidents.length)return;
+  const details=newIncidents.slice(0,3).map(i=>{
+    const kind=String(i.incident_type||'security incident').replace(/_/g,' ');
+    const account=i.account_email||'Account not specified';
+    return `<div style="margin-top:5px"><strong>${escapeHtml(kind)}</strong> — ${escapeHtml(account)}</div>`;
+  }).join('');
+  const extra=newIncidents.length>3?`<div style="margin-top:5px">Plus ${newIncidents.length-3} more new high-priority incident(s).</div>`:'';
+  toast.innerHTML=`<strong>NEW HIGH-PRIORITY SECURITY INCIDENT${newIncidents.length===1?'':'S'} — ${newIncidents.length}</strong><div style="margin-top:4px">Please review the new incident${newIncidents.length===1?'':'s'} in Security Incident History.</div>${details}${extra}`;
+  toast.style.display='block';
+  if(founderSecurityToastTimer)window.clearTimeout(founderSecurityToastTimer);
+  founderSecurityToastTimer=window.setTimeout(()=>{toast.style.display='none';},15000);
 }
 
 async function loadFounderSecurityEvents(){
+  if(founderSecurityLoadInFlight)return;
+  founderSecurityLoadInFlight=true;
   const rows=document.getElementById('founderSecurityRows');
   const msg=document.getElementById('founderSecurityMessage');
   const alerts=document.getElementById('founderSecurityAlerts');
@@ -14345,6 +14367,20 @@ async function loadFounderSecurityEvents(){
     }
     const incidentRows=document.getElementById('founderSecurityIncidentRows');
     const incidents=Array.isArray(data.incidents)?data.incidents:[];
+    // Stage 8: notify only for high-severity incidents first seen after the initial baseline.
+    const currentIncidentIds=new Set(incidents.map(i=>String(i.id||'')).filter(Boolean));
+    if(founderSecuritySeenIncidentIds===null){
+      founderSecuritySeenIncidentIds=currentIncidentIds;
+    }else{
+      const newlyDetectedHigh=incidents.filter(i=>{
+        const id=String(i.id||'');
+        return id&&!founderSecuritySeenIncidentIds.has(id)&&String(i.status||'open').toLowerCase()!=='reviewed'&&String(i.severity||'').toLowerCase()==='high';
+      });
+      if(newlyDetectedHigh.length)notifyFounderOfNewSecurityIncidents(newlyDetectedHigh);
+      currentIncidentIds.forEach(id=>founderSecuritySeenIncidentIds.add(id));
+    }
+    const liveStatus=document.getElementById('founderSecurityLiveStatus');
+    if(liveStatus)liveStatus.textContent='Live monitoring active · checked '+new Date().toLocaleTimeString()+' · next check within 15 seconds while this dashboard is open.';
     founderSecurityReportData={incidents,events,accessEvents};
     renderFounderSecurityAuditReport();
     // Stage 6: Founder notification inbox, derived from durable incident history.
@@ -14389,6 +14425,7 @@ async function loadFounderSecurityEvents(){
     }
     if(msg)msg.textContent='Showing '+events.length+' recent login/security events, '+accessEvents.length+' administrator access changes and '+activityAlerts.length+' suspicious-activity alerts.';
   }catch(e){if(msg)msg.textContent=e.message||'Could not load security events.';}
+  finally{founderSecurityLoadInFlight=false;}
 }
 
 async function reviewFounderSecurityIncident(id){
