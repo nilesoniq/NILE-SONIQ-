@@ -660,8 +660,25 @@ async function adminReferralRoute(request, env, path) {
       const incidentRows = await env.DB.prepare(`SELECT id,severity,incident_type,account_email,actor_email,
         detail,detected_at,status,reviewed_by,reviewed_at FROM founder_security_incidents
         ORDER BY datetime(detected_at) DESC LIMIT 250`).all();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_incident_notes (
+        id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, note_type TEXT NOT NULL DEFAULT 'general',
+        note TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_security_incident_notes_incident
+        ON founder_security_incident_notes(incident_id, created_at)`).run();
+      const noteRows = await env.DB.prepare(`SELECT n.id,n.incident_id,n.note_type,n.note,n.created_by,n.created_at
+        FROM founder_security_incident_notes n INNER JOIN founder_security_incidents i ON i.id=n.incident_id
+        ORDER BY datetime(n.created_at) DESC LIMIT 1500`).all();
+      const notesByIncident = new Map();
+      for (const note of (noteRows.results || [])) {
+        if (!notesByIncident.has(note.incident_id)) notesByIncident.set(note.incident_id, []);
+        notesByIncident.get(note.incident_id).push(note);
+      }
+      const incidentsWithNotes = (incidentRows.results || []).map(incident => ({
+        ...incident, notes: notesByIncident.get(incident.id) || []
+      }));
       return json({success:true,events:rows.results||[],alerts:alerts.results||[],access_events:access.results||[],
-        activity_alerts:activityAlerts.slice(0,100),incidents:incidentRows.results||[]});
+        activity_alerts:activityAlerts.slice(0,100),incidents:incidentsWithNotes});
     } catch (e) {
       console.error('Founder security events load failed:', e?.message || e);
       return error('Could not load Founder security events.',500);
@@ -706,6 +723,49 @@ async function adminReferralRoute(request, env, path) {
     } catch (e) {
       console.error('Founder security incident status update failed:',e?.message || e);
       return error('Could not update the incident status.',500);
+    }
+  }
+
+  const founderIncidentNotesMatch = path.match(/^\/api\/admin\/referrals\/founder\/security\/incidents\/([^/]+)\/notes$/);
+  if (request.method === 'POST' && founderIncidentNotesMatch) {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      const incidentId = decodeURIComponent(founderIncidentNotesMatch[1]).slice(0,100);
+      const body = await readBody(request);
+      const note = String(body.note || '').trim();
+      const noteType = String(body.note_type || 'general').trim().toLowerCase();
+      const allowedNoteTypes = new Set(['general','finding','action','evidence','resolution']);
+      if (!note) return error('Enter an investigation note before saving.', 422);
+      if (note.length > 3000) return error('Investigation notes must be 3,000 characters or fewer.', 422);
+      if (!allowedNoteTypes.has(noteType)) return error('Choose a valid investigation note type.', 422);
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_incident_notes (
+        id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, note_type TEXT NOT NULL DEFAULT 'general',
+        note TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_security_incident_notes_incident
+        ON founder_security_incident_notes(incident_id, created_at)`).run();
+      const exists = await env.DB.prepare(`SELECT id FROM founder_security_incidents WHERE id=? LIMIT 1`).bind(incidentId).first();
+      if (!exists) return error('Incident was not found. Refresh the security history and try again.',404);
+      const author = String(admin?.email || admin?.id || 'Verified Founder').slice(0,254);
+      const noteId = crypto.randomUUID();
+      await env.DB.prepare(`INSERT INTO founder_security_incident_notes(id,incident_id,note_type,note,created_by)
+        VALUES(?,?,?,?,?)`).bind(noteId,incidentId,noteType,note,author).run();
+      try {
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+          id TEXT PRIMARY KEY, actor_admin_id TEXT NOT NULL, target_admin_id TEXT,
+          action TEXT NOT NULL, details_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`).run();
+        await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json)
+          VALUES(?,?,NULL,'founder_security_incident_note_added',?)`)
+          .bind(crypto.randomUUID(), String(admin?.id || NILESONIQ_FOUNDER_USER_ID),
+            JSON.stringify({incident_id:incidentId,note_id:noteId,note_type:noteType})).run();
+      } catch (auditError) {
+        console.error('Founder incident note audit write failed:', auditError?.message || auditError);
+      }
+      return json({success:true,message:'Investigation note saved.',note:{id:noteId,incident_id:incidentId,note_type:noteType,note,created_by:author}});
+    } catch (e) {
+      console.error('Founder security incident note save failed:',e?.message || e);
+      return error('Could not save the investigation note.',500);
     }
   }
 
