@@ -424,6 +424,25 @@ async function adminReferralRoute(request, env, path) {
   const founder = isFounderUser(user) && isFounderAdmin(admin);
   const superAdmin = founder || admin.role === 'super_admin' || admin.rank === 'super_admin';
 
+  // Stages 11–15 security-control storage. All endpoints below are Founder-only.
+  // The emergency switch is deliberately scoped to this admin referral/control-centre
+  // API family; it does not disable public listening, artist accounts, or Founder access.
+  if (path.startsWith('/api/admin/referrals/founder/security/')) {
+    try {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_controls (
+        control_key TEXT PRIMARY KEY, control_value TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      const lockdown = await env.DB.prepare(`SELECT control_value FROM founder_security_controls WHERE control_key='admin_control_lockdown' LIMIT 1`).first();
+      if (String(lockdown?.control_value || '') === 'enabled' && !founder) {
+        return error('Founder emergency security lockdown is active. Contact the verified Founder.', 423);
+      }
+    } catch (lockError) {
+      console.error('Founder security control check failed:', lockError?.message || lockError);
+      return error('Security control status could not be verified. Try again.', 503);
+    }
+  }
+
   if (request.method === 'POST' && path === '/api/admin/referrals/feature-email-tests') {
     if (!superAdmin) return error('Only Super Admin can run feature email tests.', 403);
     const body = await readBody(request);
@@ -543,6 +562,115 @@ async function adminReferralRoute(request, env, path) {
       console.error('Founder audit history load failed:', e?.message || e);
       return error('Could not load Founder audit history.', 500);
     }
+  }
+
+  if (path.startsWith('/api/admin/referrals/founder/security/') && !founder) {
+    return error('Founder / Owner authority required.', 403);
+  }
+
+  // Stage 11: private evidence register. Stores text/URL references and metadata,
+  // not public file uploads. Evidence is only returned to the verified Founder.
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/evidence') {
+    try {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_evidence (
+        id TEXT PRIMARY KEY, incident_id TEXT, title TEXT NOT NULL, evidence_type TEXT NOT NULL,
+        reference TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      const rows = await env.DB.prepare(`SELECT id,incident_id,title,evidence_type,reference,description,created_by,created_at
+        FROM founder_security_evidence ORDER BY datetime(created_at) DESC LIMIT 300`).all();
+      return json({success:true,evidence:rows.results||[]});
+    } catch (e) { console.error('Security evidence load failed:',e?.message||e); return error('Could not load the evidence register.',500); }
+  }
+  if (request.method === 'POST' && path === '/api/admin/referrals/founder/security/evidence') {
+    try {
+      const body = await readBody(request);
+      const title=String(body.title||'').trim().slice(0,160);
+      const evidenceType=String(body.evidence_type||'note').trim().toLowerCase();
+      const reference=String(body.reference||'').trim().slice(0,1500);
+      const description=String(body.description||'').trim().slice(0,2000);
+      const incidentId=String(body.incident_id||'').trim().slice(0,100)||null;
+      if(!title||!reference)return error('Evidence title and reference are required.',422);
+      if(!['note','url','record_id','email_reference','other'].includes(evidenceType))return error('Choose a valid evidence type.',422);
+      if(evidenceType==='url'&&!/^https:\/\//i.test(reference))return error('Evidence links must use HTTPS.',422);
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_evidence (
+        id TEXT PRIMARY KEY, incident_id TEXT, title TEXT NOT NULL, evidence_type TEXT NOT NULL,
+        reference TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      if(incidentId){const exists=await env.DB.prepare(`SELECT id FROM founder_security_incidents WHERE id=? LIMIT 1`).bind(incidentId).first();if(!exists)return error('Linked incident was not found.',404);}
+      const id=crypto.randomUUID();
+      await env.DB.prepare(`INSERT INTO founder_security_evidence(id,incident_id,title,evidence_type,reference,description,created_by)
+        VALUES(?,?,?,?,?,?,?)`).bind(id,incidentId,title,evidenceType,reference,description,String(admin.email||admin.id).slice(0,254)).run();
+      await writeAdminAudit(env,admin.id,'founder_security_evidence_added',{evidence_id:id,incident_id:incidentId,evidence_type:evidenceType});
+      return json({success:true,message:'Evidence reference saved privately.',id});
+    } catch(e){console.error('Security evidence save failed:',e?.message||e);return error('Could not save the evidence reference.',500);}
+  }
+
+  // Stage 12: conservative threat indicators derived from existing event/audit data.
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/threats') {
+    try {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_events (id TEXT PRIMARY KEY, account_email TEXT NOT NULL DEFAULT '', user_id TEXT, event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')) )`).run();
+      const failed=await env.DB.prepare(`SELECT account_email,COUNT(*) AS count,MAX(created_at) AS latest FROM founder_security_events
+        WHERE event_type='admin_login_failed' AND datetime(created_at)>=datetime('now','-60 minutes') GROUP BY account_email HAVING COUNT(*)>=3 ORDER BY count DESC LIMIT 50`).all();
+      const changes=await env.DB.prepare(`SELECT actor_admin_id,COUNT(*) AS count,MAX(created_at) AS latest FROM admin_audit_log
+        WHERE action IN ('admin_access_granted','admin_access_updated','admin_access_granted_via_rpc','admin_access_updated_via_rpc','admin_activated','admin_deactivated','admin_suspended','admin_reactivated','rank_changed','founder_admin_access_removed')
+        AND datetime(created_at)>=datetime('now','-30 minutes') GROUP BY actor_admin_id HAVING COUNT(*)>=3 ORDER BY count DESC LIMIT 50`).all();
+      const indicators=[];
+      for(const x of failed.results||[]) indicators.push({severity:x.count>=8?'high':'review',type:'repeated_login_failures',subject:x.account_email,count:x.count,latest:x.latest,window:'60 minutes',message:'Repeated failed administrator/Founder login attempts. Verify whether they are expected.'});
+      for(const x of changes.results||[]) indicators.push({severity:x.count>=6?'high':'review',type:'rapid_access_changes',subject:x.actor_admin_id,count:x.count,latest:x.latest,window:'30 minutes',message:'Several administrator permission/access changes by one actor. Review the audit history.'});
+      return json({success:true,indicators:indicators.slice(0,100),generated_at:new Date().toISOString(),method:'Rule-based indicators; not proof of compromise.'});
+    }catch(e){console.error('Threat indicator calculation failed:',e?.message||e);return error('Could not calculate threat indicators.',500);}
+  }
+
+  // Stage 13: active administrator sessions. Session secrets are never selected or returned.
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/sessions') {
+    try {
+      const rows=await env.DB.prepare(`SELECT s.user_id,s.created_at,s.expires_at,u.email,COALESCE(a.role,'') AS role,COALESCE(a.rank,'') AS rank
+        FROM auth_sessions s INNER JOIN auth_users u ON u.id=s.user_id INNER JOIN admins a ON a.user_id=u.id
+        WHERE a.active=1 AND datetime(s.expires_at)>datetime('now') AND u.deleted_at IS NULL
+          AND (u.banned_until IS NULL OR datetime(u.banned_until)<=datetime('now'))
+        ORDER BY datetime(s.created_at) DESC LIMIT 200`).all();
+      return json({success:true,sessions:rows.results||[],count:(rows.results||[]).length,note:'Session tokens are never exposed. Sessions are shown as active when their stored expiry is in the future.'});
+    }catch(e){console.error('Admin session monitor failed:',e?.message||e);return error('Could not load administrator sessions.',500);}
+  }
+
+  // Stage 14: emergency lockdown toggle for the admin referral/control-centre API family.
+  // Founder identity is explicitly exempt and can always disable this switch.
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/lockdown') {
+    const row=await env.DB.prepare(`SELECT control_value,updated_by,updated_at FROM founder_security_controls WHERE control_key='admin_control_lockdown' LIMIT 1`).first().catch(()=>null);
+    return json({success:true,enabled:String(row?.control_value||'')==='enabled',updated_by:row?.updated_by||'',updated_at:row?.updated_at||'',scope:'Admin referral/control-centre API family only; Founder access is exempt.'});
+  }
+  if (request.method === 'POST' && path === '/api/admin/referrals/founder/security/lockdown') {
+    try{
+      const body=await readBody(request);const enabled=body.enabled===true;
+      if(body.confirmation!=='LOCKDOWN NILESONIQ')return error('Type the exact confirmation phrase to change emergency lockdown.',422);
+      await env.DB.prepare(`INSERT INTO founder_security_controls(control_key,control_value,updated_by,updated_at)
+        VALUES('admin_control_lockdown',?,?,datetime('now')) ON CONFLICT(control_key) DO UPDATE SET control_value=excluded.control_value,updated_by=excluded.updated_by,updated_at=datetime('now')`)
+        .bind(enabled?'enabled':'disabled',String(admin.email||admin.id)).run();
+      await writeAdminAudit(env,admin.id,enabled?'founder_security_lockdown_enabled':'founder_security_lockdown_disabled',{scope:'admin_referral_control_centre',founder_exempt:true});
+      await writeFounderSecurityEvent(env,{email:admin.email,userId:admin.user_id,eventType:enabled?'emergency_lockdown_enabled':'emergency_lockdown_disabled',detail:'Founder changed admin control-centre lockdown state.'});
+      return json({success:true,enabled,message:enabled?'Emergency lockdown enabled for the admin control-centre API family. Founder access remains available.':'Emergency lockdown disabled.'});
+    }catch(e){console.error('Emergency lockdown update failed:',e?.message||e);return error('Could not update emergency lockdown.',500);}
+  }
+
+  // Stage 15: security centre summary for a single operational overview.
+  if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/overview') {
+    try{
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_events (id TEXT PRIMARY KEY, account_email TEXT NOT NULL DEFAULT '', user_id TEXT, event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')) )`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_incidents (id TEXT PRIMARY KEY, incident_key TEXT NOT NULL UNIQUE, severity TEXT NOT NULL, incident_type TEXT NOT NULL, account_email TEXT NOT NULL DEFAULT '', actor_email TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', detected_at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL DEFAULT 'open', reviewed_by TEXT, reviewed_at TEXT)`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_evidence (id TEXT PRIMARY KEY, incident_id TEXT, title TEXT NOT NULL, evidence_type TEXT NOT NULL, reference TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )`).run();
+      const [events,incidents,evidence,sessions,unresolved,high]=await Promise.all([
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM founder_security_events WHERE datetime(created_at)>=datetime('now','-24 hours')`).first(),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM founder_security_incidents`).first().catch(()=>({n:0})),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM founder_security_evidence`).first().catch(()=>({n:0})),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_sessions s JOIN admins a ON a.user_id=s.user_id WHERE a.active=1 AND datetime(s.expires_at)>datetime('now')`).first(),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM founder_security_incidents WHERE lower(status) NOT IN ('resolved','reviewed')`).first().catch(()=>({n:0})),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM founder_security_incidents WHERE lower(severity)='high' AND lower(status) NOT IN ('resolved','reviewed')`).first().catch(()=>({n:0}))
+      ]);
+      const control=await env.DB.prepare(`SELECT control_value FROM founder_security_controls WHERE control_key='admin_control_lockdown'`).first().catch(()=>null);
+      return json({success:true,summary:{events_24h:Number(events?.n||0),incidents:Number(incidents?.n||0),evidence_references:Number(evidence?.n||0),active_admin_sessions:Number(sessions?.n||0),unresolved_incidents:Number(unresolved?.n||0),high_priority_open:Number(high?.n||0),lockdown_enabled:String(control?.control_value||'')==='enabled'}});
+    }catch(e){console.error('Security overview failed:',e?.message||e);return error('Could not load the security overview.',500);}
   }
 
   if (request.method === 'GET' && path === '/api/admin/referrals/founder/security/events') {
