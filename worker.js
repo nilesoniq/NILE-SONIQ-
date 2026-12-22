@@ -668,6 +668,47 @@ async function adminReferralRoute(request, env, path) {
     }
   }
 
+  const founderIncidentStatusMatch = path.match(/^\/api\/admin\/referrals\/founder\/security\/incidents\/([^/]+)\/status$/);
+  if (request.method === 'POST' && founderIncidentStatusMatch) {
+    if (!founder) return error('Founder / Owner authority required.', 403);
+    try {
+      const incidentId = decodeURIComponent(founderIncidentStatusMatch[1]).slice(0,100);
+      const body = await readBody(request);
+      const requestedStatus = String(body.status || '').trim().toLowerCase();
+      const allowedStatuses = new Set(['open','acknowledged','investigating','resolved']);
+      if (!allowedStatuses.has(requestedStatus)) return error('Choose Open, Acknowledged, Investigating or Resolved.', 422);
+      const reviewer = String(admin?.email || admin?.id || 'Verified Founder').slice(0,254);
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_incidents (
+        id TEXT PRIMARY KEY, incident_key TEXT NOT NULL UNIQUE, severity TEXT NOT NULL,
+        incident_type TEXT NOT NULL, account_email TEXT NOT NULL DEFAULT '',
+        actor_email TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+        detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+        status TEXT NOT NULL DEFAULT 'open', reviewed_by TEXT, reviewed_at TEXT
+      )`).run();
+      const result = await env.DB.prepare(`UPDATE founder_security_incidents
+        SET status=?, reviewed_by=CASE WHEN ?='resolved' THEN ? ELSE NULL END,
+            reviewed_at=CASE WHEN ?='resolved' THEN datetime('now') ELSE NULL END
+        WHERE id=?`).bind(requestedStatus, requestedStatus, reviewer, requestedStatus, incidentId).run();
+      if (!Number(result.meta?.changes || 0)) return error('Incident was not found. Refresh the security history and try again.',404);
+      try {
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+          id TEXT PRIMARY KEY, actor_admin_id TEXT NOT NULL, target_admin_id TEXT,
+          action TEXT NOT NULL, details_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`).run();
+        await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json)
+          VALUES(?,?,NULL,'founder_security_incident_status_changed',?)`)
+          .bind(crypto.randomUUID(), String(admin?.id || NILESONIQ_FOUNDER_USER_ID),
+            JSON.stringify({incident_id:incidentId,status:requestedStatus})).run();
+      } catch (auditError) {
+        console.error('Founder incident status audit write failed:', auditError?.message || auditError);
+      }
+      return json({success:true,message:'Incident status updated.',status:requestedStatus,updated_by:reviewer});
+    } catch (e) {
+      console.error('Founder security incident status update failed:',e?.message || e);
+      return error('Could not update the incident status.',500);
+    }
+  }
+
   const founderIncidentReviewMatch = path.match(/^\/api\/admin\/referrals\/founder\/security\/incidents\/([^/]+)\/review$/);
   if (request.method === 'POST' && founderIncidentReviewMatch) {
     if (!founder) return error('Founder / Owner authority required.', 403);
