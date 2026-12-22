@@ -4121,7 +4121,7 @@ Banner Ads
     <div id="founderSecurityActivityAlerts" style="padding:10px;border:1px solid #51432d;border-radius:9px;background:#17140f;color:#bbb;font-size:12px">Suspicious activity alerts will appear here when detected in the last 24 hours.</div>
     <div style="overflow:auto;margin-top:12px"><table style="width:100%;min-width:620px"><thead><tr><th>Date &amp; time (UTC)</th><th>Account</th><th>Event</th><th>Details</th></tr></thead><tbody id="founderSecurityRows"><tr><td colspan="4">Open the Founder dashboard to load security events.</td></tr></tbody></table></div>
     <h4 style="color:#ffca80;margin:22px 0 6px">Security incident history</h4>
-    <p style="color:#999;font-size:12px;margin:0 0 8px">Detected security incidents are saved here so you can track them after the live alert window. Mark an incident reviewed after checking it. Review actions record the verified Founder account and review time.</p>
+    <p style="color:#999;font-size:12px;margin:0 0 8px">Detected security incidents are saved here after the live alert window. Track each incident through Open, Acknowledged, Investigating and Resolved. Status changes record the verified Founder account; resolving an incident records the resolution time.</p>
     <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:850px"><thead><tr><th>Detected (UTC)</th><th>Severity</th><th>Incident</th><th>Affected account</th><th>Details</th><th>Status / reviewer</th><th>Action</th></tr></thead><tbody id="founderSecurityIncidentRows"><tr><td colspan="7">Open the Founder dashboard to load incident history.</td></tr></tbody></table></div>
     <section id="founderSecurityAuditReport" style="margin-top:22px;padding:14px;border:1px solid #365b45;border-radius:10px;background:#111a14">
       <h4 style="margin:0 0 6px;color:#a8e6b0">Founder security audit reports</h4>
@@ -14386,7 +14386,7 @@ async function loadFounderSecurityEvents(){
     // Stage 6: Founder notification inbox, derived from durable incident history.
     const notificationCounts=document.getElementById('founderSecurityNotificationCounts');
     const notificationItems=document.getElementById('founderSecurityNotificationItems');
-    const openIncidents=incidents.filter(i=>String(i.status||'open').toLowerCase()!=='reviewed');
+    const openIncidents=incidents.filter(i=>!['reviewed','resolved'].includes(String(i.status||'open').toLowerCase()));
     const openHigh=openIncidents.filter(i=>String(i.severity||'').toLowerCase()==='high');
     const openReview=openIncidents.filter(i=>String(i.severity||'').toLowerCase()!=='high');
     if(notificationCounts) notificationCounts.textContent=`${openIncidents.length} open · ${openHigh.length} high priority · ${openReview.length} review`;
@@ -14401,15 +14401,17 @@ async function loadFounderSecurityEvents(){
         const label=high?'HIGH PRIORITY':'REVIEW';
         const when=i.detected_at||'Detection time unavailable';
         const account=i.account_email||'Account not specified';
-        return `<div style="padding:9px 0;border-top:1px solid #383328"><strong style="color:${high?'#ff8b80':'#ffcf75'}">${label} — ${escapeHtml(String(i.incident_type||'security incident').replace(/_/g,' '))}</strong><div style="margin-top:3px;color:#ddd">${escapeHtml(i.detail||'Review this security incident.')}</div><small style="display:block;margin-top:4px;color:#999">${escapeHtml(account)} · Detected ${escapeHtml(when)} · Open</small></div>`;
+        return `<div style="padding:9px 0;border-top:1px solid #383328"><strong style="color:${high?'#ff8b80':'#ffcf75'}">${label} — ${escapeHtml(String(i.incident_type||'security incident').replace(/_/g,' '))}</strong><div style="margin-top:3px;color:#ddd">${escapeHtml(i.detail||'Review this security incident.')}</div><small style="display:block;margin-top:4px;color:#999">${escapeHtml(account)} · Detected ${escapeHtml(when)} · ${escapeHtml(String(i.status||'open').replace(/_/g,' '))}</small></div>`;
       }).join('')+(openIncidents.length>6?`<div style="margin-top:7px;color:#c9bd9e">And ${openIncidents.length-6} more open incident(s). See Security Incident History below.</div>`:''):'<div style="padding:8px 0;color:#9bd5a5">No open security incidents. All recorded incidents are marked reviewed.</div>';
     }
     if(incidentRows){
       incidentRows.innerHTML=incidents.length?incidents.map(i=>{
-        const reviewed=String(i.status||'open')==='reviewed';
+        const rawStatus=String(i.status||'open').toLowerCase();
+        const currentStatus=rawStatus==='reviewed'?'resolved':(['open','acknowledged','investigating','resolved'].includes(rawStatus)?rawStatus:'open');
         const severity=String(i.severity||'review').toUpperCase();
-        const statusText=reviewed?'Reviewed by '+(i.reviewed_by||'Founder')+' · '+(i.reviewed_at||''):'Open — awaiting review';
-        const action=reviewed?'<span style="color:#8fd69a">Reviewed</span>':`<button type="button" class="btn" onclick="reviewFounderSecurityIncident('${escapeHtml(i.id||'')}')">Mark reviewed</button>`;
+        const statusLabels={open:'Open',acknowledged:'Acknowledged',investigating:'Investigating',resolved:'Resolved'};
+        const statusText=statusLabels[currentStatus]+(currentStatus==='resolved'&&i.reviewed_by?' by '+i.reviewed_by+' · '+(i.reviewed_at||''):'');
+        const action=`<div style="display:flex;gap:6px;align-items:center;min-width:190px;flex-wrap:wrap"><select id="founderIncidentStatus_${escapeHtml(i.id||'')}" aria-label="Incident status" style="background:#202820;color:#fff;border:1px solid #536354;border-radius:6px;padding:7px"><option value="open" ${currentStatus==='open'?'selected':''}>Open</option><option value="acknowledged" ${currentStatus==='acknowledged'?'selected':''}>Acknowledged</option><option value="investigating" ${currentStatus==='investigating'?'selected':''}>Investigating</option><option value="resolved" ${currentStatus==='resolved'?'selected':''}>Resolved</option></select><button type="button" class="btn" onclick="changeFounderSecurityIncidentStatus('${escapeHtml(i.id||'')}')">Update</button></div>`;
         return `<tr><td>${escapeHtml(i.detected_at||'')}</td><td><span class="status ${severity==='HIGH'?'rejected':'active'}">${escapeHtml(severity)}</span></td><td>${escapeHtml(String(i.incident_type||'security activity').replace(/_/g,' '))}</td><td>${escapeHtml(i.account_email||'—')}</td><td>${escapeHtml(i.detail||'')}</td><td>${escapeHtml(statusText)}</td><td>${action}</td></tr>`;
       }).join(''):'<tr><td colspan="7">No security incidents have been saved yet. New suspicious-activity alerts will be recorded here.</td></tr>';
     }
@@ -14428,13 +14430,25 @@ async function loadFounderSecurityEvents(){
   finally{founderSecurityLoadInFlight=false;}
 }
 
+async function changeFounderSecurityIncidentStatus(id){
+  if(!id)return;
+  const selector=document.getElementById('founderIncidentStatus_'+id);
+  const status=String(selector?.value||'').toLowerCase();
+  const labels={open:'Open',acknowledged:'Acknowledged',investigating:'Investigating',resolved:'Resolved'};
+  if(!labels[status]){alert('Choose a valid incident status.');return;}
+  if(!confirm('Change this incident status to '+labels[status]+'? The change will be recorded in Founder audit history.'))return;
+  try{
+    await founderArtistRequest('/api/admin/referrals/founder/security/incidents/'+encodeURIComponent(id)+'/status','POST',{status});
+    await loadFounderSecurityEvents();
+  }catch(e){alert(e.message||'Could not update the incident status.');}
+}
+
+// Backward-compatible helper for any older in-page control still using this name.
 async function reviewFounderSecurityIncident(id){
   if(!id)return;
-  if(!confirm('Mark this security incident as reviewed? The action will record your Founder account and the review time.'))return;
-  try{
-    await founderArtistRequest('/api/admin/referrals/founder/security/incidents/'+encodeURIComponent(id)+'/review','POST',{});
-    await loadFounderSecurityEvents();
-  }catch(e){alert(e.message||'Could not update the incident review status.');}
+  const selector=document.getElementById('founderIncidentStatus_'+id);
+  if(selector)selector.value='resolved';
+  await changeFounderSecurityIncidentStatus(id);
 }
 
 async function removeFounderAdmin(id,email){
