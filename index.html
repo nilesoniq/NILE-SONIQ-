@@ -4121,6 +4121,16 @@ Banner Ads
     <h4 style="color:#ffca80;margin:22px 0 6px">Security incident history</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Detected security incidents are saved here so you can track them after the live alert window. Mark an incident reviewed after checking it. Review actions record the verified Founder account and review time.</p>
     <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:850px"><thead><tr><th>Detected (UTC)</th><th>Severity</th><th>Incident</th><th>Affected account</th><th>Details</th><th>Status / reviewer</th><th>Action</th></tr></thead><tbody id="founderSecurityIncidentRows"><tr><td colspan="7">Open the Founder dashboard to load incident history.</td></tr></tbody></table></div>
+    <section id="founderSecurityAuditReport" style="margin-top:22px;padding:14px;border:1px solid #365b45;border-radius:10px;background:#111a14">
+      <h4 style="margin:0 0 6px;color:#a8e6b0">Founder security audit reports</h4>
+      <p style="margin:0 0 12px;color:#aaa;font-size:12px">Create a report from the security records already available to this Founder dashboard. Export includes incident history, login/security events and administrator access changes. No records are changed.</p>
+      <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
+        <label style="font-size:12px;color:#ccc">Report period<br><select id="founderSecurityReportRange" onchange="renderFounderSecurityAuditReport()" style="margin-top:5px;padding:9px;border-radius:7px;background:#202820;color:#fff;border:1px solid #536354"><option value="24h">Last 24 hours</option><option value="7d" selected>Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All loaded records</option></select></label>
+        <button type="button" class="btn" onclick="exportFounderSecurityAuditReport()">Download audit report (CSV)</button>
+      </div>
+      <div id="founderSecurityReportSummary" aria-live="polite" style="margin-top:12px;color:#ddd;font-size:13px">Report data will appear after security records load.</div>
+      <p style="margin:9px 0 0;color:#898f89;font-size:11px">Coverage note: report uses the records returned by the security endpoint (up to 250 login events, 250 incidents and 250 access changes). Times are shown in UTC. CSV export is generated in your browser.</p>
+    </section>
     <h4 style="color:#a8e6b0;margin:20px 0 6px">Administrator access &amp; permission changes</h4>
     <p style="color:#999;font-size:12px;margin:0 0 8px">Grants, role/rank changes, activation, suspension, reactivation and access removal. These entries are read from the existing Founder Audit History.</p>
     <div style="overflow:auto;margin-top:8px"><table style="width:100%;min-width:760px"><thead><tr><th>Date &amp; time (UTC)</th><th>Changed by</th><th>Administrator</th><th>Change</th><th>Details</th></tr></thead><tbody id="founderSecurityAccessRows"><tr><td colspan="5">Open the Founder dashboard to load administrator access history.</td></tr></tbody></table></div>
@@ -14234,6 +14244,46 @@ async function loadFounderAuditLog(){
     filterFounderAuditLog();
   }catch(e){if(msg)msg.textContent=e.message||'Could not load audit history.';}
 }
+let founderSecurityReportData = {incidents:[],events:[],accessEvents:[]};
+function founderSecurityReportDate(value){
+  if(!value)return NaN;
+  const raw=String(value);
+  const normalized=raw.includes('T')?raw:raw.replace(' ','T')+'Z';
+  const ms=Date.parse(normalized.endsWith('Z')||/[+-]\d\d:\d\d$/.test(normalized)?normalized:normalized+'Z');
+  return ms;
+}
+function founderSecurityReportFiltered(){
+  const selector=document.getElementById('founderSecurityReportRange');
+  const range=selector?selector.value:'7d';
+  const cutoff=range==='all'?0:Date.now()-({ '24h':86400000,'7d':604800000,'30d':2592000000 }[range]||604800000);
+  const keep=x=>{const ms=founderSecurityReportDate(x);return Number.isFinite(ms)&&ms>=cutoff;};
+  return {
+    incidents:founderSecurityReportData.incidents.filter(x=>keep(x.detected_at)),
+    events:founderSecurityReportData.events.filter(x=>keep(x.created_at)),
+    accessEvents:founderSecurityReportData.accessEvents.filter(x=>keep(x.created_at))
+  };
+}
+function renderFounderSecurityAuditReport(){
+  const node=document.getElementById('founderSecurityReportSummary');if(!node)return;
+  const d=founderSecurityReportFiltered();
+  const open=d.incidents.filter(x=>String(x.status||'open').toLowerCase()!=='reviewed').length;
+  const reviewed=d.incidents.length-open;
+  const high=d.incidents.filter(x=>String(x.severity||'').toLowerCase()==='high').length;
+  node.innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px"><div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#fff">${d.incidents.length}</strong><span style="color:#aeb9ae">Incidents</span></div><div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#ff9c8f">${high}</strong><span style="color:#aeb9ae">High severity</span></div><div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#ffcf75">${open}</strong><span style="color:#aeb9ae">Unresolved</span></div><div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#9bd5a5">${reviewed}</strong><span style="color:#aeb9ae">Reviewed</span></div><div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#fff">${d.events.length}</strong><span style="color:#aeb9ae">Login/security events</span></div><div style="padding:10px;background:#1b281e;border-radius:8px"><strong style="display:block;font-size:20px;color:#fff">${d.accessEvents.length}</strong><span style="color:#aeb9ae">Access changes</span></div></div><div style="margin-top:9px;color:#aeb9ae">Period: ${document.getElementById('founderSecurityReportRange')?.selectedOptions?.[0]?.textContent||'Last 7 days'}. ${open?'Some incidents still require review.':'All incidents in this period are marked reviewed.'}</div>`;
+}
+function exportFounderSecurityAuditReport(){
+  const d=founderSecurityReportFiltered();
+  const rows=[['record_type','timestamp_utc','severity_or_event','status','account','actor_or_reviewer','details']];
+  const safe=v=>{let x=String(v??'');if(/^[=+@\-\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
+  d.incidents.forEach(x=>rows.push(['incident',x.detected_at,x.severity,x.status,x.account_email,x.reviewed_by||x.actor_email,x.incident_type+': '+(x.detail||'') ]));
+  d.events.forEach(x=>rows.push(['login_security_event',x.created_at,x.event_type,'',x.account_email,'',x.detail||'']));
+  d.accessEvents.forEach(x=>rows.push(['administrator_access_change',x.created_at,x.action,'',x.target_email,x.actor_email,x.details_json||'']));
+  const csv=rows.map(row=>row.map(safe).join(',')).join('\r\n');
+  const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=url;a.download='NileSoniq-Founder-Security-Audit-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 let founderSecurityNotificationTimer = null;
 function startFounderSecurityNotificationRefresh(){
   if(founderSecurityNotificationTimer) return;
@@ -14295,6 +14345,8 @@ async function loadFounderSecurityEvents(){
     }
     const incidentRows=document.getElementById('founderSecurityIncidentRows');
     const incidents=Array.isArray(data.incidents)?data.incidents:[];
+    founderSecurityReportData={incidents,events,accessEvents};
+    renderFounderSecurityAuditReport();
     // Stage 6: Founder notification inbox, derived from durable incident history.
     const notificationCounts=document.getElementById('founderSecurityNotificationCounts');
     const notificationItems=document.getElementById('founderSecurityNotificationItems');
