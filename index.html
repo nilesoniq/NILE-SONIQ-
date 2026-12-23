@@ -3117,20 +3117,7 @@ Manage your profile, music and earnings.
 
 </div>
 
-<div id="dashboardLoggedOut" class="empty">
-
-<h3>Artist login required</h3>
-
-<p style="margin:8px 0 18px;">
-Login or create an artist account to access your dashboard.
-</p>
-
-<button class="btn btn-orange"
-onclick="openAuthModal('artist')">
-Artist Login
-</button>
-
-</div>
+<div id="dashboardLoggedOut" class="empty hidden" aria-live="polite"></div>
 
 <div id="dashboardContent" class="hidden">
 
@@ -4725,7 +4712,7 @@ class="table-wrap">
         <a href="/terms" onclick="history.pushState({},'', '/terms');showTerms();return false;">Terms &amp; Conditions</a>
         <a href="/contact" onclick="history.pushState({},'', '/contact');showContact();return false;">Contact</a>
         <a href="/DMCA" onclick="history.pushState({},'', '/DMCA');showDMCA();return false;">DMCA Policy</a>
-        <a href="/DMCA" onclick="history.pushState({},'', '/DMCA');showDMCA();return false;">Copyright Policy</a>
+        <a href="/copyright" onclick="history.pushState({},'', '/copyright');openPolicyRoute('/copyright');return false;">Copyright Policy</a>
         <a href="#" onclick="openSupportCentre();return false;">Support Centre</a>
         <button id="adminFooterLink" class="footer-admin hidden" type="button" onclick="showPage('admin')">Admin</button>
       </nav>
@@ -4760,173 +4747,6 @@ class="table-wrap">
     </form>
     <p class="support-chat-footnote">Guest conversations are not saved. Sign in to keep your support history.</p>
   </div>
-</div>
-
-<!-- AUTH MODAL -->
-
-<div id="authModal" class="modal">
-
-<div class="modal-box">
-
-<div class="modal-header">
-
-<h2 id="authTitle">
-Artist Login
-</h2>
-
-<button class="close-btn"
-onclick="closeAuthModal()">
-×
-</button>
-
-</div>
-
-<div class="auth-tabs">
-
-<button id="loginTab"
-class="active"
-onclick="setAuthMode('login')">
-Login
-</button>
-
-<button id="signupTab"
-onclick="setAuthMode('signup')">
-Create Account
-</button>
-
-</div>
-
-<div id="authMessage"
-class="message"></div>
-
-<div class="field" id="signupAccountTypeField" style="display:none;">
-<label for="signupAccountType">Account type</label>
-<select id="signupAccountType" onchange="toggleSignupAccountType()"><option value="artist">Artist Account</option><option value="label">Label Account</option></select>
-</div>
-
-<div class="field" id="signupCountryField" style="display:none;">
-<label for="signupCountry">Country / Region</label>
-<select id="signupCountry" name="country_code" required>
-<option value="BJ">🇧🇯 Benin</option>
-<option value="BF">🇧🇫 Burkina Faso</option>
-<option value="CM">🇨🇲 Cameroon</option>
-<option value="CG">🇨🇬 Congo-Brazzaville</option>
-<option value="CD">🇨🇩 Democratic Republic of the Congo (DRC)</option>
-<option value="ET">🇪🇹 Ethiopia</option>
-<option value="GA">🇬🇦 Gabon</option>
-<option value="GH">🇬🇭 Ghana</option>
-<option value="CI">🇨🇮 Ivory Coast</option>
-<option value="KE">🇰🇪 Kenya</option>
-<option value="LS">🇱🇸 Lesotho</option>
-<option value="LR">🇱🇷 Liberia</option>
-<option value="MW">🇲🇼 Malawi</option>
-<option value="ML">🇲🇱 Mali</option>
-<option value="MZ">🇲🇿 Mozambique</option>
-<option value="NG">🇳🇬 Nigeria</option>
-<option value="RW">🇷🇼 Rwanda</option>
-<option value="SN">🇸🇳 Senegal</option>
-<option value="SL">🇸🇱 Sierra Leone</option>
-<option value="SS">🇸🇸 South Sudan</option>
-<option value="TZ">🇹🇿 Tanzania</option>
-<option value="UG" selected>🇺🇬 Uganda</option>
-<option value="ZM">🇿🇲 Zambia</option>
-<option value="ZW">🇿🇼 Zimbabwe</option>
-</select>
-<p style="color:#999;font-size:12px;margin-top:7px;">Choose the country where you are based. Free account registration is available; paid mobile-money registration outside Uganda will be enabled after each country’s payment integration is tested.</p>
-</div>
-
-<div id="signupNameField"
-class="field hidden">
-
-<label>Artist Name</label>
-
-<input
-id="signupArtistName"
-type="text"
-placeholder="Your artist name">
-
-</div>
-
-<div class="field">
-
-<label>Email</label>
-
-<input
-id="authEmail"
-type="email"
-placeholder="you@example.com">
-
-</div>
-
-<div class="field" id="signupPackageField" style="display:none;">
-<label for="signupPackage">Choose your artist package</label>
-<select id="signupPackage" onchange="toggleSignupPaymentMethod()">
-<option value="free">Free — UGX 0</option>
-<option value="premium">Premium — UGX 5,000 per 30 days</option>
-<option value="hustler">Hustler — UGX 10,000 per 30 days</option>
-<option value="hit_maker">Hit Maker — UGX 20,000 per 30 days</option>
-<option value="star">Star — UGX 30,000 per 30 days · Blue verification tick</option>
-</select>
-<p style="color:#999;font-size:12px;margin-top:7px;">Paid packages activate only after mobile-money payment is confirmed. Choosing a package does not charge you immediately.</p>
-</div>
-<div class="field" id="signupLabelPackageField" style="display:none;">
-<label for="signupLabelPackage">Choose your Label package</label>
-<select id="signupLabelPackage" onchange="toggleSignupPaymentMethod()">
-<option value="free">Free — UGX 0 (2 artists, 1 upload per artist/month)</option>
-<option value="basic">Basic — UGX 50,000/year (3 artists, UGX 1 per play/download)</option>
-<option value="pro">Pro — UGX 70,000/year (5 artists, UGX 2 per play/download)</option>
-<option value="premium">Premium — UGX 100,000/year (unlimited artists, UGX 3 per play/download)</option>
-</select>
-<p style="color:#999;font-size:12px;margin-top:7px;">Paid Label packages last one year. No automatic renewal or wallet deduction.</p>
-</div>
-<div class="field" id="signupPaymentMethodField" style="display:none;">
-<label for="signupPaymentMethod">Premium payment method</label>
-<select id="signupPaymentMethod" onchange="toggleSignupPaymentPhone()">
-<option value="">Select payment method</option>
-<option value="mtn">MTN Mobile Money</option>
-<option value="airtel">Airtel Money</option>
-</select>
-<p style="color:#999;font-size:12px;margin-top:7px;">Choose how you plan to pay. Premium activates only after payment is confirmed.</p>
-</div>
-<div class="field" id="signupPaymentPhoneField" style="display:none;">
-<label for="signupPaymentPhone">Mobile money phone number</label>
-<input id="signupPaymentPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0771234567" maxlength="20">
-<p style="color:#999;font-size:12px;margin-top:7px;">Enter the number for the selected mobile-money account.</p>
-</div>
-
-<div class="field" id="authPasswordField">
-<label>Password</label>
-<input id="authPassword" type="password" placeholder="Password" autocomplete="new-password">
-</div>
-
-<div id="forgotPasswordRow" style="text-align:right;margin:-5px 0 15px;">
-<button type="button" class="footer-admin-login" onclick="showForgotPasswordForm()">Forgot password?</button>
-</div>
-<div style="text-align:center;margin:-5px 0 15px;font-size:13px;color:#999;">
-Having trouble logging in?
-<button type="button" class="footer-admin-login" onclick="openSupportCentre();closeAuthModal();" style="color:var(--orange2);">Contact NileSoniQ Support</button>
-</div>
-
-<div id="forgotPasswordForm" class="hidden">
-<p style="color:#bbb;font-size:13px;margin-bottom:12px;">Enter your account email and we’ll send a password-reset link if the account exists.</p>
-<button type="button" class="btn btn-dark" style="width:100%;margin-bottom:12px;" onclick="requestPasswordReset()">Send reset link</button>
-<button type="button" class="footer-admin-login" onclick="returnToAuthForm()">Back to login</button>
-</div>
-
-<div id="resetPasswordForm" class="hidden">
-<div class="field"><label for="newAuthPassword">New password</label><input id="newAuthPassword" type="password" autocomplete="new-password" placeholder="At least 6 characters"></div>
-<div class="field"><label for="confirmAuthPassword">Confirm new password</label><input id="confirmAuthPassword" type="password" autocomplete="new-password" placeholder="Repeat new password"></div>
-<button type="button" class="btn btn-orange" style="width:100%;margin-bottom:12px;" onclick="submitPasswordReset()">Save new password</button>
-</div>
-
-<button id="authSubmit"
-class="btn btn-orange"
-style="width:100%;"
-onclick="submitAuth()">
-Login
-</button>
-
-</div>
 </div>
 
 <!-- MUSIC PLAYER -->
@@ -5379,7 +5199,7 @@ async () => {
   try{
     if(path === "/dashboard" || path === "/admin") await authReady;
     if(isShortPublicRoute()) await handleShortPublicRoute();
-    else if(["/about","/privacy","/terms","/contact","/information-security","/dmca"].includes(path.toLowerCase())) await openPolicyRoute(path);
+    else if(["/about","/privacy","/terms","/contact","/information-security","/dmca","/copyright"].includes(path.toLowerCase())) await openPolicyRoute(path);
     else if(path === "/artists" || path === "/songs" || path === "/news") await showPage(path.slice(1),false);
     else if(path === "/dashboard") await showPage("dashboard",false);
     else if(path === "/admin") await showPage("admin",false);
@@ -6127,10 +5947,18 @@ async function showPage(page, updateUrl=true){
   }
 
   if(page === "dashboard" && currentUser){
+    const loggedOut=document.getElementById("dashboardLoggedOut");
+    if(loggedOut) loggedOut.classList.add("hidden");
     await loadArtistProfile();
     await refreshArtistUploadAllowance();
     await loadMySongs();
     await loadMyWithdrawals();
+  } else if(page === "dashboard") {
+    const loggedOut=document.getElementById("dashboardLoggedOut");
+    if(loggedOut){
+      loggedOut.innerHTML=`<h3>Artist login required</h3><p style="margin:8px 0 18px;">Login or create an artist account to access your dashboard.</p><button class="btn btn-orange" onclick="openAuthModal('artist')">Artist Login</button>`;
+      loggedOut.classList.remove("hidden");
+    }
   }
 
   if(page === "admin"){
@@ -6543,7 +6371,8 @@ async function renderHomepageAds(){
       if(homepageAdTimers[space]){clearInterval(homepageAdTimers[space]);delete homepageAdTimers[space];}
       const list=ads.filter(a=>Number(a.space_id)===space&&Number(a.active)===1).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).slice(0,3);
       root.replaceChildren();
-      if(!list.length){const fallback=document.createElement("div");fallback.innerHTML="<strong>ADVERTISEMENT</strong>Space reserved for ads";root.appendChild(fallback);continue;}
+      if(!list.length){root.replaceChildren();root.hidden=true;root.style.display="none";continue;}
+      root.hidden=false;root.style.display="";
       const frame=document.createElement("div");frame.className="ad-rotator";root.appendChild(frame);
       let current=0;
       list.forEach((ad,index)=>{
@@ -6566,27 +6395,41 @@ async function renderHomepageAds(){
    AUTH MODAL
 ========================================================= */
 
-function openAuthModal(){
-
-  currentAuthContext = "artist";
-
-  document
-    .getElementById("authModal")
-    .classList.add("show");
-
-  clearMessage("authMessage");
-
-  setAuthMode("login");
-
+// The login/registration form is deliberately absent from the initial document.
+// It is inserted into the DOM only after the visitor selects Login or follows
+// an authentication email link.
+async function ensureAuthModal(){
+  let modal=document.getElementById("authModal");
+  if(modal) return modal;
+  const response=await fetch("/api/public/auth-modal",{
+    method:"GET",credentials:"same-origin",cache:"force-cache",
+    headers:{"Accept":"text/html"}
+  });
+  if(!response.ok) throw new Error("The login form could not be loaded.");
+  const markup=await response.text();
+  const template=document.createElement("template");
+  template.innerHTML=markup;
+  modal=template.content.firstElementChild;
+  if(!modal) throw new Error("The login form response was empty.");
+  document.body.appendChild(modal);
+  return modal;
 }
 
+function openAuthModal(){
+  currentAuthContext = "artist";
+  ensureAuthModal().then(modal=>{
+    modal.classList.add("show");
+    clearMessage("authMessage");
+    setAuthMode("login");
+  }).catch(error=>{
+    console.error("NileSoniq login form could not be opened:",error);
+    alert("Login is temporarily unavailable. Please try again shortly.");
+  });
+}
 
 function closeAuthModal(){
-
-  document
-    .getElementById("authModal")
-    .classList.remove("show");
-
+  const modal=document.getElementById("authModal");
+  if(modal) modal.classList.remove("show");
 }
 
 
@@ -6927,7 +6770,9 @@ async function handleAuthEmailLink(){
   if(!token)return;
   if(type.includes("recovery")||type.includes("reset")){
     pendingPasswordResetToken=token;
+    await ensureAuthModal();
     openAuthModal("artist");
+    await new Promise(resolve=>requestAnimationFrame(resolve));
     showForgotPasswordForm();
     document.getElementById("forgotPasswordForm").classList.add("hidden");
     document.getElementById("resetPasswordForm").classList.remove("hidden");
@@ -6939,9 +6784,14 @@ async function handleAuthEmailLink(){
     try{
       const response=await fetch(`${AUTH_API}/verify-email?token=${encodeURIComponent(token)}`,{method:"GET",credentials:"include",headers:{"Accept":"application/json"}});
       const data=await response.json().catch(()=>({}));
+      await ensureAuthModal();
       openAuthModal("artist");
+      await new Promise(resolve=>requestAnimationFrame(resolve));
       showMessage("authMessage",response.ok&&data.success!==false?(data.message||"Email verified. You can now log in."):(data.error||data.message||"Email verification failed. Please request a new verification link."),response.ok&&data.success!==false?"success":"error");
-    }catch(error){openAuthModal("artist");showMessage("authMessage","Could not verify your email. Please try the link again.","error");}
+    }catch(error){
+      try{await ensureAuthModal();openAuthModal("artist");await new Promise(resolve=>requestAnimationFrame(resolve));showMessage("authMessage","Could not verify your email. Please try the link again.","error");}
+      catch(_){console.error("Could not load the authentication form.");}
+    }
   }
 }
 
@@ -9545,12 +9395,16 @@ async function showPublicSongPage(song){
   const url = songPublicUrl(song);
   const title = String(song.title || "Untitled");
   const description = String(song.description || song.about || song.song_description || "").trim();
-  updateNileRobotsMeta(nileHasUsefulPublicText(description,80,400) ? "index,follow,max-image-preview:large" : "noindex,follow");
+  const songReleaseDate = String(song.release_date || song.released_at || "").trim();
+  const songMetadataComplete = Boolean(String(song.genre || "").trim() && String(song.producer || "").trim() && songReleaseDate);
+  updateNileRobotsMeta(nileHasUsefulPublicText(description,80,400) && songMetadataComplete ? "index,follow,max-image-preview:large" : "noindex,follow");
   const songMeta = [
-    song.producer && ["Producer", song.producer],
-    song.genre && ["Genre", song.genre],
-    song.location && ["Location", song.location]
-  ].filter(Boolean);
+    ["Description", description || "Not provided"],
+    ["Genre", song.genre || "Not provided"],
+    ["Producer", song.producer || "Not provided"],
+    ["Release date", songReleaseDate ? songReleaseDate.slice(0,10) : "Not provided"],
+    ["Location", song.location || "Not provided"]
+  ];
   const songLyrics = String(song.lyrics || song.lyrics_text || song.song_lyrics || "").trim();
   const songLyricsConfirmed = song.terms_accepted === true || song.terms_accepted === 1 ||
     song.lyrics_owned === true || song.lyrics_owned === 1 ||
@@ -13358,7 +13212,7 @@ function showAbout(){
 }
 
 function showPrivacy(){
-  openPolicyModal("Privacy Policy for NileSoniQ - nilesoniq.com", "<h3>PRIVACY POLICY</h3><p>Effective date: 02/12/2026</p><p>Organisation: NileSoniQ</p><p>Responsible person: Ogwokmu Patrick, Chief Executive Officer</p><p>Address: Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda</p><p>Contact: nilesoniq@gmail.com</p><h3>INTRODUCTION</h3><h3>NILESONIQ</h3><h3>1. Identity</h3><p>NileSoniQ is a digital music platform operated from Uganda. The person currently responsible is Ogwokmu Patrick, CEO, NileSoniQ. Registration is in progress; Contact: nilesoniq@gmail.com. Address: Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda.</p><h3>2. Scope and law</h3><p>This policy applies to visitors, listeners, registered users, artists, label representatives, administrators, applicants for platform roles, and people contacting support or submitting copyright complaints. NileSoniQ handles personal data under Uganda&#x27;s Data Protection and Privacy Act, 2019, the Data Protection and Privacy Regulations, 2021, and other applicable law.</p><h3>3. Data collected</h3><p>We may collect account details (name, username, artist/label name, email, role and profile); music and content (audio, artwork, biography, release details, rights declarations and review history); KYC details (document type and number, ID images, selfie/camera image, verification details and label TIN where requested); contact/payment details (phone numbers, country codes, WhatsApp/SMS details and preferences, payment numbers, transaction references, amounts and withdrawal details); support/copyright messages and evidence; and technical information (IP address, device/browser, approximate network-derived location, timestamps, logs, cookies and platform usage.</p><h3>4. Purposes</h3><p>We use data to administer accounts and profiles; receive, review, publish and stream music; verify identity and eligibility; secure accounts and investigate fraud; administer packages, payments, earnings and withdrawals; send service/security notices and user-selected communications; respond to support and copyright matters; maintain security; enforce terms; and comply with law.</p><h3>5. Required information</h3><p>Some information is necessary to create an account, verify identity, provide a feature, process payments or meet legal/security requirements. If required information is not provided, we may be unable to provide the relevant service. Optional fields should be identified as optional in the relevant form.</p><h3>6. Cookies</h3><p>Essential cookies may support login, security, preferences and core functions. Analytics or advertising technologies may be used only when enabled and subject to applicable consent and law. Browser settings can be used to manage cookies, although disabling essential cookies may affect the site.</p><h3>7. Sharing and providers</h3><p>Authorised staff and service providers may process data as needed for hosting, databases, file storage, authentication, security, communications, payments and analytics. Provider categories may include Cloudflare, payment providers such as PesaJet and PawaPay where used, email/messaging providers and professional advisers. Payment providers receive information needed for transactions. We do not sell personal data as a business practice. We may disclose data when required by law or necessary to protect users, rights, property or platform security.</p><h3>8. Processing outside Uganda</h3><p>NileSoniQ operates from Uganda. We will not knowingly process or store personal data outside Uganda unless section 19 of the Act and regulation 30 of the Regulations are satisfied. Before overseas processing or transfer, we will establish and document adequate equivalent protection in the destination country or obtain the data subject&#x27;s valid, informed consent in the legally required form. Any onward transfer will meet applicable consent and safeguard requirements. Actual provider locations and subprocessors must be verified; this policy does not assert that all current providers store data in Uganda.</p><h3>9. Security</h3><p>We use reasonable technical and organisational safeguards, which may include access controls, role-based permissions, authentication, secure transmission, restricted KYC storage, audit records, backups and monitoring. KYC access is limited to authorised personnel with a legitimate need. No online system is completely secure. Incidents will be assessed and handled under applicable law.</p><h3>10. Retention</h3><p>We retain data only as long as reasonably necessary for its purpose, service delivery, disputes, security, audit or legal requirements. Account, KYC and transaction records may have different retention periods. When the applicable purpose and legal period end, data will be securely deleted, destroyed or de-identified unless a lawful hold applies. NileSoniQ must maintain an internal schedule with actual periods for each category.</p><h3>11. Your rights</h3><p>Subject to applicable law, individuals may request information or access, seek correction, request deletion where available, object to damaging or unlawful processing, and withdraw consent where processing is based on consent. Send requests to nilesoniq@gmail.com with subject “Privacy Request”. We may verify identity and respond within the legal period. Individuals may also contact Uganda&#x27;s Personal Data Protection Office.</p><h3>12. Children and age restriction</h3><p>NileSoniQ is intended for individuals aged 18 years and above. We do not knowingly collect or process personal data from children under the age of 18. Individuals under 18 are not permitted to register for or use the platform. If we become aware that a person under 18 has provided personal data, we will take appropriate steps to restrict or close the account and handle the information in accordance with applicable law. A parent or guardian who believes a person under 18 has provided data may contact nilesoniq@gmail.com.</p><h3>13. Public profiles and copyright</h3><p>Artist names, public biographies, artwork, profiles and approved music may be visible according to platform features and settings. Users should not put private identity or contact information in public fields unless they intend it to be public. Copyright evidence is used to assess claims and may be disclosed where required by law.</p><h3>14. Changes</h3><p>We may update this policy when our services, practices or legal obligations change. The current version will be published on nilesoniq.com with a revised effective date. Where required, users will be notified or asked for fresh consent.</p><h3>15. Contact</h3><p>Ogwokmu Patrick, CEO, NileSoniQ</p><p>Email: nilesoniq@gmail.com</p><p>Website: https://nilesoniq.com</p><p>Address: Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda.</p><h3>ADMINISTRATOR APPROVAL AND SIGNATURE</h3><p>I, Ogwokmu Patrick, Chief Executive Officer and authorised administrator of NileSoniQ, confirm that I have reviewed this Privacy Policy and approve its adoption by NileSoniQ and submission to the Personal Data Protection Office (PDPO). By signing below, I confirm that the policy has been reviewed and is approved on behalf of NileSoniQ.</p><p>I confirm that I am authorised to approve this Policy on behalf of NileSoniQ.</p><p>The effective date is the date entered below when this document is signed.</p><table style=\"border-collapse:collapse;width:100%;\"><tr><td style=\"padding:8px;border:1px solid #555;\">Administrator&#x27;s full name</td><td style=\"padding:8px;border:1px solid #555;\">Ogwokmu Patrick</td></tr><tr><td style=\"padding:8px;border:1px solid #555;\">Position / title</td><td style=\"padding:8px;border:1px solid #555;\">Chief Executive Officer (CEO)</td></tr><tr><td style=\"padding:8px;border:1px solid #555;\">Signature</td><td style=\"padding:8px;border:1px solid #555;\"></td></tr><tr><td style=\"padding:8px;border:1px solid #555;\">Date signed</td><td style=\"padding:8px;border:1px solid #555;\"></td></tr></table>");
+  openPolicyModal("Privacy Policy for NileSoniQ - nilesoniq.com", "<h3>PRIVACY POLICY</h3><p>Effective date: 02/12/2026</p><p>Organisation: NileSoniQ</p><p>Responsible person: Ogwokmu Patrick, Chief Executive Officer</p><p>Address: Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda</p><p>Contact: nilesoniq@gmail.com</p><h3>INTRODUCTION</h3><h3>NILESONIQ</h3><h3>1. Identity</h3><p>NileSoniQ is a digital music platform operated from Uganda. The person currently responsible is Ogwokmu Patrick, CEO, NileSoniQ. Registration is in progress; Contact: nilesoniq@gmail.com. Address: Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda.</p><h3>2. Scope and law</h3><p>This policy applies to visitors, listeners, registered users, artists, label representatives, administrators, applicants for platform roles, and people contacting support or submitting copyright complaints. NileSoniQ handles personal data under Uganda&#x27;s Data Protection and Privacy Act, 2019, the Data Protection and Privacy Regulations, 2021, and other applicable law.</p><h3>3. Data collected</h3><p>We may collect account details (name, username, artist/label name, email, role and profile); music and content (audio, artwork, biography, release details, rights declarations and review history); KYC details (document type and number, ID images, selfie/camera image, verification details and label TIN where requested); contact/payment details (phone numbers, country codes, WhatsApp/SMS details and preferences, payment numbers, transaction references, amounts and withdrawal details); support/copyright messages and evidence; and technical information (IP address, device/browser, approximate network-derived location, timestamps, logs, cookies and platform usage.</p><h3>4. Purposes</h3><p>We use data to administer accounts and profiles; receive, review, publish and stream music; verify identity and eligibility; secure accounts and investigate fraud; administer packages, payments, earnings and withdrawals; send service/security notices and user-selected communications; respond to support and copyright matters; maintain security; enforce terms; and comply with law.</p><h3>5. Required information</h3><p>Some information is necessary to create an account, verify identity, provide a feature, process payments or meet legal/security requirements. If required information is not provided, we may be unable to provide the relevant service. Optional fields should be identified as optional in the relevant form.</p><h3>6. Cookies</h3><p>Essential cookies may support login, security, preferences and core functions. Analytics or advertising technologies may be used only when enabled and subject to applicable consent and law. Browser settings can be used to manage cookies, although disabling essential cookies may affect the site.</p><h3>6A. Third-party advertising cookies</h3><p>Third-party vendors, including Google, use cookies to serve ads based on a user's prior visits to this website or other websites. Google's use of advertising cookies enables it and its partners to serve ads to our users based on their visit to our site and/or other sites on the Internet. Users may opt out of personalized advertising by visiting <a href=&#x27;https://www.google.com/settings/ads&#x27; target=&#x27;_blank&#x27; rel=&#x27;noopener noreferrer&#x27;>Google Ads Settings</a>.</p><h3>7. Sharing and providers</h3><p>Authorised staff and service providers may process data as needed for hosting, databases, file storage, authentication, security, communications, payments and analytics. Provider categories may include Cloudflare, payment providers such as PesaJet and PawaPay where used, email/messaging providers and professional advisers. Payment providers receive information needed for transactions. We do not sell personal data as a business practice. We may disclose data when required by law or necessary to protect users, rights, property or platform security.</p><h3>8. Processing outside Uganda</h3><p>NileSoniQ operates from Uganda. We will not knowingly process or store personal data outside Uganda unless section 19 of the Act and regulation 30 of the Regulations are satisfied. Before overseas processing or transfer, we will establish and document adequate equivalent protection in the destination country or obtain the data subject&#x27;s valid, informed consent in the legally required form. Any onward transfer will meet applicable consent and safeguard requirements. Actual provider locations and subprocessors must be verified; this policy does not assert that all current providers store data in Uganda.</p><h3>9. Security</h3><p>We use reasonable technical and organisational safeguards, which may include access controls, role-based permissions, authentication, secure transmission, restricted KYC storage, audit records, backups and monitoring. KYC access is limited to authorised personnel with a legitimate need. No online system is completely secure. Incidents will be assessed and handled under applicable law.</p><h3>10. Retention</h3><p>We retain data only as long as reasonably necessary for its purpose, service delivery, disputes, security, audit or legal requirements. Account, KYC and transaction records may have different retention periods. When the applicable purpose and legal period end, data will be securely deleted, destroyed or de-identified unless a lawful hold applies. NileSoniQ must maintain an internal schedule with actual periods for each category.</p><h3>11. Your rights</h3><p>Subject to applicable law, individuals may request information or access, seek correction, request deletion where available, object to damaging or unlawful processing, and withdraw consent where processing is based on consent. Send requests to nilesoniq@gmail.com with subject “Privacy Request”. We may verify identity and respond within the legal period. Individuals may also contact Uganda&#x27;s Personal Data Protection Office.</p><h3>12. Children and age restriction</h3><p>NileSoniQ is intended for individuals aged 18 years and above. We do not knowingly collect or process personal data from children under the age of 18. Individuals under 18 are not permitted to register for or use the platform. If we become aware that a person under 18 has provided personal data, we will take appropriate steps to restrict or close the account and handle the information in accordance with applicable law. A parent or guardian who believes a person under 18 has provided data may contact nilesoniq@gmail.com.</p><h3>13. Public profiles and copyright</h3><p>Artist names, public biographies, artwork, profiles and approved music may be visible according to platform features and settings. Users should not put private identity or contact information in public fields unless they intend it to be public. Copyright evidence is used to assess claims and may be disclosed where required by law.</p><h3>14. Changes</h3><p>We may update this policy when our services, practices or legal obligations change. The current version will be published on nilesoniq.com with a revised effective date. Where required, users will be notified or asked for fresh consent.</p><h3>15. Contact</h3><p>Ogwokmu Patrick, CEO, NileSoniQ</p><p>Email: nilesoniq@gmail.com</p><p>Website: https://nilesoniq.com</p><p>Address: Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda.</p><h3>ADMINISTRATOR APPROVAL AND SIGNATURE</h3><p>I, Ogwokmu Patrick, Chief Executive Officer and authorised administrator of NileSoniQ, confirm that I have reviewed this Privacy Policy and approve its adoption by NileSoniQ and submission to the Personal Data Protection Office (PDPO). By signing below, I confirm that the policy has been reviewed and is approved on behalf of NileSoniQ.</p><p>I confirm that I am authorised to approve this Policy on behalf of NileSoniQ.</p><p>The effective date is the date entered below when this document is signed.</p><table style=\"border-collapse:collapse;width:100%;\"><tr><td style=\"padding:8px;border:1px solid #555;\">Administrator&#x27;s full name</td><td style=\"padding:8px;border:1px solid #555;\">Ogwokmu Patrick</td></tr><tr><td style=\"padding:8px;border:1px solid #555;\">Position / title</td><td style=\"padding:8px;border:1px solid #555;\">Chief Executive Officer (CEO)</td></tr><tr><td style=\"padding:8px;border:1px solid #555;\">Signature</td><td style=\"padding:8px;border:1px solid #555;\"></td></tr><tr><td style=\"padding:8px;border:1px solid #555;\">Date signed</td><td style=\"padding:8px;border:1px solid #555;\"></td></tr></table>");
 }
 
 
@@ -13386,6 +13240,19 @@ function showTerms(){
 
 function showContact(){
   openPolicyModal("Contact NileSoniQ - Paidha, Zombo, Uganda", `<p>Contact NileSoniQ for help with accounts, artist profiles, music submissions, streaming, downloads, technical matters and copyright questions.</p><p><strong>Official address:</strong> Nyondo Road, Japanyondo East, Nyibola Ward, Paidha Town Council, Okoro, Zombo, Uganda<br><strong>Email:</strong> nilesoniq@gmail.com<br><strong>Phone/WhatsApp:</strong> 0785 823496<br><strong>Responsible person:</strong> Ogwokmu Patrick, Chief Executive Officer</p><h3>For Artists:</h3><p>Contact us if you need help with artist profiles, music submissions, packages or platform features.</p><h3>For Copyright Issues:</h3><p>If you believe any song or other material infringes your rights, email us with the information requested in our <a href="/DMCA" onclick="history.pushState({},'','/DMCA');showDMCA();return false;">DMCA Copyright Policy</a>.</p><p style="margin-bottom:0;">NileSoniQ — connecting artists and listeners through African music.</p>`);
+}
+
+function showCopyrightPolicy(){
+  openPolicyModal("Copyright Policy - NileSoniQ", `<h3>COPYRIGHT POLICY</h3>
+  <p><strong>Effective date: 23 December 2026</strong></p>
+  <p>NileSoniQ respects the copyrights and other intellectual property rights of artists, songwriters, producers, labels, photographers, journalists and other creators. Content may be uploaded only by a person who owns it or has permission and all licences needed to make it available through the platform.</p>
+  <h3>1. Content ownership</h3><p>Uploading content does not transfer ownership to NileSoniQ. The uploader remains responsible for the accuracy of ownership statements and for obtaining permission from every relevant rights holder, including where a recording contains samples, beats, compositions, artwork or other third-party material.</p>
+  <h3>2. Permission to use the platform</h3><p>By submitting content, the uploader grants NileSoniQ the limited permissions needed to store, review, display, stream, distribute and promote that content through the platform features selected by the uploader, subject to the Terms and any applicable settings. This does not give the uploader rights they do not already hold.</p>
+  <h3>3. Prohibited uploads</h3><p>Users must not upload copied, pirated, misleading or unauthorised recordings, artwork, photographs, lyrics, articles or other material. A remix, cover, mixtape, compilation or sample must not be uploaded unless the uploader has secured the permissions required by law.</p>
+  <h3>4. Reporting infringement</h3><p>Rights holders and authorised representatives may report suspected infringement by contacting nilesoniq@gmail.com with the subject “Copyright Report” or by following the detailed <a href="/dmca" onclick="history.pushState({},'', '/dmca');openPolicyRoute('/dmca');return false;">DMCA Policy</a>. Include the work identified, the location of the material on NileSoniq, your contact details, a good-faith explanation and evidence of your authority or rights.</p>
+  <h3>5. Review and action</h3><p>NileSoniq may temporarily restrict access while a report is reviewed. Where appropriate, content may be removed, disabled or restored after review, and repeat or serious violations may result in account restrictions. We may request further information from the reporting party or uploader.</p>
+  <h3>6. Contact</h3><p>Copyright enquiries: nilesoniq@gmail.com<br>Website: https://nilesoniq.com</p>
+  <p>NileSoniQ — African music, all in one place.</p>`);
 }
 
 function showDMCA(){
@@ -13645,20 +13512,10 @@ async function updateAdminSupportChatStatus(){
 
 document.getElementById("supportModal")?.addEventListener("click",function(event){if(event.target===this)closeSupportCentre();});
 
-document
-  .getElementById("authModal")
-  .addEventListener(
-    "click",
-    function(event){
-
-      if(event.target === this){
-
-        closeAuthModal();
-
-      }
-
-    }
-  );
+document.addEventListener("click",function(event){
+  const modal=document.getElementById("authModal");
+  if(modal && event.target===modal) closeAuthModal();
+});
 
 /* PUBLIC URL ROUTING */
 async function openPolicyRoute(path){
@@ -13669,7 +13526,8 @@ async function openPolicyRoute(path){
     "/terms": ["Terms of Service | NileSoniQ", "Read the terms and conditions for using the NileSoniQ website and services.", "/terms"],
     "/contact": ["Contact NileSoniQ", "Contact the NileSoniQ team for support, artist enquiries and general questions.", "/contact"],
     "/information-security": ["Information and Data Security Policy | NileSoniQ", "Read how NileSoniQ protects personal data and confidential information.", "/information-security"],
-    "/dmca": ["Copyright & DMCA | NileSoniQ", "Learn how to submit copyright notices and removal requests to NileSoniQ.", "/dmca"]
+    "/dmca": ["DMCA Policy | NileSoniQ", "Learn how to submit copyright notices and removal requests to NileSoniQ.", "/dmca"],
+    "/copyright": ["Copyright Policy | NileSoniQ", "Read NileSoniQ's copyright policy, content ownership rules and reporting process.", "/copyright"]
   };
   if(!policySeo[normalized]) return false;
   const [title, description, canonicalPath] = policySeo[normalized];
@@ -13681,12 +13539,13 @@ async function openPolicyRoute(path){
   else if(normalized === "/contact") showContact();
   else if(normalized === "/information-security") showDataSecurityPolicy();
   else if(normalized === "/dmca") showDMCA();
+  else if(normalized === "/copyright") showCopyrightPolicy();
   return true;
 }
 
 window.addEventListener("popstate", async () => {
   const currentPath=window.location.pathname.replace(/\/+$/,"") || "/";
-  if(["/about","/privacy","/terms","/contact","/information-security","/dmca"].includes(currentPath.toLowerCase())){ await openPolicyRoute(currentPath); return; }
+  if(["/about","/privacy","/terms","/contact","/information-security","/dmca","/copyright"].includes(currentPath.toLowerCase())){ await openPolicyRoute(currentPath); return; }
   if(isShortPublicRoute()){ await handleShortPublicRoute(); return; }
   closePolicyModal();
   const modal=document.getElementById("artistProfileModal"); if(modal) modal.classList.remove("show");
