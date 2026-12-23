@@ -8986,6 +8986,13 @@ async function artistsDirectoryPreview(request, env, url) {
     status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
   });
 
+  // Public directory only lists artists who have at least one approved song
+  // and a meaningful profile (photo or a substantive biography).
+  artists = artists.filter(a =>
+    Number(a.approved_song_count || 0) > 0 &&
+    (Boolean(String(a.avatar_url || "").trim()) || hasUsefulPublicText(a.bio, 30, 180))
+  );
+
   const cards = artists.map(a => {
     const name = String(a.name || "").trim();
     const slug = artistSlugForShare(name);
@@ -9042,7 +9049,7 @@ async function artistSharePreview(request, env, url) {
   let artistSongs = [];
   try {
     const result = await env.DB.prepare(`
-      SELECT id, user_id, name, bio, avatar_url, location, verified, is_premium, created_at
+      SELECT *
       FROM artists
       WHERE COALESCE(TRIM(name), '') <> ''
         AND NOT EXISTS (
@@ -9085,7 +9092,8 @@ async function artistSharePreview(request, env, url) {
   const name = String(artist.name || "Artist").trim();
   const title = `${name} | Artist Profile on NileSoniq`;
   const bio = String(artist.bio || "").replace(/\s+/g, " ").trim();
-  const artistIsIndexable = hasUsefulPublicText(bio, 16, 100) || artistSongs.length > 0;
+  const artistHasProfileQuality = Boolean(String(artist.avatar_url || "").trim()) || hasUsefulPublicText(bio, 30, 180);
+  const artistIsIndexable = artistSongs.length > 0 && artistHasProfileQuality;
   const description = (bio || `Discover music, songs and the latest releases by ${name} on NileSoniq.`).slice(0, 155);
   const canonical = `https://nilesoniq.com/artist/${artistSlugForShare(name)}`;
   const image = absolutePublicImage(artist.avatar_url);
@@ -9095,22 +9103,34 @@ async function artistSharePreview(request, env, url) {
     const cover = absolutePublicImage(song.cover_url);
     return `<li class="ns-seo-song"><a href="${htmlEscape(songUrl)}"><img src="${htmlEscape(cover)}" alt="${htmlEscape(songTitle)} cover art" loading="lazy"><span><strong>${htmlEscape(songTitle)}</strong><small>${htmlEscape(song.artist || name)}</small></span></a></li>`;
   }).join("");
+  const socialLinks = [
+    ["Website", artist.website || artist.website_url],
+    ["Facebook", artist.facebook_url],
+    ["Instagram", artist.instagram_url],
+    ["TikTok", artist.tiktok_url],
+    ["YouTube", artist.youtube_url],
+    ["X", artist.twitter_url || artist.x_url]
+  ].filter(item => item[1] && /^https?:\/\//i.test(String(item[1])));
+  const socialHtml = socialLinks.length
+    ? `<nav class="ns-seo-social" aria-label="Artist social links">${socialLinks.map(([label, href]) => `<a href="${htmlEscape(href)}" target="_blank" rel="noopener noreferrer">${htmlEscape(label)}</a>`).join("")}</nav>`
+    : "";
   const profileHtml = `<style>
+  body.ns-seo-detail-page>main{display:none!important}
   .ns-seo-profile{max-width:1050px;margin:0 auto;padding:36px 20px 64px;color:#f4f4f4;font-family:Arial,sans-serif}
   .ns-seo-profile-card{display:flex;align-items:center;gap:24px;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
   .ns-seo-profile-avatar{width:148px;height:148px;flex:0 0 148px;border-radius:50%;object-fit:cover;background:#242424}
   .ns-seo-profile h1{margin:0 0 10px;font-size:clamp(28px,5vw,42px);line-height:1.15;color:#fff}
   .ns-seo-profile-bio{margin:0;color:#c8c8c8;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
   .ns-seo-profile-location{margin:12px 0 0;color:#aaa;font-size:14px}
+  .ns-seo-social{display:flex;flex-wrap:wrap;gap:10px;margin-top:15px}.ns-seo-social a{color:#ff9a4d;text-decoration:none;border:1px solid #393939;border-radius:20px;padding:7px 12px;font-size:13px}
   .ns-seo-songs-heading{margin:34px 0 15px;font-size:23px;color:#fff}
   .ns-seo-song-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;padding:0;list-style:none}
   .ns-seo-song{min-width:0;background:#151515;border:1px solid #2b2b2b;border-radius:13px;overflow:hidden}
   .ns-seo-song a{display:flex;align-items:center;gap:13px;padding:11px;color:inherit;text-decoration:none}
   .ns-seo-song img{width:58px;height:58px;object-fit:cover;border-radius:9px;background:#242424}
   .ns-seo-song span{display:grid;gap:5px;min-width:0}.ns-seo-song strong{overflow-wrap:anywhere}.ns-seo-song small{color:#aaa}
-  .ns-seo-empty{color:#aaa;line-height:1.7}
   @media(max-width:560px){.ns-seo-profile{padding:20px 13px 45px}.ns-seo-profile-card{align-items:flex-start;gap:15px;padding:18px}.ns-seo-profile-avatar{width:88px;height:88px;flex-basis:88px}}
-  </style><main class="ns-seo-profile"><section class="ns-seo-profile-card"><img class="ns-seo-profile-avatar" src="${htmlEscape(image)}" alt="${htmlEscape(name)} artist profile" fetchpriority="high"><div><h1>${htmlEscape(name)}</h1><p class="ns-seo-profile-bio">${htmlEscape(bio || `Discover songs and music by ${name} on NileSoniq.`)}</p>${artist.location ? `<p class="ns-seo-profile-location">${htmlEscape(artist.location)}</p>` : ""}</div></section><h2 class="ns-seo-songs-heading">Songs by ${htmlEscape(name)}</h2>${songItems ? `<ul class="ns-seo-song-list">${songItems}</ul>` : `<p class="ns-seo-empty">No approved songs are currently listed for this artist. Check back for new music.</p>`}</main>`;
+  </style><main class="ns-seo-profile"><section class="ns-seo-profile-card">${artist.avatar_url ? `<img class="ns-seo-profile-avatar" src="${htmlEscape(image)}" alt="${htmlEscape(name)} artist profile" fetchpriority="high">` : `<div class="ns-seo-profile-avatar" aria-hidden="true" style="display:flex;align-items:center;justify-content:center;font-size:42px;color:#ff8a35">${htmlEscape(name.slice(0,1).toUpperCase())}</div>`}<div><h1>${htmlEscape(name)}</h1><p class="ns-seo-profile-bio">${htmlEscape(bio)}</p>${artist.location ? `<p class="ns-seo-profile-location">${htmlEscape(artist.location)}</p>` : ""}${socialHtml}</div></section><h2 class="ns-seo-songs-heading">Songs by ${htmlEscape(name)}</h2><ul class="ns-seo-song-list">${songItems}</ul></main>`;
   const tags = [
     `<title>${htmlEscape(title)}</title>`,
     `<meta name="description" content="${htmlEscape(description)}">`,
@@ -9128,7 +9148,7 @@ async function artistSharePreview(request, env, url) {
     `<meta name="twitter:image" content="${htmlEscape(image)}">`,
     `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@graph":[{"@type":"ProfilePage","@id":`${canonical}#profile`,"url":canonical,"name":`${name} | Artist Profile on NileSoniq`,"mainEntity":{"@id":`${canonical}#artist`}},{"@type":"Person","@id":`${canonical}#artist`,"name":name,"description":description,"image":image,"url":canonical,"mainEntityOfPage":{"@id":`${canonical}#profile`},"jobTitle":"Recording Artist","knowsAbout":["Music","Songwriting","Recording"],"homeLocation":artist.location?{"@type":"Place","name":artist.location}:undefined,"subjectOf":artistSongs.map(song=>({"@type":"MusicRecording","name":song.title,"url":`https://nilesoniq.com/song/${songSlugForShare(song)}`,"byArtist":{"@id":`${canonical}#artist`}}))}]}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
-  const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${profileHtml}`);
+  const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1 class="ns-seo-detail-page">${profileHtml}`);
   return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Robots-Tag": artistIsIndexable ? "index, follow" : "noindex, follow" } });
 }
 
@@ -9218,7 +9238,7 @@ async function dynamicSitemap(request, env, url) {
   ]) add(path);
   try {
     const [artists, songs, news] = await Promise.all([
-      env.DB.prepare(`SELECT id, user_id, name, bio, created_at FROM artists WHERE COALESCE(TRIM(name), '') <> '' AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'artist' AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)) ORDER BY created_at DESC, rowid DESC LIMIT 2000`).all(),
+      env.DB.prepare(`SELECT id, user_id, name, bio, avatar_url, created_at FROM artists WHERE COALESCE(TRIM(name), '') <> '' AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'artist' AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)) ORDER BY created_at DESC, rowid DESC LIMIT 2000`).all(),
       env.DB.prepare(`SELECT id, artist_id, title, artist, description, created_at FROM songs WHERE approved = 1 AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id) ORDER BY rowid DESC LIMIT 5000`).all(),
       env.DB.prepare(`SELECT id, slug, excerpt, content, updated_at, published_at, created_at FROM news WHERE published = 1 AND slug IS NOT NULL AND TRIM(slug) <> '' ORDER BY rowid DESC LIMIT 2000`).all()
     ]);
@@ -9232,12 +9252,13 @@ async function dynamicSitemap(request, env, url) {
         (a.user_id && String(song.artist_id || "") === String(a.user_id)) ||
         String(song.artist || "").trim().toLowerCase() === String(a.name || "").trim().toLowerCase()
       );
-      if (hasUsefulPublicText(a.bio, 16, 100) || hasApprovedSongs) add(`/artist/${slug}`, a.created_at);
+      const profileQuality = Boolean(String(a.avatar_url || "").trim()) || hasUsefulPublicText(a.bio, 30, 180);
+      if (hasApprovedSongs && profileQuality) add(`/artist/${slug}`, a.created_at);
     }
     // Match song-page robots metadata: only songs with a substantive
     // user-provided description are included in the public sitemap.
     for (const song of songs.results || []) {
-      if (hasUsefulPublicText(song.description, 16, 100)) add(`/song/${songSlugForShare(song)}`, song.created_at);
+      if (hasUsefulPublicText(song.description, 80, 400)) add(`/song/${songSlugForShare(song)}`, song.created_at);
     }
     for (const article of news.results || []) {
       if (hasUsefulPublicText(String(article.content || article.excerpt || ""), 30, 180)) {
@@ -9261,7 +9282,7 @@ async function songSharePreview(request, env, url) {
   let song = null;
   try {
     const result = await env.DB.prepare(`
-      SELECT id, title, artist, description, cover_url, created_at
+      SELECT *
       FROM songs WHERE approved = 1
         AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id)
       ORDER BY rowid DESC LIMIT 10000
@@ -9274,6 +9295,21 @@ async function songSharePreview(request, env, url) {
   }
   if (!song) return new Response(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, follow" } });
 
+  let relatedSongs = [];
+  try {
+    const related = await env.DB.prepare(`
+      SELECT id, title, artist, artist_id, description, cover_url, created_at
+      FROM songs
+      WHERE approved = 1 AND id <> ?
+        AND (CAST(artist_id AS TEXT) = ? OR lower(trim(COALESCE(artist,''))) = lower(trim(?)))
+        AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type='song' AND cr.content_id=songs.id)
+      ORDER BY rowid DESC LIMIT 6
+    `).bind(String(song.id), String(song.artist_id || ''), String(song.artist || '')).all();
+    relatedSongs = related.results || [];
+  } catch (relatedError) {
+    console.error("Related songs lookup failed:", relatedError?.message || relatedError);
+  }
+
   const assetResponse = await fetchVercelSiteShell(request, url);
   if (!assetResponse.ok) return new Response("NileSoniq website temporarily unavailable", { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
@@ -9281,20 +9317,37 @@ async function songSharePreview(request, env, url) {
   const artistName = String(song.artist || "Unknown artist").trim();
   const title = `${songTitle} by ${artistName} | NileSoniq`;
   const songDescription = String(song.description || "").replace(/\s+/g, " ").trim();
-  const songIsIndexable = hasUsefulPublicText(songDescription, 16, 100);
+  const songIsIndexable = hasUsefulPublicText(songDescription, 80, 400);
   const description = (songDescription || `Listen to ${songTitle} by ${artistName} on NileSoniq. Discover and support music from Uganda and across Africa.`).slice(0, 155);
   const image = absolutePublicImage(song.cover_url);
+  const audioUrl = String(song.audio_url || song.file_url || "").trim();
+  const producer = String(song.producer || "").trim();
+  const genre = String(song.genre || "").trim();
+  const location = String(song.location || "").trim();
+  const lyrics = String(song.lyrics || song.lyrics_text || song.song_lyrics || "").trim();
+  const lyricsConfirmed = song.terms_accepted === 1 || song.terms_accepted === true ||
+    song.lyrics_owned === 1 || song.lyrics_owned === true || song.lyrics_rights_confirmed === 1 || song.lyrics_rights_confirmed === true;
   const canonical = `https://nilesoniq.com/song/${songSlugForShare(song)}`;
+  const relatedHtml = relatedSongs.map(item => {
+    const relatedTitle = String(item.title || "Untitled song");
+    return `<li class="ns-seo-related-item"><a href="/song/${htmlEscape(songSlugForShare(item))}"><img src="${htmlEscape(absolutePublicImage(item.cover_url))}" alt="${htmlEscape(relatedTitle)} cover art" loading="lazy"><span><strong>${htmlEscape(relatedTitle)}</strong><small>${htmlEscape(item.artist || artistName)}</small></span></a></li>`;
+  }).join("");
+  const metaRows = [["Producer", producer], ["Genre", genre], ["Location", location]].filter(item => item[1]);
   const songHtml = `<style>
+  body.ns-seo-detail-page>main{display:none!important}
   .ns-seo-song-page{max-width:1000px;margin:0 auto;padding:38px 20px 70px;color:#f5f5f5;font-family:Arial,sans-serif}
-  .ns-seo-song-card{display:grid;grid-template-columns:minmax(190px,320px) 1fr;gap:30px;align-items:center;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
+  .ns-seo-song-card{display:grid;grid-template-columns:minmax(190px,320px) 1fr;gap:30px;align-items:start;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
   .ns-seo-song-cover{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:15px;background:#242424}
   .ns-seo-song-page h1{margin:0 0 10px;color:#fff;font-size:clamp(28px,5vw,42px);line-height:1.15;overflow-wrap:anywhere}
   .ns-seo-song-artist{margin:0 0 18px;color:#ff8a35;font-size:18px;font-weight:700}
-  .ns-seo-song-description{margin:0;color:#ccc;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+  .ns-seo-song-description{margin:18px 0 0;color:#ccc;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+  .ns-seo-song-player{width:100%;margin:18px 0 8px}
+  .ns-seo-song-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.ns-seo-song-meta span{padding:8px 11px;background:#202020;border:1px solid #333;border-radius:9px;color:#ccc;font-size:13px}
   .ns-seo-song-breadcrumb{margin:0 0 18px;color:#999;font-size:14px}.ns-seo-song-breadcrumb a{color:#ff8a35;text-decoration:none}
+  .ns-seo-lyrics{margin-top:28px;padding:20px;background:#151515;border:1px solid #303030;border-radius:14px}.ns-seo-lyrics h2,.ns-seo-related h2{font-size:22px;margin:0 0 14px}.ns-seo-lyrics p{white-space:pre-wrap;line-height:1.8;color:#ccc}
+  .ns-seo-related{margin-top:34px}.ns-seo-related-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;list-style:none;padding:0}.ns-seo-related-item{background:#151515;border:1px solid #2b2b2b;border-radius:13px;overflow:hidden}.ns-seo-related-item a{display:flex;align-items:center;gap:12px;padding:11px;color:inherit;text-decoration:none}.ns-seo-related-item img{width:58px;height:58px;object-fit:cover;border-radius:9px}.ns-seo-related-item span{display:grid;gap:5px;min-width:0}.ns-seo-related-item small{color:#aaa}
   @media(max-width:650px){.ns-seo-song-page{padding:20px 13px 45px}.ns-seo-song-card{grid-template-columns:1fr;gap:20px;padding:18px}.ns-seo-song-cover{max-width:320px;margin:auto}}
-  </style><main class="ns-seo-song-page"><nav class="ns-seo-song-breadcrumb"><a href="/">NileSoniq</a> / <a href="/songs">Songs</a> / ${htmlEscape(songTitle)}</nav><article class="ns-seo-song-card"><img class="ns-seo-song-cover" src="${htmlEscape(image)}" alt="${htmlEscape(songTitle)} by ${htmlEscape(artistName)} cover art" fetchpriority="high"><div><h1>${htmlEscape(songTitle)}</h1><p class="ns-seo-song-artist">${htmlEscape(artistName)}</p><p class="ns-seo-song-description">${htmlEscape(songDescription || `Listen to ${songTitle} by ${artistName} on NileSoniq.`)}</p><p><a href="/artist/${artistSlugForShare(artistName)}" style="color:#ff8a35;font-weight:700">View artist profile</a></p></div></article></main>`;
+  </style><main class="ns-seo-song-page"><nav class="ns-seo-song-breadcrumb"><a href="/">NileSoniq</a> / <a href="/songs">Songs</a> / ${htmlEscape(songTitle)}</nav><article class="ns-seo-song-card"><img class="ns-seo-song-cover" src="${htmlEscape(image)}" alt="${htmlEscape(songTitle)} by ${htmlEscape(artistName)} cover art" fetchpriority="high"><div><h1>${htmlEscape(songTitle)}</h1><p class="ns-seo-song-artist"><a href="/artist/${artistSlugForShare(artistName)}" style="color:inherit;text-decoration:none">${htmlEscape(artistName)}</a></p>${audioUrl ? `<audio class="ns-seo-song-player" controls preload="none"><source src="${htmlEscape(audioUrl)}">Your browser does not support audio playback.</audio>` : ""}<p class="ns-seo-song-description">${htmlEscape(songDescription)}</p>${metaRows.length ? `<div class="ns-seo-song-meta">${metaRows.map(([label,value]) => `<span><strong>${htmlEscape(label)}:</strong> ${htmlEscape(value)}</span>`).join("")}</div>` : ""}</div></article>${lyrics && lyricsConfirmed ? `<section class="ns-seo-lyrics"><h2>Lyrics</h2><p>${htmlEscape(lyrics)}</p></section>` : ""}${relatedHtml ? `<section class="ns-seo-related"><h2>More songs by ${htmlEscape(artistName)}</h2><ul class="ns-seo-related-list">${relatedHtml}</ul></section>` : ""}</main>`;
   const tags = [
     `<title>${htmlEscape(title)}</title>`,
     `<meta name="description" content="${htmlEscape(description)}">`,
@@ -9314,7 +9367,7 @@ async function songSharePreview(request, env, url) {
     `<meta name="twitter:image" content="${htmlEscape(image)}">`,
     `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"byArtist":{"@type":"Person","name":artistName,"url":`https://nilesoniq.com/artist/${artistSlugForShare(artistName)}`}}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
-  const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1>${songHtml}`);
+  const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1 class="ns-seo-detail-page">${songHtml}`);
   return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Robots-Tag": songIsIndexable ? "index, follow" : "noindex, follow" } });
 }
 
