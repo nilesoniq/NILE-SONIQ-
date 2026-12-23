@@ -94,6 +94,112 @@ function error(message, status = 400) {
 // Temporary, explicitly labelled CEO test credits are stored separately from
 // public song plays and the real artist earnings ledger. They can affect only
 // the account's available-balance and withdrawal-limit calculations.
+// NileSoniq AI screening metadata. This is evidence and an audit trail only;
+// it deliberately does not modify artist earnings, payouts, or approval status.
+async function ensureSongAiReviewSchema(env) {
+  const columns = [
+    ["ai_audio_declaration", "TEXT NOT NULL DEFAULT 'not_declared'"],
+    ["ai_artwork_declaration", "TEXT NOT NULL DEFAULT 'not_declared'"],
+    ["ai_training_consent", "INTEGER NOT NULL DEFAULT 0"],
+    ["ai_screening_status", "TEXT NOT NULL DEFAULT 'not_run'"],
+    ["ai_audio_verdict", "TEXT"],
+    ["ai_audio_probability", "REAL"],
+    ["ai_artwork_verdict", "TEXT"],
+    ["ai_artwork_probability", "REAL"],
+    ["ai_screening_report_json", "TEXT"],
+    ["ai_screened_at", "TEXT"],
+    ["ai_admin_audio_classification", "TEXT NOT NULL DEFAULT 'unreviewed'"],
+    ["ai_admin_artwork_classification", "TEXT NOT NULL DEFAULT 'unreviewed'"],
+    ["ai_admin_note", "TEXT"],
+    ["ai_admin_reviewed_by", "TEXT"],
+    ["ai_admin_reviewed_at", "TEXT"],
+    ["ai_artist_dispute_reason", "TEXT"],
+    ["ai_artist_dispute_status", "TEXT NOT NULL DEFAULT 'none'"],
+    ["ai_policy_version", "TEXT NOT NULL DEFAULT 'legacy'"]
+  ];
+  const info = await env.DB.prepare("PRAGMA table_info(songs)").all();
+  const existing = new Set((info.results || []).map(row => String(row.name)));
+  if (!existing.size) throw new Error("The songs table is unavailable for AI review setup.");
+  for (const [name, definition] of columns) {
+    if (existing.has(name)) continue;
+    try {
+      await env.DB.prepare(`ALTER TABLE songs ADD COLUMN ${name} ${definition}`).run();
+    } catch (e) {
+      // Another request may have completed the same first-use migration.
+      if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
+    }
+  }
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS song_ai_review_events (
+    id TEXT PRIMARY KEY, song_id TEXT NOT NULL, actor_user_id TEXT,
+    actor_role TEXT NOT NULL, event_type TEXT NOT NULL, event_json TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_song_ai_review_events_song
+    ON song_ai_review_events(song_id, created_at)`).run();
+}
+
+function aiVerdictFromProbability(value) {
+  const score = Number(value);
+  if (!Number.isFinite(score)) return "uncertain";
+  if (score >= 0.65) return "ai_likely";
+  if (score <= 0.35) return "human_likely";
+  return "uncertain";
+}
+
+async function runNileSoniqAiScreening(env, song, origin) {
+  await ensureSongAiReviewSchema(env);
+  const songId = String(song?.id || "");
+  if (!songId) throw new Error("Song ID is required for AI screening.");
+  const detectorUrl = String(env.NILESONIQ_AI_DETECTOR_URL || "").trim().replace(/\/$/, "");
+  const detectorToken = String(env.NILESONIQ_AI_DETECTOR_TOKEN || "").trim();
+  if (!detectorUrl || !detectorToken) {
+    await env.DB.prepare(`UPDATE songs SET ai_screening_status='awaiting_detector_setup' WHERE id=?`).bind(songId).run();
+    return { status: "awaiting_detector_setup", message: "The NileSoniq open-source detector service is not connected yet." };
+  }
+  const audioPath = String(song.audio_url || song.file_url || "").trim();
+  const artworkPath = String(song.cover_url || "").trim();
+  if (!audioPath || !artworkPath) {
+    await env.DB.prepare(`UPDATE songs SET ai_screening_status='incomplete_files' WHERE id=?`).bind(songId).run();
+    return { status: "incomplete_files", message: "Audio or cover artwork is missing." };
+  }
+  const audioUrl = new URL(audioPath, origin).toString();
+  const artworkUrl = new URL(artworkPath, origin).toString();
+  await env.DB.prepare(`UPDATE songs SET ai_screening_status='processing' WHERE id=?`).bind(songId).run();
+  try {
+    const response = await fetch(`${detectorUrl}/screen`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${detectorToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ song_id: songId, audio_url: audioUrl, artwork_url: artworkUrl })
+    });
+    const report = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(report.error || `Detector service returned HTTP ${response.status}.`);
+    const audioScore = Number(report.audio?.ai_probability);
+    const artworkScore = Number(report.artwork?.ai_probability);
+    const audioVerdict = String(report.audio?.verdict || aiVerdictFromProbability(audioScore)).slice(0, 40);
+    const artworkVerdict = String(report.artwork?.verdict || aiVerdictFromProbability(artworkScore)).slice(0, 40);
+    await env.DB.prepare(`UPDATE songs SET
+      ai_screening_status='completed', ai_audio_verdict=?, ai_audio_probability=?,
+      ai_artwork_verdict=?, ai_artwork_probability=?, ai_screening_report_json=?,
+      ai_screened_at=datetime('now') WHERE id=?`).bind(
+        audioVerdict, Number.isFinite(audioScore) ? audioScore : null,
+        artworkVerdict, Number.isFinite(artworkScore) ? artworkScore : null,
+        JSON.stringify(report).slice(0, 30000), songId
+      ).run();
+    await env.DB.prepare(`INSERT INTO song_ai_review_events
+      (id,song_id,actor_user_id,actor_role,event_type,event_json)
+      VALUES(?,?,NULL,'system','automated_screening_completed',?)`).bind(
+        crypto.randomUUID(), songId, JSON.stringify({ audio_verdict: audioVerdict, audio_probability: audioScore, artwork_verdict: artworkVerdict, artwork_probability: artworkScore, model: report.model || "NileSoniq open-source models" })
+      ).run();
+    return { status: "completed", report };
+  } catch (e) {
+    console.error("NileSoniq AI screening failed:", e?.message || e);
+    await env.DB.prepare(`UPDATE songs SET ai_screening_status='failed', ai_screening_report_json=? WHERE id=?`).bind(
+      JSON.stringify({ error: String(e?.message || "Screening failed").slice(0, 500) }), songId
+    ).run();
+    return { status: "failed", error: String(e?.message || "Screening failed") };
+  }
+}
+
 async function ensureArtistTestAdjustmentsTable(env) {
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS artist_test_adjustments (
@@ -283,7 +389,7 @@ async function ensureFounderOperatingExpensesSchema(env) {
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_founder_operating_expenses_date ON founder_operating_expenses(incurred_on, created_at)`).run();
 }
 
-async function founderArtistManagementRoute(request, env, path) {
+async function founderArtistManagementRoute(request, env, path, ctx) {
   const user = await currentUser(request, env);
   if (!user) return error('Authentication required', 401);
   const admin = await getAdmin(env, user);
@@ -407,6 +513,10 @@ async function founderArtistManagementRoute(request, env, path) {
           String(body.release_date || '').slice(0, 30) || null, String(body.producer || '').slice(0, 160) || null,
           String(body.featured_artists || '').slice(0, 300) || null, String(body.label || '').slice(0, 160) || null,
           String(body.location || artist.location || '').slice(0, 120) || null, 1, new Date().toISOString()).run();
+      const audioDeclaration = ["human_created", "ai_assisted", "fully_ai_generated", "not_sure"].includes(String(body.ai_audio_declaration || "")) ? String(body.ai_audio_declaration) : "not_declared";
+      const artworkDeclaration = ["human_created", "ai_generated", "not_sure"].includes(String(body.ai_artwork_declaration || "")) ? String(body.ai_artwork_declaration) : "not_declared";
+      await env.DB.prepare(`UPDATE songs SET ai_audio_declaration=?,ai_artwork_declaration=?,ai_training_consent=0,ai_policy_version='nilesoniq-ai-2026-12-v1',ai_screening_status='queued' WHERE id=?`).bind(audioDeclaration, artworkDeclaration, songId).run();
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(runNileSoniqAiScreening(env, { id: songId, audio_url: audio, file_url: audio, cover_url: cover }, new URL(request.url).origin));
       await env.DB.prepare(`INSERT INTO admin_audit_log(id,actor_admin_id,target_admin_id,action,details_json) VALUES(?,?,NULL,'founder_song_submitted_for_artist',?)`)
         .bind(crypto.randomUUID(), admin.id, JSON.stringify({ song_id: songId, artist_id: artist.id, artist_user_id: artist.user_id, title })).run();
       return json({ success: true, song: { id: songId, title, status: 'Under review' }, message: 'Song submitted for admin approval.' }, 201);
@@ -1920,7 +2030,7 @@ async function completePaidLabelPayment(env, reference, status, transactionId, a
   }
 }
 
-async function labelRoute(request, env, path) {
+async function labelRoute(request, env, path, ctx) {
   await ensureLabelSchema(env);
   const user=await currentUser(request,env);
   if (!user) return error('Authentication required',401);
@@ -2004,6 +2114,10 @@ async function labelRoute(request, env, path) {
       const songId=crypto.randomUUID();
       await env.DB.prepare(`INSERT INTO songs (id,title,artist,artist_id,file_url,audio_url,cover_url,description,genre,release_date,producer,featured_artists,label,location,terms_accepted,terms_accepted_at,plays,likes,approved,review_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0,'pending')`)
         .bind(songId,title,membership.name||'Artist',artistUserId,audio,audio,cover,description,genre,String(body.release_date||'').slice(0,30)||null,String(body.producer||'').slice(0,160)||null,String(body.featured_artists||'').slice(0,300)||null,label.name,String(body.location||membership.location||'').slice(0,120)||null,1,new Date().toISOString()).run();
+      const audioDeclaration = ["human_created", "ai_assisted", "fully_ai_generated", "not_sure"].includes(String(body.ai_audio_declaration || "")) ? String(body.ai_audio_declaration) : "not_declared";
+      const artworkDeclaration = ["human_created", "ai_generated", "not_sure"].includes(String(body.ai_artwork_declaration || "")) ? String(body.ai_artwork_declaration) : "not_declared";
+      await env.DB.prepare(`UPDATE songs SET ai_audio_declaration=?,ai_artwork_declaration=?,ai_training_consent=0,ai_policy_version='nilesoniq-ai-2026-12-v1',ai_screening_status='queued' WHERE id=?`).bind(audioDeclaration, artworkDeclaration, songId).run();
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(runNileSoniqAiScreening(env, { id: songId, audio_url: audio, file_url: audio, cover_url: cover }, new URL(request.url).origin));
       return json({success:true,song:{id:songId,title,approved:0,status:'Under review'},message:'Song submitted for admin approval.'},201);
     }
     return error('Method not allowed',405);
@@ -3326,7 +3440,7 @@ async function ensureNewsViewsColumn(env) {
   }
 }
 
-async function dbRoute(request, env, path) {
+async function dbRoute(request, env, path, ctx) {
   const table = path.split("/")[3];
 
   if (!safeIdentifier(table) || !APP_TABLES.has(table)) {
@@ -3335,6 +3449,10 @@ async function dbRoute(request, env, path) {
 
   const method = request.method;
   const url = new URL(request.url);
+  if (table === "songs") {
+    try { await ensureSongAiReviewSchema(env); }
+    catch (e) { console.error("Song AI review schema setup failed:", e?.message || e); return error("Song review database is temporarily unavailable", 503); }
+  }
   const user = await currentUser(request, env);
   const admin = user ? await getAdmin(env, user) : null;
   const isAdmin = Boolean(admin);
@@ -3755,7 +3873,10 @@ async function dbRoute(request, env, path) {
             "plays",
             "likes",
             "approved",
-            "review_status"
+            "review_status",
+            "ai_audio_declaration",
+            "ai_artwork_declaration",
+            "ai_training_consent"
           ]);
 
           if (keys.some(k => !allowed.has(k))) {
@@ -3792,6 +3913,8 @@ async function dbRoute(request, env, path) {
           }
 
           // Ignore client-supplied approval, play and like counts.
+          const audioDeclaration = ["human_created", "ai_assisted", "fully_ai_generated", "not_sure"].includes(String(row.ai_audio_declaration || "")) ? String(row.ai_audio_declaration) : "not_declared";
+          const artworkDeclaration = ["human_created", "ai_generated", "not_sure"].includes(String(row.ai_artwork_declaration || "")) ? String(row.ai_artwork_declaration) : "not_declared";
           const safeRow = {
             ...row,
             id: requestedSongId || crypto.randomUUID(),
@@ -3803,6 +3926,11 @@ async function dbRoute(request, env, path) {
                   new Date().toISOString()
                 )
               : null,
+            ai_audio_declaration: audioDeclaration,
+            ai_artwork_declaration: artworkDeclaration,
+            ai_training_consent: row.ai_training_consent === true || row.ai_training_consent === 1 || row.ai_training_consent === "1" ? 1 : 0,
+            ai_screening_status: "queued",
+            ai_policy_version: "nilesoniq-ai-2026-12-v1",
             plays: 0,
             likes: 0,
             approved: 0,
@@ -3891,10 +4019,16 @@ async function dbRoute(request, env, path) {
             );
           }
 
-          output.push(await env.DB.prepare(
+          const insertedSong = await env.DB.prepare(
             "SELECT * FROM songs WHERE id = ? LIMIT 1"
-          ).bind(safeRow.id).first());
-
+          ).bind(safeRow.id).first();
+          output.push(insertedSong);
+          if (ctx && typeof ctx.waitUntil === "function") {
+            ctx.waitUntil(runNileSoniqAiScreening(env, insertedSong || safeRow, url.origin));
+          } else {
+            // Fallback for test harnesses without an execution context.
+            await runNileSoniqAiScreening(env, insertedSong || safeRow, url.origin);
+          }
           continue;
         }
 
@@ -5621,8 +5755,60 @@ async function adminRoute(request, env, path) {
     return response;
   }
 
+  if (path === "/api/admin/ai-training/export" && request.method === "GET") {
+    if (!superAdmin) return error("Super Admin access required for training-data export.", 403);
+    await ensureSongAiReviewSchema(env);
+    const result = await env.DB.prepare(`SELECT id,title,artist,artist_id,audio_url,file_url,cover_url,
+      ai_audio_declaration,ai_artwork_declaration,ai_admin_audio_classification,
+      ai_admin_artwork_classification,ai_screening_report_json,ai_screened_at,ai_admin_reviewed_at
+      FROM songs WHERE ai_training_consent=1
+      AND ai_admin_audio_classification IN ('human_created','fully_ai_generated')
+      AND ai_admin_artwork_classification IN ('human_created','ai_generated')
+      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 5000`).all();
+    await writeAdminAudit(env, admin.id, "admin_ai_training_dataset_exported", { rows: (result.results || []).length, consent_required: true });
+    return json({ success: true, data: result.results || [], count: (result.results || []).length, notice: "Only uploads with artist training consent and completed human classifications are included." });
+  }
+
+  const aiReviewMatch = path.match(/^\/api\/admin\/songs\/([^/]+)\/ai-review$/);
+  if (aiReviewMatch && request.method === "POST") {
+    if (!adminHasRank(admin, "admin")) return error("Admin rank or higher is required to review songs.", 403);
+    await ensureSongAiReviewSchema(env);
+    const songId = decodeURIComponent(aiReviewMatch[1]);
+    const body = await readBody(request);
+    const audioClass = String(body.audio_classification || "").toLowerCase();
+    const artworkClass = String(body.artwork_classification || "").toLowerCase();
+    const allowedAudio = ["human_created", "ai_assisted", "fully_ai_generated", "uncertain"];
+    const allowedArtwork = ["human_created", "ai_generated", "uncertain"];
+    if (!allowedAudio.includes(audioClass) || !allowedArtwork.includes(artworkClass)) {
+      return error("Choose a valid human classification for both audio and artwork.", 422);
+    }
+    const song = await env.DB.prepare("SELECT id,ai_admin_audio_classification,ai_admin_artwork_classification FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+    if (!song) return error("Song not found", 404);
+    const note = String(body.note || "").trim().slice(0, 1000);
+    const decision = { audio_classification: audioClass, artwork_classification: artworkClass, note };
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE songs SET ai_admin_audio_classification=?,ai_admin_artwork_classification=?,ai_admin_note=?,ai_admin_reviewed_by=?,ai_admin_reviewed_at=datetime('now'),ai_artist_dispute_status=CASE WHEN ai_artist_dispute_status='pending' THEN 'reviewed' ELSE ai_artist_dispute_status END WHERE id=?`).bind(audioClass, artworkClass, note || null, user.id, songId),
+      env.DB.prepare(`INSERT INTO song_ai_review_events(id,song_id,actor_user_id,actor_role,event_type,event_json) VALUES(?,?,?,'admin','human_classification_saved',?)`).bind(crypto.randomUUID(), songId, user.id, JSON.stringify({ previous_audio: song.ai_admin_audio_classification || "unreviewed", previous_artwork: song.ai_admin_artwork_classification || "unreviewed", ...decision }))
+    ]);
+    await writeAdminAudit(env, admin.id, "admin_song_ai_classification_saved", { song_id: songId, ...decision });
+    return json({ success: true, song_id: songId, audio_classification: audioClass, artwork_classification: artworkClass, reviewed_at: new Date().toISOString() });
+  }
+
+  const aiScreenMatch = path.match(/^\/api\/admin\/songs\/([^/]+)\/ai-screening$/);
+  if (aiScreenMatch && request.method === "POST") {
+    if (!adminHasRank(admin, "admin")) return error("Admin rank or higher is required to run AI screening.", 403);
+    await ensureSongAiReviewSchema(env);
+    const songId = decodeURIComponent(aiScreenMatch[1]);
+    const song = await env.DB.prepare("SELECT * FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+    if (!song) return error("Song not found", 404);
+    const result = await runNileSoniqAiScreening(env, song, new URL(request.url).origin);
+    const updated = await env.DB.prepare("SELECT ai_screening_status,ai_audio_verdict,ai_audio_probability,ai_artwork_verdict,ai_artwork_probability,ai_screening_report_json,ai_screened_at FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+    return json({ success: result.status === "completed", result, screening: updated, error: result.error || null }, result.status === "failed" ? 502 : 200);
+  }
+
   if (request.method === "GET" && path === "/api/admin/songs") {
     if (!adminHasRank(admin, "admin")) return error("Admin rank or higher is required to review songs.", 403);
+    await ensureSongAiReviewSchema(env);
     try {
       const status = url.searchParams.get("status") || "pending";
       let result;
@@ -8780,11 +8966,36 @@ async function artistNotificationsRoute(request, env) {
   }
 }
 
+async function artistSongAiDisputeRoute(request, env, path) {
+  if (request.method !== "POST") return error("Method not allowed", 405);
+  const user = await currentUser(request, env);
+  if (!user) return error("Authentication required", 401);
+  await ensureSongAiReviewSchema(env);
+  const match = path.match(/^\/api\/artist\/songs\/([^/]+)\/ai-dispute$/);
+  if (!match) return error("AI review request not found", 404);
+  const songId = decodeURIComponent(match[1]);
+  const body = await readBody(request);
+  const reason = String(body.reason || "").trim().slice(0, 1500);
+  if (reason.length < 12) return error("Please explain why you believe the AI classification is incorrect (at least 12 characters).", 422);
+  const song = await env.DB.prepare("SELECT id,artist_id,ai_admin_audio_classification,ai_admin_artwork_classification FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+  if (!song) return error("Song not found", 404);
+  if (String(song.artist_id) !== String(user.id)) return error("You can only request a review for your own song.", 403);
+  if ((song.ai_admin_audio_classification || "unreviewed") === "unreviewed" && (song.ai_admin_artwork_classification || "unreviewed") === "unreviewed") {
+    return error("An admin classification has not been saved for this song yet.", 409);
+  }
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE songs SET ai_artist_dispute_reason=?,ai_artist_dispute_status='pending' WHERE id=?`).bind(reason, songId),
+    env.DB.prepare(`INSERT INTO song_ai_review_events(id,song_id,actor_user_id,actor_role,event_type,event_json) VALUES(?,?,?,'artist','artist_dispute_requested',?)`).bind(crypto.randomUUID(), songId, user.id, JSON.stringify({ reason }))
+  ]);
+  return json({ success: true, message: "Your AI classification review request has been sent to the admin team." });
+}
+
 async function artistDashboardRoute(request, env) {
   const user = await currentUser(request, env);
   if (!user) return error("Authentication required", 401);
   if (request.method !== "GET") return error("Method not allowed", 405);
   try {
+    await ensureSongAiReviewSchema(env);
     const artist = await env.DB.prepare(
       "SELECT id FROM artists WHERE user_id = ? LIMIT 1"
     ).bind(user.id).first().catch(() => null);
@@ -9826,7 +10037,7 @@ export default {
       processCampaignTemplateTestTrigger(env)
     ]));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -9846,6 +10057,8 @@ export default {
         response = await artistNotificationsRoute(request, env);
       } else if (path === "/api/artist/dashboard") {
         response = await artistDashboardRoute(request, env);
+      } else if (path.startsWith("/api/artist/songs/") && path.endsWith("/ai-dispute")) {
+        response = await artistSongAiDisputeRoute(request, env, path);
       } else if (path === "/api/artist/posts") {
         response = await artistPostsRoute(request, env);
       } else if (path === "/api/artist/messages") {
@@ -9864,7 +10077,8 @@ export default {
       } else if (path === "/api/label/signup") {
         response = await labelSignupRoute(request, env);
       } else if (path.startsWith("/api/label/")) {
-        response = await labelRoute(request, env, path);
+        await ensureSongAiReviewSchema(env);
+        response = await labelRoute(request, env, path, ctx);
       } else if (path === "/api/support/chat" || path === "/api/support/assistant-feedback") {
         response = await supportChatPublicRoute(request, env);
       } else if (path === "/api/admin/support/chats" || path.startsWith("/api/admin/support/chats/") ||
@@ -9879,11 +10093,12 @@ export default {
       } else if (path.startsWith("/api/auth/")) {
         response = await authRoute(request, env, path);
       } else if (path.startsWith("/api/db/")) {
-        response = await dbRoute(request, env, path);
+        response = await dbRoute(request, env, path, ctx);
       } else if (path === "/api/admin/referrals" || path.startsWith("/api/admin/referrals/")) {
         response = await adminReferralRoute(request, env, path);
       } else if (path === "/api/admin/founder/artists" || path.startsWith("/api/admin/founder/artists/")) {
-        response = await founderArtistManagementRoute(request, env, path);
+        await ensureSongAiReviewSchema(env);
+        response = await founderArtistManagementRoute(request, env, path, ctx);
       } else if (
         path === "/api/admins" ||
         path.startsWith("/api/admins/") ||
@@ -9892,6 +10107,7 @@ export default {
         path === "/api/admin/withdrawals" ||
         path.startsWith("/api/admin/withdrawals/") ||
         path === "/api/admin/analytics" ||
+        path === "/api/admin/ai-training/export" ||
         path === "/api/admin/email-campaign-template-tests/run" ||
         path === "/api/admin/ads" ||
         path === "/api/admin/copyright-removals" ||
