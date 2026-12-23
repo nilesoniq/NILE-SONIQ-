@@ -3783,6 +3783,35 @@ placeholder="Artist/song location">
 </div>
 
 <div class="field" style="grid-column:1/-1;">
+<label for="songAiAudioDeclaration">AI use in the music audio</label>
+<select id="songAiAudioDeclaration" required>
+  <option value="" selected disabled>Select the closest description</option>
+  <option value="human_created">Human-created audio (no AI-generated music)</option>
+  <option value="ai_assisted">Human-created audio with AI assistance (for example, mastering or editing)</option>
+  <option value="fully_ai_generated">Fully AI-generated music/audio</option>
+  <option value="not_sure">I am not sure</option>
+</select>
+<p style="color:#777;font-size:12px;margin:6px 0 0;">AI assistance does not automatically mean the music is fully AI-generated.</p>
+</div>
+
+<div class="field" style="grid-column:1/-1;">
+<label for="songAiArtworkDeclaration">AI use in the cover artwork</label>
+<select id="songAiArtworkDeclaration" required>
+  <option value="" selected disabled>Select the closest description</option>
+  <option value="human_created">Human-created artwork / photograph</option>
+  <option value="ai_generated">AI-generated artwork</option>
+  <option value="not_sure">I am not sure</option>
+</select>
+</div>
+
+<div class="field" style="grid-column:1/-1;">
+<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;line-height:1.5;">
+<input id="songAiTrainingConsent" type="checkbox" style="margin-top:4px;width:18px;height:18px;flex:0 0 auto;">
+<span>Optional: I allow NileSoniq to use this upload and its confirmed review label to improve our AI screening models.</span>
+</label>
+</div>
+
+<div class="field" style="grid-column:1/-1;">
 
 <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;line-height:1.5;">
 
@@ -4190,6 +4219,8 @@ Banner Ads
         <div class="field"><label for="founderSongProducer">Producer</label><input id="founderSongProducer"></div>
         <div class="field"><label for="founderSongFeatured">Featured artists</label><input id="founderSongFeatured"></div>
         <div class="field"><label for="founderSongLabel">Record label</label><input id="founderSongLabel"></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderSongAiAudio">AI use in music audio *</label><select id="founderSongAiAudio" required><option value="" selected disabled>Select declaration</option><option value="human_created">Human-created audio</option><option value="ai_assisted">Human-created with AI assistance</option><option value="fully_ai_generated">Fully AI-generated music/audio</option><option value="not_sure">Not sure</option></select></div>
+        <div class="field" style="grid-column:1/-1"><label for="founderSongAiArtwork">AI use in cover artwork *</label><select id="founderSongAiArtwork" required><option value="" selected disabled>Select declaration</option><option value="human_created">Human-created artwork / photograph</option><option value="ai_generated">AI-generated artwork</option><option value="not_sure">Not sure</option></select></div>
       </div>
       <label style="display:flex;gap:9px;align-items:flex-start;margin:12px 0;color:#ccc"><input id="founderSongPermission" type="checkbox" style="width:18px;height:18px"> I confirm the artist has authorised this upload and distribution of the song.</label>
       <button class="btn btn-orange" type="button" id="founderSongUploadButton" onclick="uploadSongForFounderArtist()">Upload song for artist</button>
@@ -6617,6 +6648,8 @@ async function openLabelArtistWorkspace(artistId,artistName){
           <div class="field"><label>Producer</label><input id="labelSongProducer" maxlength="160"></div>
           <div class="field"><label>Featured artists</label><input id="labelSongFeatured" maxlength="300"></div>
           <div class="field"><label>Song location</label><input id="labelSongLocation" maxlength="120" value="${escapeAttribute(artist.location||'')}"></div>
+          <div class="field full"><label for="labelSongAiAudio">AI use in music audio *</label><select id="labelSongAiAudio" required><option value="" selected disabled>Select declaration</option><option value="human_created">Human-created audio</option><option value="ai_assisted">Human-created with AI assistance</option><option value="fully_ai_generated">Fully AI-generated music/audio</option><option value="not_sure">Not sure</option></select></div>
+          <div class="field full"><label for="labelSongAiArtwork">AI use in cover artwork *</label><select id="labelSongAiArtwork" required><option value="" selected disabled>Select declaration</option><option value="human_created">Human-created artwork / photograph</option><option value="ai_generated">AI-generated artwork</option><option value="not_sure">Not sure</option></select></div>
           <div class="field full"><label style="display:flex;gap:8px;align-items:flex-start;"><input id="labelSongTerms" type="checkbox" style="width:18px;height:18px;flex:0 0 auto;"> <span>I confirm that the Label has the necessary rights or permission to upload and publish this song under this artist's account.</span></label></div>
         </div>
         <button id="labelSongUploadButton" class="btn btn-orange" type="button" onclick="uploadLabelArtistSong()">Upload Song for Artist</button>
@@ -6675,7 +6708,9 @@ async function uploadLabelArtistSong(){
   const title=document.getElementById('labelSongTitle').value.trim();
   const description=document.getElementById('labelSongDescription').value.trim();
   const genre=document.getElementById('labelSongGenre').value.trim();
-  if(!title||!description||!genre||!audio||!cover||!document.getElementById('labelSongTerms').checked){
+  const aiAudio=document.getElementById('labelSongAiAudio')?.value||'';
+  const aiArtwork=document.getElementById('labelSongAiArtwork')?.value||'';
+  if(!title||!description||!genre||!audio||!cover||!aiAudio||!aiArtwork||!document.getElementById('labelSongTerms').checked){
     showMessage(message,'Complete all required fields, select audio and artwork, and confirm distribution rights.','error');return;
   }
   if(audio.size>50*1024*1024||cover.size>5*1024*1024){showMessage(message,'Audio must be 50 MB or less and artwork must be 5 MB or less.','error');return;}
@@ -6690,13 +6725,16 @@ async function uploadLabelArtistSong(){
       release_date:document.getElementById('labelSongReleaseDate').value,
       producer:document.getElementById('labelSongProducer').value.trim(),
       featured_artists:document.getElementById('labelSongFeatured').value.trim(),
-      location:document.getElementById('labelSongLocation').value.trim()
+      location:document.getElementById('labelSongLocation').value.trim(),
+      ai_audio_declaration:aiAudio,
+      ai_artwork_declaration:aiArtwork
     };
     const response=await fetch(`/api/label/artists/${encodeURIComponent(current.id)}/songs`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Song submission failed.');
     showMessage(message,data.message||'Song submitted for admin approval.','success');
     ['labelSongTitle','labelSongDescription','labelSongGenre','labelSongAudio','labelSongCover','labelSongReleaseDate','labelSongProducer','labelSongFeatured'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
     document.getElementById('labelSongTerms').checked=false;
+    document.getElementById('labelSongAiAudio').value='';document.getElementById('labelSongAiArtwork').value='';
     await openLabelArtistWorkspace(current.id,current.artist.name);
   }catch(e){showMessage(message,nileFriendlyError(e,'Could not upload the song. Please try again.'),'error');}
   finally{if(button){button.disabled=false;button.textContent='Upload Song for Artist';}}
@@ -7357,6 +7395,10 @@ async function uploadSong(){
       .value
       .trim();
 
+  const aiAudioDeclaration = document.getElementById("songAiAudioDeclaration")?.value || "";
+  const aiArtworkDeclaration = document.getElementById("songAiArtworkDeclaration")?.value || "";
+  const aiTrainingConsent = Boolean(document.getElementById("songAiTrainingConsent")?.checked);
+
   const songTermsAccepted =
     document
       .getElementById("songTermsAccepted")
@@ -7423,6 +7465,11 @@ async function uploadSong(){
 
   if(!songGenre){
     showMessage("uploadMessage","Please enter the song genre before uploading.","error");
+    return;
+  }
+
+  if(!aiAudioDeclaration || !aiArtworkDeclaration){
+    showMessage("uploadMessage","Please declare whether AI was used in the music audio and cover artwork.","error");
     return;
   }
 
@@ -7587,6 +7634,10 @@ async function uploadSong(){
 
         terms_accepted_at:songTermsAccepted ? new Date().toISOString() : null,
 
+        ai_audio_declaration:aiAudioDeclaration,
+        ai_artwork_declaration:aiArtworkDeclaration,
+        ai_training_consent:aiTrainingConsent,
+
         plays:0,
 
         likes:0,
@@ -7673,6 +7724,9 @@ async function uploadSong(){
     document.getElementById(
       "songTermsAccepted"
     ).checked = false;
+    document.getElementById("songAiAudioDeclaration").value = "";
+    document.getElementById("songAiArtworkDeclaration").value = "";
+    document.getElementById("songAiTrainingConsent").checked = false;
 
 
     await loadMySongs();
@@ -10611,6 +10665,22 @@ function changeArtistsPage(direction){
    MY SONGS
 ========================================================= */
 
+async function requestSongAiReview(songId){
+  const reason=prompt("Explain why you believe the AI audio or artwork classification is incorrect (at least 12 characters):");
+  if(reason===null)return;
+  if(reason.trim().length<12){alert("Please provide a little more detail (at least 12 characters).");return;}
+  try{
+    const response=await fetch(`/api/artist/songs/${encodeURIComponent(songId)}/ai-dispute`,{
+      method:"POST",credentials:"include",headers:{"Content-Type":"application/json","Accept":"application/json"},
+      body:JSON.stringify({reason:reason.trim()}),cache:"no-store"
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok || result.success!==true)throw new Error(result.error||"Could not send the review request.");
+    alert(result.message||"Your review request has been sent.");
+    await loadMySongs();
+  }catch(error){alert(error.message||"Could not send the review request.");}
+}
+
 async function loadMySongs(){
   if(!currentUser) return;
 
@@ -10652,7 +10722,9 @@ async function loadMySongs(){
             <td>${escapeHtml(song.title || "Untitled")}</td>
             <td>${formatNumber(song.plays || 0)}</td>
             <td>${formatNumber(song.downloads || 0)}</td>
-            <td><span class="status ${approved ? "approved" : "pending"}">${status}</span></td>
+            <td><span class="status ${approved ? "approved" : "pending"}">${status}</span>
+              ${((song.ai_admin_audio_classification && song.ai_admin_audio_classification!=="unreviewed") || (song.ai_admin_artwork_classification && song.ai_admin_artwork_classification!=="unreviewed")) ? `<div style="margin-top:6px;">${song.ai_artist_dispute_status==="pending" ? `<small style="color:#d8a34a;">AI review requested</small>` : `<button class="btn btn-orange" type="button" onclick="requestSongAiReview('${escapeAttribute(song.id)}')">Request AI review</button>`}</div>` : ""}
+            </td>
           </tr>
         `;
       }).join("");
@@ -12276,6 +12348,42 @@ async function previewAdminSong(songId){
           </div>
         </div>
 
+        <div style="margin-top:18px;padding:14px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);">
+          <h3 style="margin:0 0 10px;">NileSoniq AI screening report</h3>
+          <p><strong>Artist audio declaration:</strong> ${escapeHtml(song.ai_audio_declaration || "not_declared")}</p>
+          <p><strong>Artwork declaration:</strong> ${escapeHtml(song.ai_artwork_declaration || "not_declared")}</p>
+          <p><strong>Screening status:</strong> ${escapeHtml(song.ai_screening_status || "not_run")}</p>
+          <p><strong>Audio result:</strong> ${escapeHtml(song.ai_audio_verdict || "Not screened")} ${song.ai_audio_probability != null ? `(${Math.round(Number(song.ai_audio_probability)*100)}% AI likelihood)` : ""}</p>
+          <p><strong>Artwork result:</strong> ${escapeHtml(song.ai_artwork_verdict || "Not screened")} ${song.ai_artwork_probability != null ? `(${Math.round(Number(song.ai_artwork_probability)*100)}% AI likelihood)` : ""}</p>
+          <p style="color:#aaa;font-size:12px;line-height:1.5;">Automated results are estimates, not proof. They do not approve/reject a song and do not change earnings.</p>
+          ${song.ai_screening_report_json ? `<details style="margin:8px 0;"><summary style="cursor:pointer;">View model details</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;color:#bbb;font-size:11px;">${escapeHtml(song.ai_screening_report_json)}</pre></details>` : ""}
+          <button class="btn btn-orange" type="button" onclick="runAdminAiScreening('${escapeAttribute(song.id)}')">Run screening again</button>
+          <hr style="border-color:rgba(255,255,255,.12);margin:16px 0;">
+          <h3 style="margin:0 0 10px;">Human admin classification</h3>
+          <div class="field"><label for="aiAdminAudioClassification">Final audio classification</label>
+            <select id="aiAdminAudioClassification">
+              <option value="unreviewed" ${!song.ai_admin_audio_classification || song.ai_admin_audio_classification==="unreviewed" ? "selected" : ""}>Not reviewed</option>
+              <option value="human_created" ${song.ai_admin_audio_classification==="human_created" ? "selected" : ""}>Human-created</option>
+              <option value="ai_assisted" ${song.ai_admin_audio_classification==="ai_assisted" ? "selected" : ""}>AI-assisted (not fully AI-generated)</option>
+              <option value="fully_ai_generated" ${song.ai_admin_audio_classification==="fully_ai_generated" ? "selected" : ""}>Fully AI-generated</option>
+              <option value="uncertain" ${song.ai_admin_audio_classification==="uncertain" ? "selected" : ""}>Uncertain / needs more evidence</option>
+            </select>
+          </div>
+          <div class="field"><label for="aiAdminArtworkClassification">Final artwork classification</label>
+            <select id="aiAdminArtworkClassification">
+              <option value="unreviewed" ${!song.ai_admin_artwork_classification || song.ai_admin_artwork_classification==="unreviewed" ? "selected" : ""}>Not reviewed</option>
+              <option value="human_created" ${song.ai_admin_artwork_classification==="human_created" ? "selected" : ""}>Human-created</option>
+              <option value="ai_generated" ${song.ai_admin_artwork_classification==="ai_generated" ? "selected" : ""}>AI-generated</option>
+              <option value="uncertain" ${song.ai_admin_artwork_classification==="uncertain" ? "selected" : ""}>Uncertain / needs more evidence</option>
+            </select>
+          </div>
+          <div class="field"><label for="aiAdminReviewNote">Admin notes / evidence</label><textarea id="aiAdminReviewNote" rows="2" maxlength="1000">${escapeHtml(song.ai_admin_note || "")}</textarea></div>
+          <p><strong>Last human review:</strong> ${escapeHtml(song.ai_admin_reviewed_at || "Not reviewed")}</p>
+          <p><strong>Artist dispute status:</strong> ${escapeHtml(song.ai_artist_dispute_status || "none")}</p>
+          ${song.ai_artist_dispute_reason ? `<p><strong>Artist's review request:</strong> ${escapeHtml(song.ai_artist_dispute_reason)}</p>` : ""}
+          <button class="btn btn-success" type="button" onclick="saveAdminAiClassification('${escapeAttribute(song.id)}')">Save human classification / resolve dispute</button>
+        </div>
+
         <div style="margin-top:18px;padding:14px;border-radius:10px;background:rgba(255,106,0,.08);border:1px solid rgba(255,106,0,.25);">
           <strong>Admin review checklist</strong>
           <p style="margin:8px 0 0;color:#aaa;line-height:1.5;">Listen to the audio and check the artwork, title, artist name, description, genre, and rights/Terms confirmation. Do not approve content that appears unrelated, unauthorized, corrupted, silent, or otherwise unsuitable for public display.</p>
@@ -12294,6 +12402,41 @@ async function previewAdminSong(songId){
     console.error("Admin song preview error:",error);
     showMessage("adminMessage",error.message || "Could not preview song.","error");
   }
+}
+
+async function saveAdminAiClassification(songId){
+  if(!currentUser || !await isCurrentUserAdmin()){alert("You are not authorized.");return;}
+  const audio=document.getElementById("aiAdminAudioClassification")?.value || "unreviewed";
+  const artwork=document.getElementById("aiAdminArtworkClassification")?.value || "unreviewed";
+  const note=document.getElementById("aiAdminReviewNote")?.value || "";
+  if(audio==="unreviewed" || artwork==="unreviewed"){
+    showMessage("adminMessage","Choose a final classification for both audio and artwork, or leave this review unfinished.","error");return;
+  }
+  try{
+    const response=await fetch(`/api/admin/songs/${encodeURIComponent(songId)}/ai-review`,{
+      method:"POST",credentials:"include",headers:{"Content-Type":"application/json","Accept":"application/json"},
+      body:JSON.stringify({audio_classification:audio,artwork_classification:artwork,note}),cache:"no-store"
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok || result.success!==true) throw new Error(result.error||"Could not save AI classification.");
+    showMessage("adminMessage","Human AI classification saved and audit-logged. Earnings were not changed.","success");
+    await loadAdminSongs();
+    await previewAdminSong(songId);
+  }catch(error){showMessage("adminMessage",error.message||"Could not save AI classification.","error");}
+}
+
+async function runAdminAiScreening(songId){
+  if(!currentUser || !await isCurrentUserAdmin()){alert("You are not authorized.");return;}
+  showMessage("adminMessage","Running NileSoniq AI screening…","info");
+  try{
+    const response=await fetch(`/api/admin/songs/${encodeURIComponent(songId)}/ai-screening`,{
+      method:"POST",credentials:"include",headers:{"Accept":"application/json"},cache:"no-store"
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(result.error||result.result?.error||"AI screening could not run.");
+    showMessage("adminMessage",result.screening?.ai_screening_status==="completed"?"AI screening completed. Review the estimates before making a human decision.":(result.result?.message||"AI screening status updated."),result.screening?.ai_screening_status==="completed"?"success":"info");
+    await previewAdminSong(songId);
+  }catch(error){showMessage("adminMessage",error.message||"AI screening failed.","error");}
 }
 
 function confirmAdminSongPreview(songId){
@@ -14568,8 +14711,10 @@ async function uploadSongForFounderArtist(){
   const title=String(document.getElementById('founderSongTitle')?.value||'').trim();
   const genre=String(document.getElementById('founderSongGenre')?.value||'').trim();
   const description=String(document.getElementById('founderSongDescription')?.value||'').trim();
+  const aiAudio=document.getElementById('founderSongAiAudio')?.value||'';
+  const aiArtwork=document.getElementById('founderSongAiArtwork')?.value||'';
   if(!artistId||!artistUserId){founderArtistMessage('Select an artist account first.',true);return;}
-  if(!title||!genre||!description||!audio||!cover){founderArtistMessage('Complete the song details and choose both audio and cover files.',true);return;}
+  if(!title||!genre||!description||!audio||!cover||!aiAudio||!aiArtwork){founderArtistMessage('Complete the song details, choose both files and declare AI use in the audio and artwork.',true);return;}
   if(audio.size>50*1024*1024||cover.size>5*1024*1024){founderArtistMessage('Audio must be at most 50 MB and cover image at most 5 MB.',true);return;}
   if(!['image/jpeg','image/png','image/webp'].includes(String(cover.type||'').toLowerCase())){founderArtistMessage('Cover must be JPG, PNG or WEBP.',true);return;}
   if(!document.getElementById('founderSongPermission').checked){founderArtistMessage('Confirm the artist has authorised this upload.',true);return;}
@@ -14591,11 +14736,14 @@ async function uploadSongForFounderArtist(){
       producer:document.getElementById('founderSongProducer').value,
       featured_artists:document.getElementById('founderSongFeatured').value,
       label:document.getElementById('founderSongLabel').value,
+      ai_audio_declaration:aiAudio,
+      ai_artwork_declaration:aiArtwork,
       terms_accepted:true};
     const result=await founderArtistRequest('/api/admin/founder/artists/'+encodeURIComponent(artistId)+'/songs','POST',payload);
     founderArtistMessage(result.message||'Song submitted for admin approval.');
     ['founderSongTitle','founderSongGenre','founderSongDescription','founderSongProducer','founderSongFeatured','founderSongLabel','founderSongReleaseDate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
     document.getElementById('founderSongAudio').value='';document.getElementById('founderSongCover').value='';document.getElementById('founderSongPermission').checked=false;
+    document.getElementById('founderSongAiAudio').value='';document.getElementById('founderSongAiArtwork').value='';
   }catch(error){founderArtistMessage(error.message||'Song upload failed.',true);}
   finally{button.disabled=false;button.textContent='Upload song for artist';}
 }
