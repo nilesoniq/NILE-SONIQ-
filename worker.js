@@ -73,6 +73,8 @@ const SENSITIVE_COLUMNS = new Set([
   "private_key"
 ]);
 
+const AUTH_MODAL_HTML = "<div id=\"authModal\" class=\"modal\">\n\n<div class=\"modal-box\">\n\n<div class=\"modal-header\">\n\n<h2 id=\"authTitle\">\nArtist Login\n</h2>\n\n<button class=\"close-btn\"\nonclick=\"closeAuthModal()\">\n×\n</button>\n\n</div>\n\n<div class=\"auth-tabs\">\n\n<button id=\"loginTab\"\nclass=\"active\"\nonclick=\"setAuthMode('login')\">\nLogin\n</button>\n\n<button id=\"signupTab\"\nonclick=\"setAuthMode('signup')\">\nCreate Account\n</button>\n\n</div>\n\n<div id=\"authMessage\"\nclass=\"message\"></div>\n\n<div class=\"field\" id=\"signupAccountTypeField\" style=\"display:none;\">\n<label for=\"signupAccountType\">Account type</label>\n<select id=\"signupAccountType\" onchange=\"toggleSignupAccountType()\"><option value=\"artist\">Artist Account</option><option value=\"label\">Label Account</option></select>\n</div>\n\n<div class=\"field\" id=\"signupCountryField\" style=\"display:none;\">\n<label for=\"signupCountry\">Country / Region</label>\n<select id=\"signupCountry\" name=\"country_code\" required>\n<option value=\"BJ\">🇧🇯 Benin</option>\n<option value=\"BF\">🇧🇫 Burkina Faso</option>\n<option value=\"CM\">🇨🇲 Cameroon</option>\n<option value=\"CG\">🇨🇬 Congo-Brazzaville</option>\n<option value=\"CD\">🇨🇩 Democratic Republic of the Congo (DRC)</option>\n<option value=\"ET\">🇪🇹 Ethiopia</option>\n<option value=\"GA\">🇬🇦 Gabon</option>\n<option value=\"GH\">🇬🇭 Ghana</option>\n<option value=\"CI\">🇨🇮 Ivory Coast</option>\n<option value=\"KE\">🇰🇪 Kenya</option>\n<option value=\"LS\">🇱🇸 Lesotho</option>\n<option value=\"LR\">🇱🇷 Liberia</option>\n<option value=\"MW\">🇲🇼 Malawi</option>\n<option value=\"ML\">🇲🇱 Mali</option>\n<option value=\"MZ\">🇲🇿 Mozambique</option>\n<option value=\"NG\">🇳🇬 Nigeria</option>\n<option value=\"RW\">🇷🇼 Rwanda</option>\n<option value=\"SN\">🇸🇳 Senegal</option>\n<option value=\"SL\">🇸🇱 Sierra Leone</option>\n<option value=\"SS\">🇸🇸 South Sudan</option>\n<option value=\"TZ\">🇹🇿 Tanzania</option>\n<option value=\"UG\" selected>🇺🇬 Uganda</option>\n<option value=\"ZM\">🇿🇲 Zambia</option>\n<option value=\"ZW\">🇿🇼 Zimbabwe</option>\n</select>\n<p style=\"color:#999;font-size:12px;margin-top:7px;\">Choose the country where you are based. Free account registration is available; paid mobile-money registration outside Uganda will be enabled after each country’s payment integration is tested.</p>\n</div>\n\n<div id=\"signupNameField\"\nclass=\"field hidden\">\n\n<label>Artist Name</label>\n\n<input\nid=\"signupArtistName\"\ntype=\"text\"\nplaceholder=\"Your artist name\">\n\n</div>\n\n<div class=\"field\">\n\n<label>Email</label>\n\n<input\nid=\"authEmail\"\ntype=\"email\"\nplaceholder=\"you@example.com\">\n\n</div>\n\n<div class=\"field\" id=\"signupPackageField\" style=\"display:none;\">\n<label for=\"signupPackage\">Choose your artist package</label>\n<select id=\"signupPackage\" onchange=\"toggleSignupPaymentMethod()\">\n<option value=\"free\">Free — UGX 0</option>\n<option value=\"premium\">Premium — UGX 5,000 per 30 days</option>\n<option value=\"hustler\">Hustler — UGX 10,000 per 30 days</option>\n<option value=\"hit_maker\">Hit Maker — UGX 20,000 per 30 days</option>\n<option value=\"star\">Star — UGX 30,000 per 30 days · Blue verification tick</option>\n</select>\n<p style=\"color:#999;font-size:12px;margin-top:7px;\">Paid packages activate only after mobile-money payment is confirmed. Choosing a package does not charge you immediately.</p>\n</div>\n<div class=\"field\" id=\"signupLabelPackageField\" style=\"display:none;\">\n<label for=\"signupLabelPackage\">Choose your Label package</label>\n<select id=\"signupLabelPackage\" onchange=\"toggleSignupPaymentMethod()\">\n<option value=\"free\">Free — UGX 0 (2 artists, 1 upload per artist/month)</option>\n<option value=\"basic\">Basic — UGX 50,000/year (3 artists, UGX 1 per play/download)</option>\n<option value=\"pro\">Pro — UGX 70,000/year (5 artists, UGX 2 per play/download)</option>\n<option value=\"premium\">Premium — UGX 100,000/year (unlimited artists, UGX 3 per play/download)</option>\n</select>\n<p style=\"color:#999;font-size:12px;margin-top:7px;\">Paid Label packages last one year. No automatic renewal or wallet deduction.</p>\n</div>\n<div class=\"field\" id=\"signupPaymentMethodField\" style=\"display:none;\">\n<label for=\"signupPaymentMethod\">Premium payment method</label>\n<select id=\"signupPaymentMethod\" onchange=\"toggleSignupPaymentPhone()\">\n<option value=\"\">Select payment method</option>\n<option value=\"mtn\">MTN Mobile Money</option>\n<option value=\"airtel\">Airtel Money</option>\n</select>\n<p style=\"color:#999;font-size:12px;margin-top:7px;\">Choose how you plan to pay. Premium activates only after payment is confirmed.</p>\n</div>\n<div class=\"field\" id=\"signupPaymentPhoneField\" style=\"display:none;\">\n<label for=\"signupPaymentPhone\">Mobile money phone number</label>\n<input id=\"signupPaymentPhone\" type=\"tel\" inputmode=\"tel\" autocomplete=\"tel\" placeholder=\"e.g. 0771234567\" maxlength=\"20\">\n<p style=\"color:#999;font-size:12px;margin-top:7px;\">Enter the number for the selected mobile-money account.</p>\n</div>\n\n<div class=\"field\" id=\"authPasswordField\">\n<label>Password</label>\n<input id=\"authPassword\" type=\"password\" placeholder=\"Password\" autocomplete=\"new-password\">\n</div>\n\n<div id=\"forgotPasswordRow\" style=\"text-align:right;margin:-5px 0 15px;\">\n<button type=\"button\" class=\"footer-admin-login\" onclick=\"showForgotPasswordForm()\">Forgot password?</button>\n</div>\n<div style=\"text-align:center;margin:-5px 0 15px;font-size:13px;color:#999;\">\nHaving trouble logging in?\n<button type=\"button\" class=\"footer-admin-login\" onclick=\"openSupportCentre();closeAuthModal();\" style=\"color:var(--orange2);\">Contact NileSoniQ Support</button>\n</div>\n\n<div id=\"forgotPasswordForm\" class=\"hidden\">\n<p style=\"color:#bbb;font-size:13px;margin-bottom:12px;\">Enter your account email and we’ll send a password-reset link if the account exists.</p>\n<button type=\"button\" class=\"btn btn-dark\" style=\"width:100%;margin-bottom:12px;\" onclick=\"requestPasswordReset()\">Send reset link</button>\n<button type=\"button\" class=\"footer-admin-login\" onclick=\"returnToAuthForm()\">Back to login</button>\n</div>\n\n<div id=\"resetPasswordForm\" class=\"hidden\">\n<div class=\"field\"><label for=\"newAuthPassword\">New password</label><input id=\"newAuthPassword\" type=\"password\" autocomplete=\"new-password\" placeholder=\"At least 6 characters\"></div>\n<div class=\"field\"><label for=\"confirmAuthPassword\">Confirm new password</label><input id=\"confirmAuthPassword\" type=\"password\" autocomplete=\"new-password\" placeholder=\"Repeat new password\"></div>\n<button type=\"button\" class=\"btn btn-orange\" style=\"width:100%;margin-bottom:12px;\" onclick=\"submitPasswordReset()\">Save new password</button>\n</div>\n\n<button id=\"authSubmit\"\nclass=\"btn btn-orange\"\nstyle=\"width:100%;\"\nonclick=\"submitAuth()\">\nLogin\n</button>\n\n</div>\n</div>";
+
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store"
@@ -9115,7 +9117,7 @@ async function artistSharePreview(request, env, url) {
     ? `<nav class="ns-seo-social" aria-label="Artist social links">${socialLinks.map(([label, href]) => `<a href="${htmlEscape(href)}" target="_blank" rel="noopener noreferrer">${htmlEscape(label)}</a>`).join("")}</nav>`
     : "";
   const profileHtml = `<style>
-  body.ns-seo-detail-page>main{display:none!important}
+  body.ns-seo-detail-page>main:not([class*="ns-seo-"]):not(.ns-artists-page):not(.ns-collection-page):not(.ns-news-article-wrap){display:none!important}
   .ns-seo-profile{max-width:1050px;margin:0 auto;padding:36px 20px 64px;color:#f4f4f4;font-family:Arial,sans-serif}
   .ns-seo-profile-card{display:flex;align-items:center;gap:24px;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
   .ns-seo-profile-avatar{width:148px;height:148px;flex:0 0 148px;border-radius:50%;object-fit:cover;background:#242424}
@@ -9150,6 +9152,89 @@ async function artistSharePreview(request, env, url) {
   ].join("\n");
   const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1 class="ns-seo-detail-page">${profileHtml}`);
   return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Robots-Tag": artistIsIndexable ? "index, follow" : "noindex, follow" } });
+}
+
+async function publicCollectionPreview(request, env, url, kind) {
+  const expectedPath = kind === "songs" ? /^\/songs\/?$/i : /^\/news\/?$/i;
+  if (request.method !== "GET" || !expectedPath.test(url.pathname)) return null;
+  let rows = [];
+  try {
+    if (kind === "songs") {
+      const result = await env.DB.prepare(`SELECT * FROM songs WHERE approved=1
+        AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type='song' AND cr.content_id=songs.id)
+        ORDER BY rowid DESC LIMIT 100`).all();
+      rows = result.results || [];
+    } else {
+      const result = await env.DB.prepare(`SELECT id,title,slug,excerpt,content,image_url,published_at,created_at
+        FROM news WHERE published=1 AND slug IS NOT NULL AND TRIM(slug)<>''
+        ORDER BY COALESCE(published_at,created_at) DESC,rowid DESC LIMIT 60`).all();
+      rows = result.results || [];
+    }
+  } catch (e) {
+    console.error(`${kind} public directory lookup failed:`, e?.message || e);
+    return new Response(`${kind} are temporarily unavailable`, {status:503,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"}});
+  }
+  const shell = await fetchVercelSiteShell(request, url);
+  if (!shell.ok) return new Response("NileSoniq website temporarily unavailable", {status:502,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"}});
+  const isSongs = kind === "songs";
+  const heading = isSongs ? "African Songs and Music" : "African Music News and Entertainment";
+  const intro = isSongs
+    ? "Explore approved songs from artists in Uganda and across Africa. Each listing includes the song title, artist and available release information."
+    : "Read published music news, artist stories and entertainment updates from Uganda and across Africa.";
+  const cards = rows.map(item => {
+    if (isSongs) {
+      const title = String(item.title || "Untitled song");
+      const artist = String(item.artist || "Unknown artist");
+      const release = String(item.release_date || "Not provided");
+      const summary = String(item.description || "Song description not provided.").replace(/\s+/g," ").trim();
+      const meta = [ ["Genre",item.genre], ["Producer",item.producer], ["Release date",release] ]
+        .map(([label,value]) => `<span><strong>${label}:</strong> ${htmlEscape(value || "Not provided")}</span>`).join(" ");
+      return `<article class="ns-collection-card"><a href="/song/${htmlEscape(songSlugForShare(item))}"><h2>${htmlEscape(title)}</h2></a><p class="ns-collection-artist">${htmlEscape(artist)}</p><p>${htmlEscape(summary.slice(0,700))}</p><div class="ns-collection-meta">${meta}</div></article>`;
+    }
+    const title = String(item.title || "Untitled article");
+    const slug = String(item.slug || "");
+    const excerpt = String(item.excerpt || item.content || "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi," ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
+    const date = String(item.published_at || item.created_at || "").slice(0,10);
+    const image = item.image_url ? `<img src="${htmlEscape(absolutePublicImage(item.image_url))}" alt="${htmlEscape(title)}" loading="lazy">` : "";
+    return `<article class="ns-collection-card">${image}<div><a href="/news/${htmlEscape(slug)}"><h2>${htmlEscape(title)}</h2></a>${date?`<time datetime="${htmlEscape(date)}">${htmlEscape(date)}</time>`:""}<p>${htmlEscape(excerpt.slice(0,700))}</p></div></article>`;
+  }).join("");
+  const body = `<style>
+  body.ns-seo-detail-page>main:not([class*="ns-seo-"]):not(.ns-artists-page):not(.ns-collection-page):not(.ns-news-article-wrap){display:none!important}
+  .ns-collection-page{max-width:1100px;margin:0 auto;padding:36px 20px 70px;color:#eee;font-family:Arial,sans-serif}
+  .ns-collection-page h1{font-size:clamp(29px,5vw,43px);margin:12px 0;color:#fff}
+  .ns-collection-intro{max-width:820px;color:#bbb;line-height:1.8;margin:0 0 25px}
+  .ns-collection-list{display:grid;gap:14px}
+  .ns-collection-card{padding:19px;background:#151515;border:1px solid #303030;border-radius:15px;overflow:hidden}
+  .ns-collection-card h2{font-size:21px;margin:0 0 8px;color:#fff}
+  .ns-collection-card a{text-decoration:none;color:inherit}
+  .ns-collection-card p{color:#bbb;line-height:1.7;margin:8px 0}
+  .ns-collection-artist{color:#ff9a4d!important;font-weight:700}
+  .ns-collection-card time{color:#999;font-size:12px}
+  .ns-collection-card img{width:120px;max-height:120px;object-fit:cover;border-radius:10px;float:left;margin:0 16px 10px 0}
+  .ns-collection-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .ns-collection-meta span{font-size:12px;color:#ccc;background:#202020;padding:7px 9px;border-radius:8px}
+  @media(max-width:600px){.ns-collection-page{padding:22px 13px 48px}.ns-collection-card{padding:14px}.ns-collection-card h2{font-size:18px}}
+  </style><main class="ns-collection-page"><nav><a href="/" style="color:#ff9a4d">NileSoniq</a> / ${isSongs?"Songs":"News"}</nav><h1>${heading}</h1><p class="ns-collection-intro">${intro}</p><p>${rows.length} ${isSongs?"approved songs":"published articles"}</p><div class="ns-collection-list">${cards || `<p>No ${isSongs?"approved songs":"published news articles"} are available right now.</p>`}</div></main>`;
+  const canonical = `https://nilesoniq.com/${kind}`;
+  const tags = [
+    `<title>${heading} | NileSoniq</title>`,
+    `<meta name="description" content="${htmlEscape(intro.slice(0,155))}">`,
+    `<link rel="canonical" href="${canonical}">`,
+    `<meta name="robots" content="index,follow,max-image-preview:large">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="NileSoniq">`,
+    `<meta property="og:title" content="${heading} | NileSoniq">`,
+    `<meta property="og:description" content="${htmlEscape(intro.slice(0,155))}">`,
+    `<meta property="og:url" content="${canonical}">`
+  ].join("\n");
+  const output = replaceSeoHead(await shell.text(), tags).replace(/<body([^>]*)>/i, `<body$1 class="ns-seo-detail-page">${body}`);
+  return new Response(output,{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=180","X-Robots-Tag":"index, follow"}});
+}
+
+function adsTxtResponse(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed",{status:405,headers:{"Allow":"GET, HEAD","Content-Type":"text/plain; charset=utf-8"}});
+  const body = "# ads.txt for nilesoniq.com\n# Add the Google AdSense publisher record after the publisher ID is issued and the account is approved.\n";
+  return new Response(request.method === "HEAD" ? null : body,{status:200,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff"}});
 }
 
 async function newsSharePreview(request, env, url) {
@@ -9234,12 +9319,12 @@ async function dynamicSitemap(request, env, url) {
   // artist, song and news detail pages. These are canonical public destinations.
   for (const path of [
     "/", "/artists", "/songs", "/news",
-    "/about", "/privacy", "/terms", "/contact", "/dmca"
+    "/about", "/privacy", "/terms", "/contact", "/dmca", "/copyright"
   ]) add(path);
   try {
     const [artists, songs, news] = await Promise.all([
       env.DB.prepare(`SELECT id, user_id, name, bio, avatar_url, created_at FROM artists WHERE COALESCE(TRIM(name), '') <> '' AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'artist' AND (cr.content_id = artists.id OR cr.content_id = artists.user_id)) ORDER BY created_at DESC, rowid DESC LIMIT 2000`).all(),
-      env.DB.prepare(`SELECT id, artist_id, title, artist, description, created_at FROM songs WHERE approved = 1 AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id) ORDER BY rowid DESC LIMIT 5000`).all(),
+      env.DB.prepare(`SELECT * FROM songs WHERE approved = 1 AND NOT EXISTS (SELECT 1 FROM copyright_removals cr WHERE cr.content_type = 'song' AND cr.content_id = songs.id) ORDER BY rowid DESC LIMIT 5000`).all(),
       env.DB.prepare(`SELECT id, slug, excerpt, content, updated_at, published_at, created_at FROM news WHERE published = 1 AND slug IS NOT NULL AND TRIM(slug) <> '' ORDER BY rowid DESC LIMIT 2000`).all()
     ]);
     const artistSlugs = new Set();
@@ -9258,7 +9343,7 @@ async function dynamicSitemap(request, env, url) {
     // Match song-page robots metadata: only songs with a substantive
     // user-provided description are included in the public sitemap.
     for (const song of songs.results || []) {
-      if (hasUsefulPublicText(song.description, 80, 400)) add(`/song/${songSlugForShare(song)}`, song.created_at);
+      if (hasUsefulPublicText(song.description, 80, 400) && String(song.genre || "").trim() && String(song.producer || "").trim() && String(song.release_date || song.released_at || "").trim()) add(`/song/${songSlugForShare(song)}`, song.created_at);
     }
     for (const article of news.results || []) {
       if (hasUsefulPublicText(String(article.content || article.excerpt || ""), 30, 180)) {
@@ -9317,13 +9402,14 @@ async function songSharePreview(request, env, url) {
   const artistName = String(song.artist || "Unknown artist").trim();
   const title = `${songTitle} by ${artistName} | NileSoniq`;
   const songDescription = String(song.description || "").replace(/\s+/g, " ").trim();
-  const songIsIndexable = hasUsefulPublicText(songDescription, 80, 400);
   const description = (songDescription || `Listen to ${songTitle} by ${artistName} on NileSoniq. Discover and support music from Uganda and across Africa.`).slice(0, 155);
   const image = absolutePublicImage(song.cover_url);
   const audioUrl = String(song.audio_url || song.file_url || "").trim();
   const producer = String(song.producer || "").trim();
   const genre = String(song.genre || "").trim();
   const location = String(song.location || "").trim();
+  const songReleaseDate = String(song.release_date || song.released_at || "").trim();
+  const songIsIndexable = hasUsefulPublicText(songDescription, 80, 400) && Boolean(genre && producer && songReleaseDate);
   const lyrics = String(song.lyrics || song.lyrics_text || song.song_lyrics || "").trim();
   const lyricsConfirmed = song.terms_accepted === 1 || song.terms_accepted === true ||
     song.lyrics_owned === 1 || song.lyrics_owned === true || song.lyrics_rights_confirmed === 1 || song.lyrics_rights_confirmed === true;
@@ -9332,9 +9418,15 @@ async function songSharePreview(request, env, url) {
     const relatedTitle = String(item.title || "Untitled song");
     return `<li class="ns-seo-related-item"><a href="/song/${htmlEscape(songSlugForShare(item))}"><img src="${htmlEscape(absolutePublicImage(item.cover_url))}" alt="${htmlEscape(relatedTitle)} cover art" loading="lazy"><span><strong>${htmlEscape(relatedTitle)}</strong><small>${htmlEscape(item.artist || artistName)}</small></span></a></li>`;
   }).join("");
-  const metaRows = [["Producer", producer], ["Genre", genre], ["Location", location]].filter(item => item[1]);
+  const metaRows = [
+    ["Description", songDescription || "Not provided"],
+    ["Genre", genre || "Not provided"],
+    ["Producer", producer || "Not provided"],
+    ["Release date", songReleaseDate || "Not provided"],
+    ["Location", location || "Not provided"]
+  ];
   const songHtml = `<style>
-  body.ns-seo-detail-page>main{display:none!important}
+  body.ns-seo-detail-page>main:not([class*="ns-seo-"]):not(.ns-artists-page):not(.ns-collection-page):not(.ns-news-article-wrap){display:none!important}
   .ns-seo-song-page{max-width:1000px;margin:0 auto;padding:38px 20px 70px;color:#f5f5f5;font-family:Arial,sans-serif}
   .ns-seo-song-card{display:grid;grid-template-columns:minmax(190px,320px) 1fr;gap:30px;align-items:start;padding:28px;background:#141414;border:1px solid #303030;border-radius:20px}
   .ns-seo-song-cover{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:15px;background:#242424}
@@ -9365,7 +9457,7 @@ async function songSharePreview(request, env, url) {
     `<meta name="twitter:title" content="${htmlEscape(title)}">`,
     `<meta name="twitter:description" content="${htmlEscape(description)}">`,
     `<meta name="twitter:image" content="${htmlEscape(image)}">`,
-    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"byArtist":{"@type":"Person","name":artistName,"url":`https://nilesoniq.com/artist/${artistSlugForShare(artistName)}`}}).replace(/</g,"\\u003c")}</script>`
+    `<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"MusicRecording","name":songTitle,"description":description,"image":image,"url":canonical,"datePublished":songReleaseDate||undefined,"byArtist":{"@type":"Person","name":artistName,"url":`https://nilesoniq.com/artist/${artistSlugForShare(artistName)}`}}).replace(/</g,"\\u003c")}</script>`
   ].join("\n");
   const output = replaceSeoHead(await assetResponse.text(), tags).replace(/<body([^>]*)>/i, `<body$1 class="ns-seo-detail-page">${songHtml}`);
   return new Response(output, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Robots-Tag": songIsIndexable ? "index, follow" : "noindex, follow" } });
@@ -9739,16 +9831,14 @@ export default {
     const path = url.pathname;
 
     try {
-      if (request.method === "OPTIONS") {
-        return withCors(
-          request,
-          new Response(null, { status: 204 })
-        );
-      }
-
       let response;
-
-      if (path === "/api/analytics/visit") {
+      if (request.method === "OPTIONS") {
+        return withCors(request, new Response(null, { status: 204 }));
+      }
+      if (path === "/api/public/auth-modal") {
+        if (request.method !== "GET") response = new Response("Method not allowed", {status:405,headers:{"Allow":"GET","Content-Type":"text/plain; charset=utf-8","X-Robots-Tag":"noindex, nofollow"}});
+        else response = new Response(AUTH_MODAL_HTML, {status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=3600","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"}});
+      } else if (path === "/api/analytics/visit") {
         response = await recordPublicVisitorEvent(request, env);
       } else if (path === "/api/uploads/check") {
         response = await uploadPreflightRoute(request, env);
@@ -9866,8 +9956,13 @@ export default {
           ok: true,
           service: "nilesoniq"
         });
+      } else if (path === "/ads.txt") {
+        response = adsTxtResponse(request);
       } else if (path === "/sitemap.xml") {
         response = await dynamicSitemap(request, env, url);
+        if (!response) response = error("Method not allowed", 405);
+      } else if (path === "/songs" || path === "/news") {
+        response = await publicCollectionPreview(request, env, url, path.slice(1));
         if (!response) response = error("Method not allowed", 405);
       } else if (path === "/artists") {
         response = await artistsDirectoryPreview(request, env, url);
