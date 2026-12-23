@@ -33,6 +33,16 @@
 content="NileSoniq (also known as Nile Soniq) is a Ugandan African music streaming and discovery platform. Discover artists, stream and download music, explore artist profiles and read entertainment news.">
 <link rel="canonical" href="https://nilesoniq.com/">
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
+<script>
+/* Private dashboards must never be offered for search indexing. */
+(function(){
+  var privateRoute=/^\/(dashboard|admin|login|register|payment|payments|checkout|account|settings)(?:\/|$)/i.test(window.location.pathname);
+  if(privateRoute){
+    var robots=document.querySelector('meta[name="robots"]');
+    if(robots) robots.setAttribute('content','noindex,follow');
+  }
+})();
+</script>
 <link rel="sitemap" type="application/xml" href="https://nilesoniq.com/sitemap.xml">
 <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
@@ -2866,7 +2876,7 @@ class="song-grid">
 
 </section>
 
-<section class="ad-space" id="homeAdSpace1" data-ad-space="1"><div><strong>ADVERTISEMENT</strong>Space reserved for ads</div></section>
+<section class="ad-space" id="homeAdSpace1" data-ad-space="1" aria-label="Local Paidha business banner" style="display:none"></section>
 
 <section id="trending" class="section">
 
@@ -2972,7 +2982,7 @@ class="song-grid">
     <button type="button" class="btn btn-dark" onclick="showPage('news')">View all news</button>
   </div>
   <div id="homeNewsListingContainer" class="home-news-listing-grid" aria-live="polite">
-    <div class="home-news-empty">Loading news listings…</div>
+    
   </div>
 </section>
 
@@ -2989,7 +2999,7 @@ class="song-grid">
 
 
 
-<section class="ad-space" id="homeAdSpace2" data-ad-space="2"><div><strong>ADVERTISEMENT</strong>Space reserved for ads</div></section>
+<section class="ad-space" id="homeAdSpace2" data-ad-space="2" aria-label="Local Paidha business banner" style="display:none"></section>
 
 
 
@@ -3017,13 +3027,7 @@ class="song-grid">
 </div>
 
 <div id="artistsContainer"
-class="artist-grid">
-
-<div class="loading">
-Loading artists...
-</div>
-
-</div>
+class="artist-grid"></div>
 <div id="artistsSeeMoreControls" style="display:flex;justify-content:center;margin:18px 0 0;"></div>
 
 <section id="discoverArtistsSection" aria-label="Discover featured artists">
@@ -3035,7 +3039,7 @@ Loading artists...
   </div>
   <div class="featured-window">
     <div id="featuredArtistsTrack" class="featured-track">
-      <div class="featured-empty" style="grid-column:1/-1;">Loading featured artists…</div>
+      
     </div>
   </div>
   <div id="featuredArtistsControls" class="featured-controls" aria-label="Featured artist carousel controls">
@@ -3054,12 +3058,12 @@ Loading artists...
 
 <section id="songsTrendingSection" class="songs-feature-section" aria-label="Trending songs">
   <div class="songs-feature-heading"><div><h2>🔥 Trending Songs</h2><p>Top songs ranked by their recorded plays.</p></div><span class="songs-live-label">TRENDING NOW</span></div>
-  <div id="trendingSongTicker" class="trending-song-ticker" aria-live="polite"><div class="songs-feature-empty">Loading trending songs…</div></div>
+  <div id="trendingSongTicker" class="trending-song-ticker" aria-live="polite"></div>
 </section>
 
 <section id="featuredSongsSection" class="songs-feature-section" aria-label="Featured songs from artists with active paid packages">
   <div class="songs-feature-heading"><div><h2>⭐ Featured Songs</h2><p>Discover music from artists with an active paid package.</p></div></div>
-  <div class="featured-songs-window"><div id="featuredSongsTrack" class="featured-songs-track"><div class="songs-feature-empty" style="grid-column:1/-1">Loading featured songs…</div></div></div>
+  <div class="featured-songs-window"><div id="featuredSongsTrack" class="featured-songs-track"></div></div>
   <div id="featuredSongsControls" class="featured-songs-controls" aria-label="Featured songs controls">
     <button type="button" onclick="changeFeaturedSongs(-1)" aria-label="Previous featured songs">‹ Previous</button>
     <span id="featuredSongsPage" class="featured-songs-page" aria-live="polite">1 / 1</span>
@@ -3068,7 +3072,7 @@ Loading artists...
 </section>
 
 <div class="songs-all-heading"><h2>All Approved Songs</h2><p>Browse all available music on NileSoniQ.</p></div>
-<div id="songsPageContainer" class="song-grid"><div class="loading">Loading music...</div></div>
+<div id="songsPageContainer" class="song-grid"></div>
 </div>
 </section>
 
@@ -3079,7 +3083,7 @@ Loading artists...
 <h1>NileSoniq News</h1>
 </div>
 <div id="newsPageContainer" class="song-grid">
-<div class="loading">Loading NileSoniq News...</div>
+
 </div>
 </div>
 </section>
@@ -4616,13 +4620,13 @@ class="table-wrap">
 </div>
 
 <div id="adminAdsPanel" class="dashboard-card hidden">
-  <h2>Homepage Banner Advertising</h2>
-  <p style="color:#aaa;font-size:12px;line-height:1.5;">Manage the two homepage advertising frames. Add up to three banners to each frame; the public homepage displays one banner at a time and rotates through all active banners. New banners are added without replacing existing ones. Use Move left/right to change the rotation order. Only the Super Admin can manage these ads.</p>
+  <h2>Local Paidha Business Banner Advertising</h2>
+  <p style="color:#aaa;font-size:12px;line-height:1.5;">Manage the two homepage banner frames for local Paidha businesses only. Add up to three local-business banners to each frame; the public homepage displays one banner at a time and rotates through active banners. New banners are added without replacing existing ones. Use Move left/right to change the rotation order. Only the Super Admin can manage these ads.</p>
   <div class="ad-size-note"><strong style="color:#ff8a2b;">Artwork size to request from clients</strong><br>Recommended: <b>1200 × 240 pixels</b> (wide banner, 5:1 ratio), JPG, PNG or WebP, preferably under 5 MB. Each space is one frame. Up to three saved banners rotate inside that same frame.</div>
   <div id="adminAdsMessage" class="message" role="status"></div>
   <input type="hidden" id="adEditId">
   <div class="form-grid">
-    <div class="field"><label for="adTitle">Advertiser / banner name</label><input id="adTitle" maxlength="120" placeholder="Client or campaign name"></div>
+    <div class="field"><label for="adTitle">Advertiser / banner name (local Paidha business)</label><input id="adTitle" maxlength="120" placeholder="Client or campaign name"></div>
     <div class="field"><label for="adSpaceSelect">Display in space</label><select id="adSpaceSelect"><option value="1">Banner Space 1</option><option value="2">Banner Space 2</option></select></div>
     <div class="field"><label for="adPositionSelect">Position in rotation (used when editing)</label><select id="adPositionSelect"><option value="1">First</option><option value="2">Second</option><option value="3">Third</option></select></div>
     <div class="field"><label for="adLink">Website link (optional)</label><input id="adLink" type="url" placeholder="https://client-website.com"></div>
@@ -5364,6 +5368,10 @@ async () => {
     document.documentElement.classList.remove("route-pending");
     return;
   }
+  if(/^\/(?:artist|song)\/[^/]+$/i.test(path) && document.querySelector("body.ns-seo-detail-page>main.ns-seo-profile, body.ns-seo-detail-page>main.ns-seo-song-page")){
+    document.documentElement.classList.remove("route-pending");
+    return;
+  }
 
   // Resolve the requested destination BEFORE loading homepage/listing data.
   // Previously five sequential data requests completed first, leaving the
@@ -6008,7 +6016,23 @@ async function updateUI(){
 ========================================================= */
 
 let publicPageLoadToken = 0;
+function nileHasUsefulPublicText(value,minWords=30,minChars=180){
+  const text=String(value||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
+  const words=text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)||[];
+  return text.length>=minChars && words.length>=minWords;
+}
+function nileHasUsefulPublicText(value,minWords=30,minChars=180){
+  const text=String(value||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
+  const words=text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)||[];
+  return text.length>=minChars && words.length>=minWords;
+}
+function updateNileRobotsMeta(content){
+  let robots=document.querySelector('meta[name="robots"]');
+  if(!robots){robots=document.createElement('meta');robots.name='robots';document.head.appendChild(robots);}
+  robots.content=content;
+}
 function updateNilePublicPageSeo(title, description, path){
+  updateNileRobotsMeta("index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");
   const canonical = "https://nilesoniq.com" + path;
   document.title = title;
   let descriptionMeta = document.querySelector('meta[name="description"]');
@@ -6045,6 +6069,8 @@ async function showPage(page, updateUrl=true){
 
   const pages = ["home","artists","songs","news","about","dashboard","admin"];
   if(!pages.includes(page)) page="home";
+  if(page === "dashboard" || page === "admin") updateNileRobotsMeta("noindex,follow");
+  else updateNileRobotsMeta("index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");
 
   // A newer navigation cancels an older pending page switch.
   const loadToken = ++publicPageLoadToken;
@@ -9519,6 +9545,16 @@ async function showPublicSongPage(song){
   const url = songPublicUrl(song);
   const title = String(song.title || "Untitled");
   const description = String(song.description || song.about || song.song_description || "").trim();
+  updateNileRobotsMeta(nileHasUsefulPublicText(description,80,400) ? "index,follow,max-image-preview:large" : "noindex,follow");
+  const songMeta = [
+    song.producer && ["Producer", song.producer],
+    song.genre && ["Genre", song.genre],
+    song.location && ["Location", song.location]
+  ].filter(Boolean);
+  const songLyrics = String(song.lyrics || song.lyrics_text || song.song_lyrics || "").trim();
+  const songLyricsConfirmed = song.terms_accepted === true || song.terms_accepted === 1 ||
+    song.lyrics_owned === true || song.lyrics_owned === 1 ||
+    song.lyrics_rights_confirmed === true || song.lyrics_rights_confirmed === 1;
   const artistPhoto = artistRecord?.avatar_url
     ? `<img src="${escapeAttribute(artistRecord.avatar_url)}" alt="" class="public-song-artist-photo">`
     : `<span class="public-song-artist-initial">${escapeHtml(getInitials(safeArtistName))}</span>`;
@@ -9549,6 +9585,12 @@ async function showPublicSongPage(song){
       <span>NOW PLAYING ON NILESONIQ</span>
       <button type="button" class="btn btn-dark" onclick="closePublicSongPage()">← Back to Home</button>
     </div>
+    <style>
+      .public-song-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+      .public-song-meta span{padding:7px 10px;background:#202020;border:1px solid #333;border-radius:9px;color:#ccc;font-size:13px}
+      .public-song-lyrics{margin-top:22px;padding:16px;background:#151515;border:1px solid #303030;border-radius:12px}
+      .public-song-lyrics h2{font-size:19px;margin:0 0 10px}.public-song-lyrics p{white-space:pre-wrap;line-height:1.75;color:#ccc}
+    </style>
     <div class="public-song-main">
       <div class="public-song-artwork">${cover}</div>
       <div class="public-song-details">
@@ -9563,6 +9605,8 @@ async function showPublicSongPage(song){
         </div>
         <div class="public-song-profile-actions">${artistProfileLink}</div>
         ${description ? `<p class="public-song-description">${escapeHtml(description)}</p>` : ""}
+        ${songMeta.length ? `<div class="public-song-meta">${songMeta.map(([label,value]) => `<span><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</span>`).join("")}</div>` : ""}
+        ${songLyrics && songLyricsConfirmed ? `<section class="public-song-lyrics"><h2>Lyrics</h2><p>${escapeHtml(songLyrics)}</p></section>` : ""}
         <p class="public-song-url">${escapeHtml(window.location.origin + url)}</p>
       </div>
     </div>
@@ -9620,6 +9664,7 @@ function closePublicSongPage(updateUrl=true){
   if(updateUrl && /^\/song\//i.test(window.location.pathname)){
     window.history.pushState({page:"home"},"","/");
     document.title = "NileSoniq | African Music Streaming, Artists & Discovery";
+    updateNileRobotsMeta("index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");
   }
 }
 
@@ -9781,6 +9826,8 @@ async function openArtistProfile(artistId, fromPublicRoute=false){
       console.warn("Could not load public artist songs from Cloudflare:", songLoadError);
       artistSongs = [];
     }
+    const artistProfileQuality=Boolean(String(artist.avatar_url||"").trim()) || nileHasUsefulPublicText(artist.bio,30,180);
+    updateNileRobotsMeta(artistSongs.length>0 && artistProfileQuality ? "index,follow,max-image-preview:large" : "noindex,follow");
     window.artistProfileSongs = artistSongs;
     window.__nileSongRegistry = window.__nileSongRegistry || {};
     artistSongs.forEach(song => { window.__nileSongRegistry[String(song.id)] = song; });
@@ -10608,7 +10655,7 @@ async function loadArtists(){
   const container = document.getElementById("artistsContainer");
   if (!container) return;
 
-  container.innerHTML = `<div class="loading">Loading artists...</div>`;
+  container.innerHTML = ``;
 
   try {
     const [artists, songs] = await Promise.all([
@@ -11979,7 +12026,7 @@ async function loadNews(){
   const container = document.getElementById("newsPageContainer");
   if (!container) return;
 
-  container.innerHTML = '<div class="loading">Loading NileSoniq News...</div>';
+  container.innerHTML = '<div class="loading"></div>';
 
   try {
     const params = new URLSearchParams({
@@ -13900,11 +13947,12 @@ async function startPremiumSubscription(){
           .sort(function(a,b){return Number(a.sort_order||0)-Number(b.sort_order||0);}).slice(0,3);
         root.replaceChildren();
         if(!banners.length){
-          const fallback=document.createElement('div');
-          fallback.innerHTML='<strong>ADVERTISEMENT</strong>Space reserved for ads';
-          root.appendChild(fallback);
+          root.setAttribute('aria-hidden','true');
+          root.style.display='none';
           return;
         }
+        root.style.display='';
+        root.removeAttribute('aria-hidden');
         const frame=document.createElement('div');frame.className='ad-rotator';root.appendChild(frame);
         let current=0;
         banners.forEach(function(ad,index){
