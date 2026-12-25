@@ -70,7 +70,22 @@ async def submit_job(request: Request):
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Invalid job contract: {exc}")
     from urllib.parse import urlparse
-    callback_host = (urlparse(payload.callback_url).hostname or "").lower()\n    allowed_callbacks = {x.strip().lower() for x in os.environ.get("NILESONIQ_ALLOWED_CALLBACK_HOSTS", "").split(",") if x.strip()}\n    if urlparse(payload.callback_url).scheme != "https" or callback_host not in allowed_callbacks:\n        raise HTTPException(status_code=422, detail="Callback URL host is not allow-listed.")\n    import datetime\n    try:\n        expiry = datetime.datetime.fromisoformat(payload.expires_at.replace("Z", "+00:00"))\n    except ValueError:\n        raise HTTPException(status_code=422, detail="Invalid job expiry.")\n    if expiry.timestamp() < time.time() or expiry.timestamp() > time.time() + 3600:\n        raise HTTPException(status_code=422, detail="Job expiry is invalid or outside the one-hour window.")\n    task = process_job.spawn(payload.model_dump())
+    callback_host = (urlparse(payload.callback_url).hostname or "").lower()
+    allowed_callbacks = {
+        x.strip().lower()
+        for x in os.environ.get("NILESONIQ_ALLOWED_CALLBACK_HOSTS", "").split(",")
+        if x.strip()
+    }
+    if urlparse(payload.callback_url).scheme != "https" or callback_host not in allowed_callbacks:
+        raise HTTPException(status_code=422, detail="Callback URL host is not allow-listed.")
+    import datetime
+    try:
+        expiry = datetime.datetime.fromisoformat(payload.expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid job expiry.")
+    if expiry.tzinfo is None or expiry.timestamp() < time.time() or expiry.timestamp() > time.time() + 3600:
+        raise HTTPException(status_code=422, detail="Job expiry is invalid or outside the one-hour window.")
+    task = process_job.spawn(payload.model_dump())
     return {"accepted": True, "job_id": payload.job_id, "worker_call_id": task.object_id, "status": "queued"}
 
 
