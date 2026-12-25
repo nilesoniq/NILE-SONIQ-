@@ -3247,7 +3247,7 @@ async function authRoute(request, env, path) {
 
       let verificationEmailSent = false;
       try {
-        const verificationUrl = `https://nilesoniq.com/api/auth/verify-email?token=${encodeURIComponent(verificationToken)}`;
+        const verificationUrl = `${url.origin}/api/auth/verify-email?token=${encodeURIComponent(verificationToken)}`;
         await sendResendEmail(env, {
           to: email,
           subject: "Verify your NileSoniQ email",
