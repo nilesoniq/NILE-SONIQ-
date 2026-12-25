@@ -15,7 +15,7 @@ import modal
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataset import DatasetError, validate_and_download_manifest
+from dataset import validate_and_download_manifest
 
 APP_NAME = "nilesoniq-training-worker"
 image = modal.Image.debian_slim(python_version="3.11").pip_install_from_requirements(
@@ -27,7 +27,7 @@ api = FastAPI(title="NileSoniq Training Worker", version="0.1.0")
 
 class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    contract_version: str = Field(pattern=r"^1\\.0$")
+    contract_version: str = Field(pattern=r"^1\.0$")
     job_id: str = Field(min_length=8, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
     job_type: str = Field(pattern=r"^audio$")
     dataset_version: str = Field(min_length=3, max_length=120)
@@ -69,7 +69,7 @@ async def submit_job(request: Request):
         payload = JobRequest.model_validate_json(raw)
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Invalid job contract: {exc}")
-    task = process_job.spawn(payload.model_dump())
+    from urllib.parse import urlparse\n    callback_host = (urlparse(payload.callback_url).hostname or "").lower()\n    allowed_callbacks = {x.strip().lower() for x in os.environ.get("NILESONIQ_ALLOWED_CALLBACK_HOSTS", "").split(",") if x.strip()}\n    if urlparse(payload.callback_url).scheme != "https" or callback_host not in allowed_callbacks:\n        raise HTTPException(status_code=422, detail="Callback URL host is not allow-listed.")\n    import datetime\n    try:\n        expiry = datetime.datetime.fromisoformat(payload.expires_at.replace("Z", "+00:00"))\n    except ValueError:\n        raise HTTPException(status_code=422, detail="Invalid job expiry.")\n    if expiry.timestamp() < time.time() or expiry.timestamp() > time.time() + 3600:\n        raise HTTPException(status_code=422, detail="Job expiry is invalid or outside the one-hour window.")\n    task = process_job.spawn(payload.model_dump())
     return {"accepted": True, "job_id": payload.job_id, "worker_call_id": task.object_id, "status": "queued"}
 
 
