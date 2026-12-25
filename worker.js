@@ -3932,6 +3932,7 @@ async function dbRoute(request, env, path, ctx) {
             ai_audio_declaration: audioDeclaration,
             ai_artwork_declaration: artworkDeclaration,
             ai_training_consent: row.ai_training_consent === true || row.ai_training_consent === 1 || row.ai_training_consent === "1" ? 1 : 0,
+            ai_training_consent_at: row.ai_training_consent === true || row.ai_training_consent === 1 || row.ai_training_consent === "1" ? new Date().toISOString() : null,
             ai_screening_status: "queued",
             ai_policy_version: "nilesoniq-ai-2026-12-v1",
             plays: 0,
@@ -5780,6 +5781,8 @@ async function adminRoute(request, env, path) {
     const body = await readBody(request);
     const audioClass = String(body.audio_classification || "").toLowerCase();
     const artworkClass = String(body.artwork_classification || "").toLowerCase();
+    const confidence = String(body.confidence || "").toLowerCase();
+    if (!["confirmed","probable"].includes(confidence)) return error("Choose whether this review is confirmed or probable.", 422);
     const allowedAudio = ["human_created", "ai_assisted", "fully_ai_generated", "uncertain"];
     const allowedArtwork = ["human_created", "ai_generated", "uncertain"];
     if (!allowedAudio.includes(audioClass) || !allowedArtwork.includes(artworkClass)) {
@@ -5788,13 +5791,13 @@ async function adminRoute(request, env, path) {
     const song = await env.DB.prepare("SELECT id,ai_admin_audio_classification,ai_admin_artwork_classification FROM songs WHERE id=? LIMIT 1").bind(songId).first();
     if (!song) return error("Song not found", 404);
     const note = String(body.note || "").trim().slice(0, 1000);
-    const decision = { audio_classification: audioClass, artwork_classification: artworkClass, note };
+    const decision = { audio_classification: audioClass, artwork_classification: artworkClass, confidence, note };
     await env.DB.batch([
-      env.DB.prepare(`UPDATE songs SET ai_admin_audio_classification=?,ai_admin_artwork_classification=?,ai_admin_note=?,ai_admin_reviewed_by=?,ai_admin_reviewed_at=datetime('now'),ai_artist_dispute_status=CASE WHEN ai_artist_dispute_status='pending' THEN 'reviewed' ELSE ai_artist_dispute_status END WHERE id=?`).bind(audioClass, artworkClass, note || null, user.id, songId),
+      env.DB.prepare(`UPDATE songs SET ai_admin_audio_classification=?,ai_admin_artwork_classification=?,ai_admin_review_confidence=?,ai_admin_note=?,ai_admin_reviewed_by=?,ai_admin_reviewed_at=datetime('now'),ai_artist_dispute_status=CASE WHEN ai_artist_dispute_status='pending' THEN 'reviewed' ELSE ai_artist_dispute_status END WHERE id=?`).bind(audioClass, artworkClass, confidence, note || null, user.id, songId),
       env.DB.prepare(`INSERT INTO song_ai_review_events(id,song_id,actor_user_id,actor_role,event_type,event_json) VALUES(?,?,?,'admin','human_classification_saved',?)`).bind(crypto.randomUUID(), songId, user.id, JSON.stringify({ previous_audio: song.ai_admin_audio_classification || "unreviewed", previous_artwork: song.ai_admin_artwork_classification || "unreviewed", ...decision }))
     ]);
     await writeAdminAudit(env, admin.id, "admin_song_ai_classification_saved", { song_id: songId, ...decision });
-    return json({ success: true, song_id: songId, audio_classification: audioClass, artwork_classification: artworkClass, reviewed_at: new Date().toISOString() });
+    return json({ success: true, song_id: songId, audio_classification: audioClass, artwork_classification: artworkClass, confidence, reviewed_at: new Date().toISOString() });
   }
 
   const aiScreenMatch = path.match(/^\/api\/admin\/songs\/([^/]+)\/ai-screening$/);
@@ -10110,6 +10113,7 @@ export default {
         path === "/api/admin/withdrawals" ||
         path.startsWith("/api/admin/withdrawals/") ||
         path === "/api/admin/analytics" ||
+        path === "/api/admin/ai-training" ||
         path === "/api/admin/ai-training/export" ||
         path === "/api/admin/email-campaign-template-tests/run" ||
         path === "/api/admin/ads" ||
