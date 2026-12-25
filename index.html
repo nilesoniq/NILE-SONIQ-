@@ -3965,6 +3965,7 @@ Banner Ads
 <button id="adminTabFounder" class="hidden" onclick="showAdminTab('founder')">CEO / Founder Dashboard</button>
 <button id="adminTabSupport" onclick="showAdminTab('support')">Support Centre</button>
 <button id="adminTabKyc" class="hidden" onclick="showAdminTab('kyc')">KYC Approvals</button>
+<button id="adminTabAiTraining" class="hidden" onclick="showAdminTab('ai-training')">AI Training Centre</button>
 <button id="adminApplyKycButton" type="button" onclick="toggleArtistKycForm('adminApplyKycButton')">Apply For KYC Verification</button>
 
 </div>
@@ -4291,6 +4292,19 @@ Banner Ads
     <button type="button" class="btn btn-orange" onclick="loadNileSoniqKycReviews()">Refresh</button>
   </div>
   <div id="adminKycReviewList" style="margin-top:12px;">Open this tab to load applications.</div>
+</div>
+
+<div id="adminAiTrainingPanel" class="dashboard-card hidden">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div><h2 style="margin:0;color:#ffd27a">NileSoniq AI Training Centre</h2><p style="color:#aaa;font-size:13px;margin:6px 0 0">Verified examples are collected here for deliberate model training. Screening never trains the detector automatically.</p></div>
+    <div><button class="btn btn-dark" type="button" onclick="loadNileSoniqAiTrainingCentre()">Refresh</button> <button class="btn btn-orange" type="button" onclick="exportNileSoniqAiTrainingDataset()">Export eligible dataset</button></div>
+  </div>
+  <div id="aiTrainingMessage" class="message" role="status"></div>
+  <div id="aiTrainingStats" class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:14px 0"><div class="stat-card"><span>Loading</span><strong>…</strong></div></div>
+  <div style="padding:12px;border:1px solid #70532b;border-radius:9px;background:rgba(255,190,80,.06);margin:12px 0"><strong style="color:#ffcf86">Training eligibility rules</strong><p style="color:#bbb;font-size:12px;line-height:1.6;margin:7px 0 0">Only artist-consented uploads with a recorded consent date, completed screening, confirmed human review, usable source files and no pending dispute qualify. Uncertain and AI-assisted labels are excluded from this first gold dataset. Probable reviews are not exported. Training is manual and separate from the live detector.</p><p id="aiTrainingLegacyNotice" style="color:#ffcf86;font-size:12px;margin:8px 0 0"></p></div>
+  <h3>Eligible examples</h3>
+  <div class="table-wrap"><table style="min-width:720px"><thead><tr><th>Song</th><th>Artist</th><th>Audio label</th><th>Artwork label</th><th>Review confidence</th><th>Reviewed</th></tr></thead><tbody id="aiTrainingEligibleRows"><tr><td colspan="6">Refresh to load training data.</td></tr></tbody></table></div>
+  <p style="color:#888;font-size:11px;margin-top:10px">Dataset export contains metadata and private source-file references for authorized training workflows. It does not train or deploy a model.</p>
 </div>
 
 <div id="adminAnalyticsPanel"
@@ -6037,6 +6051,7 @@ function updateAdminTabs(){
   show("adminTabWallet","super_admin");
   show("adminTabAdmins","super_admin");
   show("adminTabKyc","super_admin");
+  show("adminTabAiTraining","super_admin");
   show("adminTabCopyright","senior_admin");
   show("adminTabAds","admin_manager");
   show("adminTabReferrals","junior_admin");
@@ -6061,6 +6076,7 @@ async function showAdminTab(tab){
   const founderPanel = document.getElementById("adminFounderPanel");
   const supportPanel = document.getElementById("adminSupportPanel");
   const kycPanel = document.getElementById("adminKycPanel");
+  const aiTrainingPanel = document.getElementById("adminAiTrainingPanel");
 
   const analyticsTab = document.getElementById("adminTabAnalytics");
   const songTab = document.getElementById("adminTabSongs");
@@ -6074,10 +6090,11 @@ async function showAdminTab(tab){
   const founderTab = document.getElementById("adminTabFounder");
   const supportTab = document.getElementById("adminTabSupport");
   const kycTab = document.getElementById("adminTabKyc");
+  const aiTrainingTab = document.getElementById("adminTabAiTraining");
 
-  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
-  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,founderTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
-  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel,aiTrainingPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,founderTab,supportTab,kycTab,aiTrainingTab].forEach(el=>{if(el)el.classList.remove("active")});
+  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel,aiTrainingPanel].forEach(el=>{if(el)el.classList.add("hidden")});
 
   if(tab === "analytics"){
     if(!currentAdminHasRank("admin_manager")){
@@ -6193,6 +6210,13 @@ async function showAdminTab(tab){
     if(kycTab)kycTab.classList.add("active");
     if(typeof window.loadNileSoniqKycReviews==='function')await window.loadNileSoniqKycReviews();
     else {const box=document.getElementById('adminKycReviewList');if(box)box.textContent='KYC review module is still loading. Refresh the page and try again.';}
+  }
+
+  if(tab === "ai-training"){
+    if(!currentAdminHasRank("super_admin")){alert("Only the Super Admin can access the AI Training Centre.");return;}
+    if(aiTrainingPanel)aiTrainingPanel.classList.remove("hidden");
+    if(aiTrainingTab)aiTrainingTab.classList.add("active");
+    await loadNileSoniqAiTrainingCentre();
   }
 
   if(tab === "admins"){
@@ -12377,7 +12401,10 @@ async function previewAdminSong(songId){
               <option value="uncertain" ${song.ai_admin_artwork_classification==="uncertain" ? "selected" : ""}>Uncertain / needs more evidence</option>
             </select>
           </div>
+          <div class="field"><label for="aiAdminReviewConfidence">Review confidence</label><select id="aiAdminReviewConfidence"><option value="probable" ${song.ai_admin_review_confidence==="confirmed" ? "" : "selected"}>Probable — some uncertainty remains</option><option value="confirmed" ${song.ai_admin_review_confidence==="confirmed" ? "selected" : ""}>Confirmed — supported by sufficient evidence</option></select></div>
           <div class="field"><label for="aiAdminReviewNote">Admin notes / evidence</label><textarea id="aiAdminReviewNote" rows="2" maxlength="1000">${escapeHtml(song.ai_admin_note || "")}</textarea></div>
+          <p><strong>Review confidence:</strong> ${escapeHtml(song.ai_admin_review_confidence || "unrated")}</p>
+          <p><strong>Training consent:</strong> ${song.ai_training_consent ? "Yes" : "No"}${song.ai_training_consent_at ? ` · ${escapeHtml(song.ai_training_consent_at)}` : (song.ai_training_consent ? " · Date not recorded; fresh consent required" : "")}</p>
           <p><strong>Last human review:</strong> ${escapeHtml(song.ai_admin_reviewed_at || "Not reviewed")}</p>
           <p><strong>Artist dispute status:</strong> ${escapeHtml(song.ai_artist_dispute_status || "none")}</p>
           ${song.ai_artist_dispute_reason ? `<p><strong>Artist's review request:</strong> ${escapeHtml(song.ai_artist_dispute_reason)}</p>` : ""}
@@ -12404,18 +12431,55 @@ async function previewAdminSong(songId){
   }
 }
 
+async function loadNileSoniqAiTrainingCentre(){
+  const statsBox=document.getElementById("aiTrainingStats");
+  const rowsBox=document.getElementById("aiTrainingEligibleRows");
+  if(statsBox)statsBox.innerHTML="<div class=\"stat-card\"><span>Loading</span><strong>…</strong></div>";
+  try{
+    const response=await fetch("/api/admin/ai-training",{method:"GET",credentials:"include",headers:{"Accept":"application/json"},cache:"no-store"});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||data.success!==true)throw new Error(data.error||"Could not load AI training data.");
+    const st=data.stats||{};
+    const cards=[["Total songs",st.total_songs],["Artist consent",st.consented_total],["Dated consent",st.dated_consents],["Eligible audio",st.eligible_audio],["Eligible artwork",st.eligible_artwork],["Probable reviews",st.probable_reviews],["Disputed",st.disputed]];
+    if(statsBox)statsBox.innerHTML=cards.map(([label,value])=>`<div class="stat-card"><span>${escapeHtml(label)}</span><strong>${formatNumber(Number(value||0))}</strong></div>`).join("");
+    const legacy=Number(st.legacy_consent_missing_date||0);
+    const legacyBox=document.getElementById("aiTrainingLegacyNotice");
+    if(legacyBox)legacyBox.textContent=legacy?`${legacy} older consent record(s) have no recorded consent date. They are excluded until the artist gives fresh consent on a future upload.`:"No older consent records are missing a recorded date.";
+    const list=Array.isArray(data.eligible)?data.eligible:[];
+    if(rowsBox)rowsBox.innerHTML=list.length?list.map(row=>`<tr><td>${escapeHtml(row.title||"Untitled")}</td><td>${escapeHtml(row.artist||"Unknown")}</td><td>${escapeHtml(row.ai_admin_audio_classification||"—")}</td><td>${escapeHtml(row.ai_admin_artwork_classification||"—")}</td><td>${escapeHtml(row.ai_admin_review_confidence||"—")}</td><td>${escapeHtml(row.ai_admin_reviewed_at||"—")}</td></tr>`).join(""):"<tr><td colspan=\"6\">No examples currently meet all training requirements.</td></tr>";
+  }catch(error){
+    if(statsBox)statsBox.innerHTML="<div class=\"stat-card\"><span>Unavailable</span><strong>—</strong></div>";
+    if(rowsBox)rowsBox.innerHTML=`<tr><td colspan="6">${escapeHtml(error.message||"Could not load training data.")}</td></tr>`;
+    showMessage("aiTrainingMessage",error.message||"Could not load AI training data.","error");
+  }
+}
+
+async function exportNileSoniqAiTrainingDataset(){
+  if(!currentUser||!await isCurrentUserAdmin()||!currentAdminHasRank("super_admin")){alert("Super Admin access is required.");return;}
+  try{
+    const response=await fetch("/api/admin/ai-training/export",{method:"GET",credentials:"include",headers:{"Accept":"application/json"},cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||result.success!==true)throw new Error(result.error||"Dataset export failed.");
+    const blob=new Blob([JSON.stringify(result,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement("a");link.href=url;link.download="nilesoniq-gold-training-dataset-v1.json";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+    showMessage("aiTrainingMessage",`Exported ${formatNumber(result.count||0)} eligible training record(s). No model was trained or deployed.`,"success");
+  }catch(error){showMessage("aiTrainingMessage",error.message||"Dataset export failed.","error");}
+}
+
 async function saveAdminAiClassification(songId){
   if(!currentUser || !await isCurrentUserAdmin()){alert("You are not authorized.");return;}
   const audio=document.getElementById("aiAdminAudioClassification")?.value || "unreviewed";
   const artwork=document.getElementById("aiAdminArtworkClassification")?.value || "unreviewed";
   const note=document.getElementById("aiAdminReviewNote")?.value || "";
+  const confidence=document.getElementById("aiAdminReviewConfidence")?.value || "probable";
   if(audio==="unreviewed" || artwork==="unreviewed"){
     showMessage("adminMessage","Choose a final classification for both audio and artwork, or leave this review unfinished.","error");return;
   }
   try{
     const response=await fetch(`/api/admin/songs/${encodeURIComponent(songId)}/ai-review`,{
       method:"POST",credentials:"include",headers:{"Content-Type":"application/json","Accept":"application/json"},
-      body:JSON.stringify({audio_classification:audio,artwork_classification:artwork,note}),cache:"no-store"
+      body:JSON.stringify({audio_classification:audio,artwork_classification:artwork,confidence,note}),cache:"no-store"
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok || result.success!==true) throw new Error(result.error||"Could not save AI classification.");
