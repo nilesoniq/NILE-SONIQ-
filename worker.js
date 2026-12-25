@@ -5775,7 +5775,7 @@ async function adminRoute(request, env, path) {
       CASE WHEN ai_admin_artwork_classification IN ('human_created','ai_generated') AND NULLIF(cover_url,'') IS NOT NULL THEN cover_url ELSE NULL END AS artwork_source,
       CASE WHEN ai_admin_audio_classification IN ('human_created','ai_assisted','fully_ai_generated') AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL THEN ai_admin_audio_classification ELSE NULL END AS audio_label,
       CASE WHEN ai_admin_artwork_classification IN ('human_created','ai_generated') AND NULLIF(cover_url,'') IS NOT NULL THEN ai_admin_artwork_classification ELSE NULL END AS artwork_label,
-      genre,language,location,producer,created_at,ai_audio_declaration,ai_artwork_declaration,
+      genre,location,producer,created_at,ai_audio_declaration,ai_artwork_declaration,
       ai_admin_review_confidence,ai_screening_model_version,ai_audio_probability,ai_artwork_probability,
       ai_screening_report_json,ai_screened_at,ai_admin_reviewed_at,ai_training_consent_at,ai_artist_dispute_status
       FROM songs WHERE ai_training_consent=1 AND ai_training_consent_at IS NOT NULL
