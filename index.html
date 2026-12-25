@@ -4301,7 +4301,7 @@ Banner Ads
   </div>
   <div id="aiTrainingMessage" class="message" role="status"></div>
   <div id="aiTrainingStats" class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:14px 0"><div class="stat-card"><span>Loading</span><strong>…</strong></div></div>
-  <div style="padding:12px;border:1px solid #70532b;border-radius:9px;background:rgba(255,190,80,.06);margin:12px 0"><strong style="color:#ffcf86">Training eligibility rules</strong><p style="color:#bbb;font-size:12px;line-height:1.6;margin:7px 0 0">Only artist-consented uploads with a recorded consent date, completed screening, confirmed human review, usable source files and no pending dispute qualify. Uncertain and AI-assisted labels are excluded from this first gold dataset. Probable reviews are not exported. Training is manual and separate from the live detector.</p><p id="aiTrainingLegacyNotice" style="color:#ffcf86;font-size:12px;margin:8px 0 0"></p></div>
+  <div style="padding:12px;border:1px solid #70532b;border-radius:9px;background:rgba(255,190,80,.06);margin:12px 0"><strong style="color:#ffcf86">Training eligibility rules</strong><p style="color:#bbb;font-size:12px;line-height:1.6;margin:7px 0 0">Only artist-consented uploads with a recorded consent date, completed screening, confirmed human review, usable source files and no pending dispute qualify. Uncertain labels are excluded. Confirmed AI-assisted audio is retained as its own label, not mixed with human-created or fully AI-generated audio. Probable reviews are not exported. Training is manual and separate from the live detector.</p><p id="aiTrainingLegacyNotice" style="color:#ffcf86;font-size:12px;margin:8px 0 0"></p></div>
   <h3>Eligible examples</h3>
   <div class="table-wrap"><table style="min-width:720px"><thead><tr><th>Song</th><th>Artist</th><th>Audio label</th><th>Artwork label</th><th>Review confidence</th><th>Reviewed</th></tr></thead><tbody id="aiTrainingEligibleRows"><tr><td colspan="6">Refresh to load training data.</td></tr></tbody></table></div>
   <p style="color:#888;font-size:11px;margin-top:10px">Dataset export contains metadata and private source-file references for authorized training workflows. It does not train or deploy a model.</p>
@@ -12440,7 +12440,7 @@ async function loadNileSoniqAiTrainingCentre(){
     const data=await response.json().catch(()=>({}));
     if(!response.ok||data.success!==true)throw new Error(data.error||"Could not load AI training data.");
     const st=data.stats||{};
-    const cards=[["Total songs",st.total_songs],["Artist consent",st.consented_total],["Dated consent",st.dated_consents],["Eligible audio",st.eligible_audio],["Eligible artwork",st.eligible_artwork],["Probable reviews",st.probable_reviews],["Disputed",st.disputed]];
+    const cards=[["Total songs",st.total_songs],["Artist consent",st.consented_total],["Dated consent",st.dated_consents],["Eligible audio",st.eligible_audio],["AI-assisted audio",st.eligible_ai_assisted],["Eligible artwork",st.eligible_artwork],["Probable reviews",st.probable_reviews],["Disputed",st.disputed]];
     if(statsBox)statsBox.innerHTML=cards.map(([label,value])=>`<div class="stat-card"><span>${escapeHtml(label)}</span><strong>${formatNumber(Number(value||0))}</strong></div>`).join("");
     const legacy=Number(st.legacy_consent_missing_date||0);
     const legacyBox=document.getElementById("aiTrainingLegacyNotice");
