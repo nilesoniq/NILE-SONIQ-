@@ -4,7 +4,7 @@ name = "nile-soniq-auth"
 main = "worker.js"
 account_id = "ba3c67de5e57e912aafb48b471f70a33"
 compatibility_date = "2026-10-05"
-workers_dev = false
+workers_dev = true
 preview_urls = true
 
 routes = [
