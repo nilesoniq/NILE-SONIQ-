@@ -24,6 +24,7 @@ Create a Modal Secret named `nilesoniq-training-secrets` with:
 - `NILESONIQ_CALLBACK_SIGNING_SECRET` — a different random secret, at least 32 characters.
 - `NILESONIQ_ALLOWED_MANIFEST_HOSTS` — exact hostname(s) serving signed manifests.
 - `NILESONIQ_ALLOWED_MEDIA_HOSTS` — exact hostname(s) serving signed media.
+- `NILESONIQ_ALLOWED_CALLBACK_HOSTS` — exact Cloudflare preview Worker hostname(s) allowed to receive callbacks.
 
 Do not commit secrets. Do not use production credentials. Cloudflare must store the matching signing secrets as Worker secrets, and callback verification must be implemented before sending real jobs.
 
@@ -38,7 +39,8 @@ modal secret create nilesoniq-training-secrets \
   NILESONIQ_JOB_SIGNING_SECRET='...' \
   NILESONIQ_CALLBACK_SIGNING_SECRET='...' \
   NILESONIQ_ALLOWED_MANIFEST_HOSTS='your-staging-manifest-host' \
-  NILESONIQ_ALLOWED_MEDIA_HOSTS='your-staging-media-host'
+  NILESONIQ_ALLOWED_MEDIA_HOSTS='your-staging-media-host' \\
+  NILESONIQ_ALLOWED_CALLBACK_HOSTS='your-preview-worker-host'
 modal deploy modal-training/modal_app.py
 ```
 
