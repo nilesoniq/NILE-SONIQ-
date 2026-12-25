@@ -10,6 +10,15 @@ from urllib.parse import urlparse
 import httpx
 
 AUDIO_LABELS = {"human_created", "ai_assisted", "ai_generated"}
+AUDIO_LABEL_ALIASES = {"fully_ai_generated": "ai_generated"}
+
+
+def canonical_audio_label(value: str) -> str:
+    """Map NileSoniq admin-review labels to the model contract labels."""
+    label = str(value or "").strip().lower()
+    return AUDIO_LABEL_ALIASES.get(label, label)
+
+
 SPLITS = {"train", "validation", "test"}
 MAX_MANIFEST_BYTES = 5 * 1024 * 1024
 MAX_AUDIO_BYTES = 250 * 1024 * 1024
@@ -96,7 +105,8 @@ async def validate_and_download_manifest(
                     raise DatasetError(f"Example {index} missing fields: {', '.join(missing)}")
                 if item["consent"] is not True or not item["consent_date"]:
                     raise DatasetError(f"Example {index} does not have dated artist consent.")
-                if item["label"] not in AUDIO_LABELS:
+                canonical_label = canonical_audio_label(item["label"])
+                if canonical_label not in AUDIO_LABELS:
                     raise DatasetError(f"Example {index} has an invalid audio label.")
                 if item["split"] not in SPLITS:
                     raise DatasetError(f"Example {index} has an invalid split.")
