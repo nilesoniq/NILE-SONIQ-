@@ -183,10 +183,10 @@ async function runNileSoniqAiScreening(env, song, origin) {
     await env.DB.prepare(`UPDATE songs SET
       ai_screening_status='completed', ai_audio_verdict=?, ai_audio_probability=?,
       ai_artwork_verdict=?, ai_artwork_probability=?, ai_screening_report_json=?,
-      ai_screened_at=datetime('now') WHERE id=?`).bind(
+      ai_screening_model_version=?, ai_screened_at=datetime('now') WHERE id=?`).bind(
         audioVerdict, Number.isFinite(audioScore) ? audioScore : null,
         artworkVerdict, Number.isFinite(artworkScore) ? artworkScore : null,
-        JSON.stringify(report).slice(0, 30000), songId
+        JSON.stringify(report).slice(0, 30000), String(report.model_version || report.model || 'unknown').slice(0,160), songId
       ).run();
     await env.DB.prepare(`INSERT INTO song_ai_review_events
       (id,song_id,actor_user_id,actor_role,event_type,event_json)
