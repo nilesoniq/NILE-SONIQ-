@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://feature-ai-training-centre-nile-soniq-auth.nilesoniq.workers.dev/api/:path*"
+    },
+    {
+      "source": "/training-preview",
+      "destination": "/index.html"
+    },
+    {
       "source": "/artists",
       "destination": "/index.html"
     },
@@ -47,6 +55,17 @@
     {
       "source": "/user/:path*",
       "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/training-preview",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ]
 }
