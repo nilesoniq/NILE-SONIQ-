@@ -1,0 +1,61 @@
+# NileSoniq Modal Training Worker — Phase 1
+
+This is an isolated, **validation-only** worker. It does not train a model, access D1, make screening decisions, or promote a candidate. AIGM remains the live detector.
+
+## What Phase 1 does
+
+1. Accepts a signed Cloudflare job request at `POST /v1/jobs`.
+2. Checks the request signature and timestamp.
+3. Starts a background Modal function.
+4. Fetches the signed manifest over HTTPS from an explicitly allow-listed host.
+5. Verifies the manifest SHA-256 and dataset version.
+6. Requires dated consent, an allowed audio label, a valid split and a file hash for every example.
+7. Rejects artist leakage across train/validation/test.
+8. Downloads only the listed audio files, verifies each SHA-256, and deletes temporary files.
+9. Sends a signed completion/failure callback to Cloudflare.
+
+A successful callback explicitly says `training_started: false` and `training_enabled: false`. It is a dataset-integrity test, not a trained model.
+
+## Modal secrets
+
+Create a Modal Secret named `nilesoniq-training-secrets` with:
+
+- `NILESONIQ_JOB_SIGNING_SECRET` — random secret, at least 32 characters.
+- `NILESONIQ_CALLBACK_SIGNING_SECRET` — a different random secret, at least 32 characters.
+- `NILESONIQ_ALLOWED_MANIFEST_HOSTS` — exact hostname(s) serving signed manifests.
+- `NILESONIQ_ALLOWED_MEDIA_HOSTS` — exact hostname(s) serving signed media.
+
+Do not commit secrets. Do not use production credentials. Cloudflare must store the matching signing secrets as Worker secrets, and callback verification must be implemented before sending real jobs.
+
+## Deploy
+
+From the repository root:
+
+```bash
+python -m pip install modal
+modal setup
+modal secret create nilesoniq-training-secrets \
+  NILESONIQ_JOB_SIGNING_SECRET='...' \
+  NILESONIQ_CALLBACK_SIGNING_SECRET='...' \
+  NILESONIQ_ALLOWED_MANIFEST_HOSTS='your-staging-manifest-host' \
+  NILESONIQ_ALLOWED_MEDIA_HOSTS='your-staging-media-host'
+modal deploy modal-training/modal_app.py
+```
+
+Modal will print the endpoint URL. Do not add it to Cloudflare production settings yet.
+
+## Request signature
+
+Sign the exact request body bytes using HMAC-SHA256 over:
+
+```
+<unix_timestamp>.<raw_request_body>
+```
+
+Send the hex digest in `X-NileSoniq-Signature` and timestamp in `X-NileSoniq-Timestamp`.
+
+## Current contract limitations
+
+The current Cloudflare export endpoint returns database rows, not a frozen R2 manifest with per-file SHA-256 values and train/validation/test splits. Therefore this worker is not yet connected to that export endpoint. The next Cloudflare-side change must build and freeze the manifest in staging R2, produce short-lived signed file URLs, and send the signed job request. Only then can the integration be exercised end-to-end.
+
+Artwork training and all actual model training are intentionally out of scope for this phase.
