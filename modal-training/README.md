@@ -35,12 +35,7 @@ From the repository root:
 ```bash
 python -m pip install modal
 modal setup
-modal secret create nilesoniq-training-secrets \
-  NILESONIQ_JOB_SIGNING_SECRET='...' \
-  NILESONIQ_CALLBACK_SIGNING_SECRET='...' \
-  NILESONIQ_ALLOWED_MANIFEST_HOSTS='your-staging-manifest-host' \
-  NILESONIQ_ALLOWED_MEDIA_HOSTS='your-staging-media-host' \\
-  NILESONIQ_ALLOWED_CALLBACK_HOSTS='your-preview-worker-host'
+modal secret create nilesoniq-training-secrets NILESONIQ_JOB_SIGNING_SECRET='...' NILESONIQ_CALLBACK_SIGNING_SECRET='...' NILESONIQ_ALLOWED_MANIFEST_HOSTS='your-staging-manifest-host' NILESONIQ_ALLOWED_MEDIA_HOSTS='your-staging-media-host' NILESONIQ_ALLOWED_CALLBACK_HOSTS='your-preview-worker-host'
 modal deploy modal-training/modal_app.py
 ```
 
