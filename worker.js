@@ -5770,7 +5770,7 @@ async function adminRoute(request, env, path) {
   if (path === "/api/admin/ai-training/export" && request.method === "GET") {
     if (!superAdmin) return error("Super Admin access required for training-data export.", 403);
     await ensureSongAiReviewSchema(env);
-    const result = await env.DB.prepare("SELECT id,title,artist,artist_id,
+    const result = await env.DB.prepare(`SELECT id,title,artist,artist_id,
       CASE WHEN ai_admin_audio_classification IN ('human_created','ai_assisted','fully_ai_generated') AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL THEN COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) ELSE NULL END AS audio_source,
       CASE WHEN ai_admin_artwork_classification IN ('human_created','ai_generated') AND NULLIF(cover_url,'') IS NOT NULL THEN cover_url ELSE NULL END AS artwork_source,
       CASE WHEN ai_admin_audio_classification IN ('human_created','ai_assisted','fully_ai_generated') AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL THEN ai_admin_audio_classification ELSE NULL END AS audio_label,
@@ -5783,7 +5783,7 @@ async function adminRoute(request, env, path) {
       AND ai_admin_reviewed_at IS NOT NULL
       AND ((ai_admin_audio_classification IN ('human_created','ai_assisted','fully_ai_generated') AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL)
         OR (ai_admin_artwork_classification IN ('human_created','ai_generated') AND NULLIF(cover_url,'') IS NOT NULL))
-      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 5000").bind("confirmed","none","resolved").all();
+      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 5000`).bind("confirmed","none","resolved").all();
     await writeAdminAudit(env, admin.id, "admin_ai_training_dataset_exported", { rows: (result.results || []).length, confirmed_only: true, consent_timestamp_required: true });
     return json({success:true,data:result.results||[],count:(result.results||[]).length,dataset_version:"nilesoniq-gold-v1",notice:"Only confirmed, consented, dated, screened, non-pending-dispute examples are exported. Audio and artwork labels remain separate."});
   }
