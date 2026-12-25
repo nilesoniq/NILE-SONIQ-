@@ -5795,7 +5795,7 @@ async function adminRoute(request, env, path) {
     const note = String(body.note || "").trim().slice(0, 1000);
     const decision = { audio_classification: audioClass, artwork_classification: artworkClass, confidence, note };
     await env.DB.batch([
-      env.DB.prepare(`UPDATE songs SET ai_admin_audio_classification=?,ai_admin_artwork_classification=?,ai_admin_review_confidence=?,ai_admin_note=?,ai_admin_reviewed_by=?,ai_admin_reviewed_at=datetime('now'),ai_artist_dispute_status=CASE WHEN ai_artist_dispute_status='pending' THEN 'reviewed' ELSE ai_artist_dispute_status END WHERE id=?`).bind(audioClass, artworkClass, confidence, note || null, user.id, songId),
+      env.DB.prepare(`UPDATE songs SET ai_admin_audio_classification=?,ai_admin_artwork_classification=?,ai_admin_review_confidence=?,ai_admin_note=?,ai_admin_reviewed_by=?,ai_admin_reviewed_at=datetime('now'),ai_artist_dispute_status=CASE WHEN ai_artist_dispute_status='pending' THEN 'resolved' ELSE ai_artist_dispute_status END WHERE id=?`).bind(audioClass, artworkClass, confidence, note || null, user.id, songId),
       env.DB.prepare(`INSERT INTO song_ai_review_events(id,song_id,actor_user_id,actor_role,event_type,event_json) VALUES(?,?,?,'admin','human_classification_saved',?)`).bind(crypto.randomUUID(), songId, user.id, JSON.stringify({ previous_audio: song.ai_admin_audio_classification || "unreviewed", previous_artwork: song.ai_admin_artwork_classification || "unreviewed", ...decision }))
     ]);
     await writeAdminAudit(env, admin.id, "admin_song_ai_classification_saved", { song_id: songId, ...decision });
