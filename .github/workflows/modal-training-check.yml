@@ -1,0 +1,29 @@
+name: Modal training worker checks
+
+on:
+  pull_request:
+    paths:
+      - "modal-training/**"
+      - ".github/workflows/modal-training-check.yml"
+  push:
+    branches:
+      - feature/ai-training-centre
+    paths:
+      - "modal-training/**"
+      - ".github/workflows/modal-training-check.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install lightweight test dependency
+        run: python -m pip install "httpx>=0.27,<1"
+      - name: Compile worker modules
+        run: python -m compileall -q modal-training
+      - name: Run dataset safety tests
+        working-directory: modal-training
+        run: python -m unittest discover -s tests -v
