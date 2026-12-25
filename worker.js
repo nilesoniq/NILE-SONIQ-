@@ -5759,18 +5759,20 @@ async function adminRoute(request, env, path) {
     return response;
   }
 
+  if (path === "/api/admin/ai-training" && request.method === "GET") {
+    if (!superAdmin) return error("Super Admin access required for the AI Training Centre.", 403);
+    await ensureSongAiReviewSchema(env);
+    const stats = await env.DB.prepare("SELECT COUNT(*) AS total_songs, SUM(CASE WHEN ai_training_consent=1 THEN 1 ELSE 0 END) AS consented_total, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NULL THEN 1 ELSE 0 END) AS legacy_consent_missing_date, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL THEN 1 ELSE 0 END) AS dated_consents, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ai_admin_audio_classification IN (?,?) AND COALESCE(audio_url,file_url) IS NOT NULL THEN 1 ELSE 0 END) AS eligible_audio, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ai_admin_artwork_classification IN (?,?) AND cover_url IS NOT NULL THEN 1 ELSE 0 END) AS eligible_artwork, SUM(CASE WHEN ai_training_consent=1 AND ai_admin_review_confidence=? THEN 1 ELSE 0 END) AS probable_reviews, SUM(CASE WHEN ai_training_consent=1 AND ai_artist_dispute_status=? THEN 1 ELSE 0 END) AS disputed FROM songs").bind("confirmed","none","resolved","completed","human_created","fully_ai_generated","confirmed","none","resolved","completed","human_created","ai_generated","probable","pending").first();
+    const eligible = await env.DB.prepare("SELECT id,title,artist,ai_admin_audio_classification,ai_admin_artwork_classification,ai_admin_review_confidence,ai_screening_model_version,ai_admin_reviewed_at,ai_training_consent_at,ai_artist_dispute_status FROM songs WHERE ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ((ai_admin_audio_classification IN (?,?) AND COALESCE(audio_url,file_url) IS NOT NULL) OR (ai_admin_artwork_classification IN (?,?) AND cover_url IS NOT NULL)) ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 100").bind("confirmed","none","resolved","completed","human_created","fully_ai_generated","human_created","ai_generated").all();
+    return json({success:true,stats:stats||{},eligible:eligible.results||[],policy:{eligible_confidence:"confirmed",consent_timestamp_required:true,disputes_allowed:["none","resolved"],screening_status:"completed",uncertain_and_ai_assisted_excluded:true,automatic_training:false}});
+  }
+
   if (path === "/api/admin/ai-training/export" && request.method === "GET") {
     if (!superAdmin) return error("Super Admin access required for training-data export.", 403);
     await ensureSongAiReviewSchema(env);
-    const result = await env.DB.prepare(`SELECT id,title,artist,artist_id,audio_url,file_url,cover_url,
-      ai_audio_declaration,ai_artwork_declaration,ai_admin_audio_classification,
-      ai_admin_artwork_classification,ai_screening_report_json,ai_screened_at,ai_admin_reviewed_at
-      FROM songs WHERE ai_training_consent=1
-      AND ai_admin_audio_classification IN ('human_created','fully_ai_generated')
-      AND ai_admin_artwork_classification IN ('human_created','ai_generated')
-      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 5000`).all();
-    await writeAdminAudit(env, admin.id, "admin_ai_training_dataset_exported", { rows: (result.results || []).length, consent_required: true });
-    return json({ success: true, data: result.results || [], count: (result.results || []).length, notice: "Only uploads with artist training consent and completed human classifications are included." });
+    const result = await env.DB.prepare("SELECT id,title,artist,artist_id,COALESCE(audio_url,file_url) AS audio_source,cover_url AS artwork_source,ai_audio_declaration,ai_artwork_declaration,ai_admin_audio_classification,ai_admin_artwork_classification,ai_admin_review_confidence,ai_screening_model_version,ai_audio_probability,ai_artwork_probability,ai_screening_report_json,ai_screened_at,ai_admin_reviewed_at,ai_training_consent_at,ai_artist_dispute_status FROM songs WHERE ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ((ai_admin_audio_classification IN (?,?) AND COALESCE(audio_url,file_url) IS NOT NULL) OR (ai_admin_artwork_classification IN (?,?) AND cover_url IS NOT NULL)) ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 5000").bind("confirmed","none","resolved","completed","human_created","fully_ai_generated","human_created","ai_generated").all();
+    await writeAdminAudit(env, admin.id, "admin_ai_training_dataset_exported", { rows: (result.results || []).length, confirmed_only: true, consent_timestamp_required: true });
+    return json({success:true,data:result.results||[],count:(result.results||[]).length,dataset_version:"nilesoniq-gold-v1",notice:"Only confirmed, consented, dated, screened, non-pending-dispute examples are exported. Audio and artwork labels remain separate."});
   }
 
   const aiReviewMatch = path.match(/^\/api\/admin\/songs\/([^/]+)\/ai-review$/);
