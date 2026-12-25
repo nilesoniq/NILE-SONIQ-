@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from dataset import DatasetError, _validate_https_url
+from dataset import AUDIO_LABELS, SPLITS, DatasetError, _validate_https_url
 
 
 class DatasetSafetyTests(unittest.TestCase):
@@ -19,6 +19,10 @@ class DatasetSafetyTests(unittest.TestCase):
     def test_rejects_unlisted_host(self):
         with self.assertRaises(DatasetError):
             _validate_https_url("https://attacker.example/manifest.json", "NILESONIQ_ALLOWED_MANIFEST_HOSTS")
+
+    def test_audio_labels_and_splits_are_explicit(self):
+        self.assertEqual(AUDIO_LABELS, {"human_created", "ai_assisted", "ai_generated"})
+        self.assertEqual(SPLITS, {"train", "validation", "test"})
 
     def test_rejects_credentials_and_nonstandard_port(self):
         with self.assertRaises(DatasetError):
