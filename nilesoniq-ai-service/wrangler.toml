@@ -1,0 +1,22 @@
+name = "nilesoniq-ai-customer-staging"
+main = "worker.js"
+compatibility_date = "2026-12-26"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nilesoniq-ai-customers-staging"
+database_id = "ac1a5ad4-65f9-4dba-afdd-5d8d92f67148"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "nilesoniq-ai-customer-staging"
+
+[vars]
+ENVIRONMENT = "staging"
+PUBLIC_APP_URL = "https://nilesoniq-ai-preview.pages.dev"
+ALLOWED_ORIGINS = "https://nilesoniq-ai-preview.pages.dev"
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["verify@mail.nilesoniq.com"]
