@@ -4300,6 +4300,14 @@ Banner Ads
     <div><button class="btn btn-dark" type="button" onclick="loadNileSoniqAiTrainingCentre()">Refresh</button> <button class="btn btn-orange" type="button" onclick="exportNileSoniqAiTrainingDataset()">Export eligible dataset</button></div>
   </div>
   <div id="aiTrainingMessage" class="message" role="status"></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;border:1px solid #39312a;border-radius:10px;background:#111">
+    <div style="flex:1 1 100%"><strong style="color:#ffd27a">Prepare verified media batches</strong><p style="color:#aaa;font-size:12px;margin:5px 0">Creates a one-hour, SHA-256-verified manifest from consented and human-confirmed media in this environment. This does not start training.</p></div>
+    <button class="btn btn-orange" type="button" onclick="createNileSoniqAiTrainingManifest('audio')">Prepare audio batch</button>
+    <button class="btn btn-dark" type="button" onclick="createNileSoniqAiTrainingManifest('artwork')">Prepare artwork batch</button>
+    <label style="display:flex;align-items:center;gap:6px;color:#aaa;font-size:12px">Batch offset <input id="aiTrainingManifestOffset" type="number" min="0" max="5000" step="25" value="0" style="width:90px;padding:7px;background:#080808;color:#fff;border:1px solid #555;border-radius:6px"></label>
+    <div id="aiTrainingManifestResult" style="flex:1 1 100%;color:#aaa;font-size:12px" aria-live="polite">No manifest has been created in this session.</div>
+  </div>
+
   <div id="aiTrainingStats" class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:14px 0"><div class="stat-card"><span>Loading</span><strong>…</strong></div></div>
   <div style="padding:12px;border:1px solid #70532b;border-radius:9px;background:rgba(255,190,80,.06);margin:12px 0"><strong style="color:#ffcf86">Training eligibility rules</strong><p style="color:#bbb;font-size:12px;line-height:1.6;margin:7px 0 0">Only artist-consented uploads with a recorded consent date, completed screening, confirmed human review, usable source files and no pending dispute qualify. Uncertain labels are excluded. Confirmed AI-assisted audio is retained as its own label, not mixed with human-created or fully AI-generated audio. Probable reviews are not exported. Training is manual and separate from the live detector.</p><p id="aiTrainingLegacyNotice" style="color:#ffcf86;font-size:12px;margin:8px 0 0"></p></div>
   <h3>Eligible examples</h3>
@@ -12451,6 +12459,39 @@ async function loadNileSoniqAiTrainingCentre(){
     if(statsBox)statsBox.innerHTML="<div class=\"stat-card\"><span>Unavailable</span><strong>—</strong></div>";
     if(rowsBox)rowsBox.innerHTML=`<tr><td colspan="6">${escapeHtml(error.message||"Could not load training data.")}</td></tr>`;
     showMessage("aiTrainingMessage",error.message||"Could not load AI training data.","error");
+  }
+}
+
+async function createNileSoniqAiTrainingManifest(modality){
+  if(!currentUser || !await isCurrentUserAdmin() || !currentAdminHasRank("super_admin")){
+    alert("Super Admin access is required.");return;
+  }
+  const resultBox=document.getElementById("aiTrainingManifestResult");
+  const offset=Number(document.getElementById("aiTrainingManifestOffset")?.value||0);
+  if(!Number.isInteger(offset)||offset<0||offset>5000){
+    showMessage("aiTrainingMessage","Batch offset must be between 0 and 5000.","error");return;
+  }
+  if(resultBox)resultBox.textContent="Preparing and hashing eligible "+modality+" media. Please wait…";
+  try{
+    const response=await fetch("/api/admin/ai-training/manifest",{
+      method:"POST",credentials:"include",
+      headers:{"Content-Type":"application/json","Accept":"application/json"},
+      body:JSON.stringify({modality,limit:25,offset}),cache:"no-store"
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||result.success!==true)throw new Error(result.error||"Could not prepare the media manifest.");
+    if(!result.count||!result.manifest_url){
+      if(resultBox)resultBox.textContent=result.message||"No eligible "+modality+" media files were found in this environment.";
+      showMessage("aiTrainingMessage","No "+modality+" training batch was created. No eligible examples were available.","info");
+      return;
+    }
+    if(resultBox){
+      resultBox.innerHTML=`<strong style="color:#ffd27a">${formatNumber(result.count)} ${escapeHtml(modality)} example(s) prepared</strong><br>Dataset: ${escapeHtml(result.dataset_version||"")}<br>Expires: ${escapeHtml(result.expires_at||"")}<br>SHA-256: <code style="word-break:break-all">${escapeHtml(result.manifest_sha256||"")}</code><br><a href="${escapeHtml(result.manifest_url)}" target="_blank" rel="noopener noreferrer" style="color:#ffbd70;text-decoration:underline">Open frozen manifest</a><br><span style="color:#999">Use offset ${offset+result.count} for the next batch. This manifest is for validation and feature extraction; it does not train or deploy a model.</span>`;
+    }
+    showMessage("aiTrainingMessage",`Prepared ${formatNumber(result.count)} verified ${modality} example(s). No model was trained or deployed.`,"success");
+  }catch(error){
+    if(resultBox)resultBox.textContent=error.message||"Manifest preparation failed.";
+    showMessage("aiTrainingMessage",error.message||"Manifest preparation failed.","error");
   }
 }
 
