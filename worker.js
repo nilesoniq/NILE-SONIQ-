@@ -5334,6 +5334,35 @@ async function adminSupportRoute(request, env, path) {
   return error('Support route not found',404);
 }
 
+
+async function aiTrainingSha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("");
+}
+async function aiTrainingArtistSplit(artistId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(artistId)));
+  const b = new Uint8Array(digest);
+  const bucket = (((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0) % 100;
+  return bucket < 70 ? "train" : bucket < 85 ? "validation" : "test";
+}
+async function publicAiTrainingManifestRoute(request, env, path) {
+  if (request.method !== "GET") return error("Method not allowed", 405);
+  const match = path.match(/^\/api\/ai-training\/manifests\/([a-f0-9]{64})$/);
+  if (!match) return error("Manifest not found", 404);
+  const key = `ai-training/manifests/${match[1]}.json`;
+  const object = await env.MEDIA_BUCKET.get(key);
+  if (!object) return error("Manifest not found or expired", 404);
+  const expiresAt = Number(object.customMetadata?.expires_at || 0);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+    await env.MEDIA_BUCKET.delete(key);
+    return error("Manifest not found or expired", 404);
+  }
+  return new Response(object.body, { status: 200, headers: {
+    "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  }});
+}
+
 async function adminRoute(request, env, path) {
   const user = await currentUser(request, env);
 
@@ -5765,6 +5794,92 @@ async function adminRoute(request, env, path) {
     const stats = await env.DB.prepare("SELECT COUNT(*) AS total_songs, SUM(CASE WHEN ai_training_consent=1 THEN 1 ELSE 0 END) AS consented_total, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NULL THEN 1 ELSE 0 END) AS legacy_consent_missing_date, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL THEN 1 ELSE 0 END) AS dated_consents, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ai_admin_audio_classification IN (?,?,?) AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL THEN 1 ELSE 0 END) AS eligible_audio, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ai_admin_audio_classification='ai_assisted' AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL THEN 1 ELSE 0 END) AS eligible_ai_assisted, SUM(CASE WHEN ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ai_admin_artwork_classification IN (?,?) AND NULLIF(cover_url,'') IS NOT NULL THEN 1 ELSE 0 END) AS eligible_artwork, SUM(CASE WHEN ai_training_consent=1 AND ai_admin_review_confidence=? THEN 1 ELSE 0 END) AS probable_reviews, SUM(CASE WHEN ai_training_consent=1 AND ai_artist_dispute_status=? THEN 1 ELSE 0 END) AS disputed FROM songs").bind("confirmed","none","resolved","completed","human_created","ai_assisted","fully_ai_generated","confirmed","none","resolved","completed","confirmed","none","resolved","completed","human_created","ai_generated","probable","pending").first();
     const eligible = await env.DB.prepare("SELECT id,title,artist,ai_admin_audio_classification,ai_admin_artwork_classification,ai_admin_review_confidence,ai_screening_model_version,ai_admin_reviewed_at,ai_training_consent_at,ai_artist_dispute_status FROM songs WHERE ai_training_consent=1 AND ai_training_consent_at IS NOT NULL AND ai_admin_review_confidence=? AND ai_artist_dispute_status IN (?,?) AND ai_screening_status=? AND ai_admin_reviewed_at IS NOT NULL AND ((ai_admin_audio_classification IN (?,?,?) AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL) OR (ai_admin_artwork_classification IN (?,?) AND NULLIF(cover_url,'') IS NOT NULL)) ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT 100").bind("confirmed","none","resolved","completed","human_created","ai_assisted","fully_ai_generated","human_created","ai_generated").all();
     return json({success:true,stats:stats||{},eligible:eligible.results||[],policy:{eligible_confidence:"confirmed",consent_timestamp_required:true,disputes_allowed:["none","resolved"],screening_status:"completed",uncertain_excluded:true,ai_assisted_kept_as_separate_audio_label:true,automatic_training:false}});
+  }
+
+
+  if (path === "/api/admin/ai-training/manifest" && request.method === "POST") {
+    if (!superAdmin) return error("Super Admin access required for training-data manifest creation.", 403);
+    await ensureSongAiReviewSchema(env);
+    const body = await readBody(request).catch(() => ({}));
+    const modality = String(body.modality || "audio").toLowerCase();
+    if (!["audio", "artwork"].includes(modality)) return error("Choose audio or artwork modality.", 422);
+    const limit = Number(body.limit || 5);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10) return error("Manifest batch size must be between 1 and 10 songs.", 422);
+    const rows = await env.DB.prepare(`
+      SELECT id, artist_id, audio_url, file_url, cover_url,
+        ai_admin_audio_classification, ai_admin_artwork_classification,
+        ai_admin_reviewed_at, ai_training_consent_at, ai_artist_dispute_status
+      FROM songs
+      WHERE ai_training_consent=1 AND ai_training_consent_at IS NOT NULL
+        AND ai_admin_review_confidence='confirmed' AND ai_admin_reviewed_at IS NOT NULL
+        AND ai_artist_dispute_status IN ('none','resolved') AND ai_screening_status='completed'
+        AND ((?='audio' AND ai_admin_audio_classification IN ('human_created','ai_assisted','fully_ai_generated')
+              AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL)
+          OR (?='artwork' AND ai_admin_artwork_classification IN ('human_created','ai_generated')
+              AND NULLIF(cover_url,'') IS NOT NULL))
+      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT ?
+    `).bind(modality, modality, limit).all();
+    const examples = [];
+    let totalBytes = 0;
+    const origin = new URL(request.url).origin;
+    for (const row of (rows.results || [])) {
+      const source = modality === "audio" ? (row.audio_url || row.file_url) : row.cover_url;
+      const label = modality === "audio" ? row.ai_admin_audio_classification : row.ai_admin_artwork_classification;
+      const parsed = new URL(String(source || ""), origin);
+      const match = parsed.pathname.match(/^\/api\/storage\/public\/(audio|covers)\/(.+)$/);
+      if (!match || (modality === "audio" && match[1] !== "audio") || (modality === "artwork" && match[1] !== "covers")) continue;
+      let objectPath;
+      try { objectPath = match[2].split("/").map(part => decodeURIComponent(part)).join("/"); } catch { continue; }
+      if (!objectPath || objectPath.split("/").some(part => part === "." || part === "..")) continue;
+      const objectKey = `${match[1]}/${objectPath}`;
+      const metadata = await env.MEDIA_BUCKET.head(objectKey);
+      const maxBytes = modality === "audio" ? 50 * 1024 * 1024 : 5 * 1024 * 1024;
+      if (!metadata || !Number.isFinite(metadata.size) || metadata.size < 1 || metadata.size > maxBytes) continue;
+      if (totalBytes + metadata.size > 100 * 1024 * 1024) break;
+      const media = await env.MEDIA_BUCKET.get(objectKey);
+      if (!media) continue;
+      const bytes = await media.arrayBuffer();
+      if (!bytes.byteLength || bytes.byteLength !== metadata.size) continue;
+      examples.push({
+        song_id: String(row.id), artist_id: String(row.artist_id || ""),
+        file_url: new URL(source, origin).toString(), sha256: await aiTrainingSha256Hex(bytes),
+        label: String(label), consent: true, consent_date: String(row.ai_training_consent_at),
+        human_review_status: "confirmed", reviewed_at: String(row.ai_admin_reviewed_at),
+        dispute_status: String(row.ai_artist_dispute_status),
+        split: await aiTrainingArtistSplit(String(row.artist_id || ""))
+      });
+      totalBytes += bytes.byteLength;
+    }
+    if (!examples.length) return json({ success: true, modality, count: 0, manifest_url: null,
+      message: "No eligible media files were found in this database for this modality. No dataset was created." });
+    if (examples.some(item => !item.artist_id)) return error("An eligible song is missing its artist ID; manifest creation stopped.", 422);
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = [...tokenBytes].map(value => value.toString(16).padStart(2, "0")).join("");
+    const expiresAt = Date.now() + 60 * 60 * 1000;
+    const manifest = {
+      schema_version: "1.0",
+      dataset_version: `nilesoniq-${modality}-${new Date().toISOString().slice(0,10)}-${crypto.randomUUID().slice(0,8)}`,
+      modality, split_method: "sha256_artist_70_15_15_v1",
+      created_at: new Date().toISOString(), expires_at: new Date(expiresAt).toISOString(), examples
+    };
+    const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+    const manifestHash = await aiTrainingSha256Hex(manifestBytes);
+    await env.MEDIA_BUCKET.put(`ai-training/manifests/${token}.json`, manifestBytes, {
+      httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "no-store" },
+      customMetadata: { expires_at: String(expiresAt), modality, manifest_sha256: manifestHash }
+    });
+    await writeAdminAudit(env, admin.id, "admin_ai_training_manifest_created", {
+      modality, examples: examples.length, total_bytes: totalBytes,
+      dataset_version: manifest.dataset_version, expires_at: manifest.expires_at
+    });
+    return json({
+      success: true, modality, count: examples.length, total_bytes: totalBytes,
+      dataset_version: manifest.dataset_version, manifest_sha256: manifestHash,
+      manifest_url: `${origin}/api/ai-training/manifests/${token}`,
+      expires_at: manifest.expires_at,
+      policy: { dated_consent_required: true, confirmed_human_review_required: true,
+        unresolved_disputes_excluded: true, artist_level_split: true, production_unchanged: true }
+    });
   }
 
   if (path === "/api/admin/ai-training/export" && request.method === "GET") {
@@ -10122,6 +10237,8 @@ export default {
       } else if (path === "/api/admin/founder/artists" || path.startsWith("/api/admin/founder/artists/")) {
         await ensureSongAiReviewSchema(env);
         response = await founderArtistManagementRoute(request, env, path, ctx);
+      } else if (path.startsWith("/api/ai-training/manifests/")) {
+        response = await publicAiTrainingManifestRoute(request, env, path);
       } else if (
         path === "/api/admins" ||
         path.startsWith("/api/admins/") ||
@@ -10132,6 +10249,7 @@ export default {
         path === "/api/admin/analytics" ||
         path === "/api/admin/ai-training" ||
         path === "/api/admin/ai-training/export" ||
+        path === "/api/admin/ai-training/manifest" ||
         path === "/api/admin/email-campaign-template-tests/run" ||
         path === "/api/admin/ads" ||
         path === "/api/admin/copyright-removals" ||
