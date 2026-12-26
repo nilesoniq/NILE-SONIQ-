@@ -1,6 +1,14 @@
 name: Deploy isolated NileSoniQ staging Worker
 
 on:
+  push:
+    branches:
+      - feature/ai-training-centre
+    paths:
+      - 'worker.js'
+      - 'package.json'
+      - 'wrangler.staging.toml'
+      - '.github/workflows/deploy-aigm-staging.yml'
   workflow_dispatch:
     inputs:
       deploy_staging:
@@ -14,7 +22,7 @@ permissions:
 
 jobs:
   deploy-staging:
-    if: ${{ inputs.deploy_staging == true }}
+    if: ${{ github.event_name == 'push' || inputs.deploy_staging == true }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out staging feature branch
