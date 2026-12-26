@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a0a0a">
+<title>NileSoniQ AI — Music & Artwork Detector</title>
+<meta name="description" content="NileSoniQ AI helps artists, labels and music platforms review music and artwork for signs of AI generation.">
+<style>
+:root{--bg:#0a0a0a;--panel:#141414;--panel2:#1b1b1b;--line:#303030;--orange:#ff6a00;--orange2:#ff8a2b;--yellow:#f1c40f;--red:#ff4040;--white:#fff;--muted:#aaa;--green:#38c878}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--white);font:15px/1.55 Arial,Helvetica,sans-serif}a{color:inherit;text-decoration:none}button,input{font:inherit}button{cursor:pointer}.wrap{width:min(1160px,calc(100% - 36px));margin:auto}
+header{position:sticky;top:0;z-index:20;background:#090909;border-bottom:1px solid #292929}.topbar{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:22px}.brand{font-size:27px;font-weight:900;letter-spacing:-1.4px;white-space:nowrap}.brand span{color:var(--orange)}.brand small{display:block;color:#aaa;font-size:10px;letter-spacing:1.5px;font-weight:700;line-height:1;margin-top:-1px}.nav{display:flex;gap:6px;align-items:center}.nav a{padding:11px 13px;border-radius:9px;color:#ddd;font-weight:700}.nav a:hover,.nav a.current{background:#1c1c1c;color:var(--orange)}.actions{display:flex;gap:9px;align-items:center}.btn{border:1px solid var(--line);border-radius:9px;padding:10px 16px;color:#fff;background:#171717;font-weight:700;display:inline-flex;justify-content:center;align-items:center;gap:8px}.btn.primary{background:var(--orange);border-color:var(--orange);color:#111}.btn.primary:hover{background:var(--orange2)}.btn.outline:hover{border-color:var(--orange);color:var(--orange)}.menu{display:none;background:transparent;color:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 11px}
+.hero{padding:54px 0 48px;background:linear-gradient(110deg,#101010 0%,#101010 60%,#18110c 100%);border-bottom:1px solid #222;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;width:360px;height:360px;border:1px solid #382012;border-radius:50%;right:-120px;top:-170px;box-shadow:0 0 0 34px #ff6a0008,0 0 0 70px #ff6a0005;pointer-events:none}.hero-grid{display:grid;grid-template-columns:1.03fr .97fr;gap:38px;align-items:center;position:relative;z-index:1}.eyebrow{color:var(--orange2);font-size:12px;font-weight:800;letter-spacing:2px;text-transform:uppercase}.hero h1{font-size:clamp(36px,5vw,57px);line-height:1.04;letter-spacing:-2px;margin:13px 0 18px}.hero h1 span{color:var(--orange)}.hero p{color:#c4c4c4;font-size:18px;max-width:540px;margin:0 0 24px}.hero-points{display:flex;flex-wrap:wrap;gap:18px;color:#ddd;font-size:13px;font-weight:700}.hero-points span:before{content:"✓";color:var(--yellow);font-weight:900;margin-right:7px}
+.detector{background:#101010;border:1px solid #383838;border-radius:14px;padding:18px;box-shadow:0 14px 40px #0008}.tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:15px}.tab{border:1px solid #353535;border-radius:8px;background:#1b1b1b;color:#ddd;padding:12px 8px;font-weight:800}.tab.active{background:var(--orange);border-color:var(--orange);color:#111}.drop{min-height:190px;border:1.5px dashed #696969;border-radius:10px;background:#171717;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;cursor:pointer}.drop:hover{border-color:var(--orange)}.upload-icon{font-size:34px;color:var(--orange);line-height:1}.drop strong{display:block;font-size:16px;margin:9px 0 4px}.drop small{color:#999}.file-info{margin-top:11px;color:#bbb;font-size:12px;min-height:18px}.detector-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.detector-bottom .btn{min-width:150px}.privacy-note{color:#888;font-size:11px;margin-top:12px}
+.trust{padding:20px 0;border-bottom:1px solid #262626}.trust-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.trust-item{display:flex;align-items:center;gap:13px;padding:7px 18px;border-right:1px solid #333}.trust-item:last-child{border:0}.trust-icon{width:38px;height:38px;flex:0 0 38px;border-radius:50%;background:#2a190e;color:var(--orange);display:grid;place-items:center;font-size:18px;font-weight:900}.trust-item b{display:block;font-size:14px}.trust-item small{color:#999}
+.section{padding:48px 0}.section-head{display:flex;align-items:end;justify-content:space-between;gap:15px;margin-bottom:22px}.section h2{font-size:27px;letter-spacing:-.7px;margin:0}.section-head p{color:#999;margin:4px 0 0}.plans{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.plan{background:var(--panel);border:1px solid #333;border-radius:12px;padding:20px;position:relative}.plan.featured{border-color:var(--orange);box-shadow:inset 0 3px var(--orange)}.plan .tag{font-size:10px;color:var(--orange2);font-weight:800;letter-spacing:1px;text-transform:uppercase}.plan h3{font-size:19px;margin:8px 0 3px}.plan .checks{color:#aaa;font-size:13px}.price{font-size:25px;font-weight:900;margin:15px 0 17px}.price small{font-size:12px;color:#999;font-weight:500}.plan .btn{width:100%}.plan-note{font-size:11px;color:#777;margin-top:13px}
+.info-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.info-card{padding:20px;border:1px solid #303030;border-radius:11px;background:#121212}.info-card .symbol{font-size:23px;color:var(--orange)}.info-card h3{margin:9px 0 5px;font-size:16px}.info-card p{margin:0;color:#999;font-size:13px}
+.cta{margin:4px auto 48px;padding:27px 30px;border:1px solid #49301e;border-radius:13px;background:linear-gradient(100deg,#1a120d,#141414);display:flex;align-items:center;justify-content:space-between;gap:20px}.cta h2{font-size:23px;margin:0 0 5px}.cta p{margin:0;color:#aaa}
+footer{border-top:2px solid var(--orange);background:#080808;padding:23px 0}.footer-inner{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.footer-links{display:flex;gap:17px;flex-wrap:wrap;color:#aaa;font-size:12px}.footer-links a:hover{color:var(--orange)}.copyright{font-size:11px;color:#777}
+@media(max-width:900px){.nav{display:none}.menu{display:block}.topbar.menu-open{flex-wrap:wrap;padding:13px 0}.topbar.menu-open .nav{display:flex;order:3;width:100%;flex-wrap:wrap}.hero-grid{grid-template-columns:1fr;gap:25px}.hero{padding:38px 0}.plans{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.wrap{width:min(100% - 24px,1160px)}.topbar{min-height:66px}.brand{font-size:24px}.actions .outline{display:none}.actions .btn{padding:9px 11px;font-size:12px}.hero h1{font-size:39px}.hero p{font-size:16px}.hero-points{gap:10px 15px}.detector{padding:12px}.drop{min-height:160px}.detector-bottom{align-items:stretch;flex-direction:column}.detector-bottom .btn{width:100%}.trust-grid{grid-template-columns:1fr}.trust-item{border-right:0;border-bottom:1px solid #292929;padding:11px 5px}.trust-item:last-child{border:0}.section{padding:36px 0}.section-head{align-items:start;flex-direction:column}.section h2{font-size:24px}.plans{grid-template-columns:1fr 1fr;gap:9px}.plan{padding:14px}.plan h3{font-size:16px}.price{font-size:20px}.plan .btn{font-size:12px;padding:9px 5px}.info-grid{grid-template-columns:1fr}.cta{align-items:flex-start;flex-direction:column;padding:22px;margin-bottom:34px}.footer-inner{align-items:flex-start;flex-direction:column}.footer-links{gap:12px}}
+</style>
+</head>
+<body>
+<header><div class="wrap topbar" id="topbar">
+<a class="brand" href="#home">Nile<span>SoniQ</span><small>Digital Music Platform</small></a>
+<nav class="nav" aria-label="Main navigation"><a class="current" href="#home">Home</a><a href="#detector">AI Detector</a><a href="#plans">Plans</a><a href="#account">My Account</a><a href="#about">About</a><a href="#support">Support</a></nav>
+<div class="actions"><a class="btn outline" href="#account">Sign In</a><a class="btn primary" href="#account">Sign Up</a><button class="menu" id="menuBtn" aria-label="Open navigation">☰</button></div>
+</div></header>
+<main id="home">
+<section class="hero"><div class="wrap hero-grid">
+<div><div class="eyebrow">NileSoniQ technology</div><h1>Know what’s behind the sound.<br><span>AI Detection.</span></h1><p>Review music and artwork for signs of human creation, AI assistance or AI generation — with clear reports designed for creators and the music industry.</p><div class="hero-points"><span>Music analysis</span><span>Artwork analysis</span><span>Private uploads</span></div></div>
+<section class="detector" id="detector" aria-label="Detector upload panel">
+<div class="tabs"><button class="tab active" data-kind="music">♫ &nbsp; Music Detector</button><button class="tab" data-kind="artwork">▧ &nbsp; Artwork Detector</button></div>
+<label class="drop" for="mediaFile"><span><span class="upload-icon">⇧</span><strong id="dropTitle">Choose an audio file to analyse</strong><small id="dropHint">MP3, WAV, M4A or FLAC · Select a file from your device</small></span></label>
+<input id="mediaFile" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/flac,.mp3,.wav,.m4a,.flac" hidden>
+<div class="file-info" id="fileInfo" aria-live="polite">No file selected</div>
+<div class="detector-bottom"><span class="privacy-note">Uploads are private. They are not used for model training by default.</span><button class="btn primary" id="analyseBtn" disabled>Analyse file →</button></div>
+<div class="privacy-note" id="demoNote">Customer analysis connection is being prepared. This preview does not submit or upload your file.</div>
+</section>
+</div></section>
+<section class="trust"><div class="wrap trust-grid">
+<div class="trust-item"><span class="trust-icon">▤</span><div><b>Clear Detection Reports</b><small>Understand the analysis and its limits</small></div></div>
+<div class="trust-item"><span class="trust-icon">⌑</span><div><b>Private by Default</b><small>Your files stay under your control</small></div></div>
+<div class="trust-item"><span class="trust-icon">◎</span><div><b>Built for the Music Industry</b><small>For artists, labels and platforms</small></div></div>
+</div></section>
+<section class="section" id="plans"><div class="wrap"><div class="section-head"><div><h2>Plans for every creator</h2><p>Choose a starting point for your music and artwork checks.</p></div><span class="eyebrow">UGX · Initial proposal</span></div>
+<div class="plans">
+<article class="plan"><span class="tag">For a first check</span><h3>Starter</h3><div class="checks">10 checks</div><div class="price">UGX 5,000</div><a class="btn outline" href="#account">Get started</a></article>
+<article class="plan featured"><span class="tag">Popular choice</span><h3>Creator</h3><div class="checks">50 checks</div><div class="price">UGX 20,000</div><a class="btn primary" href="#account">Choose Creator</a></article>
+<article class="plan"><span class="tag">For regular use</span><h3>Professional</h3><div class="checks">200 checks</div><div class="price">UGX 60,000</div><a class="btn outline" href="#account">Choose Pro</a></article>
+<article class="plan"><span class="tag">For organisations</span><h3>Business</h3><div class="checks">Custom usage & API</div><div class="price">Let’s talk</div><a class="btn outline" href="#support">Contact us</a></article>
+</div><p class="plan-note">These are proposed launch prices for discussion, not active offers. No payment is taken on this preview.</p>
+</div></section>
+<section class="section" id="about" style="padding-top:0"><div class="wrap"><div class="section-head"><div><h2>Made for real music workflows</h2><p>One place to review content, keep reports and manage usage.</p></div></div><div class="info-grid">
+<article class="info-card"><div class="symbol">♫</div><h3>Music creators</h3><p>Review tracks before release and keep a record of your analysis reports.</p></article>
+<article class="info-card"><div class="symbol">▧</div><h3>Labels & studios</h3><p>Organise checks for multiple projects and team members in one workspace.</p></article>
+<article class="info-card"><div class="symbol">⌘</div><h3>Platforms & developers</h3><p>Connect through a business API when access is enabled for your organisation.</p></article>
+</div></div></section>
+<section class="wrap cta" id="account"><div><h2>Your detection workspace starts here.</h2><p>Customer sign-in, reports and credit balances will appear in your account.</p></div><a class="btn primary" href="#detector">Explore the detector →</a></section>
+</main>
+<footer id="support"><div class="wrap footer-inner"><a class="brand" href="#home">Nile<span>SoniQ</span></a><div class="footer-links"><a href="#support">Support</a><a href="#about">About</a><a href="#support">Privacy</a><a href="#support">Terms</a><a href="#support">Contact</a></div><div class="copyright">© 2026 NileSoniQ. All rights reserved.</div></div></footer>
+<script>
+(function(){
+const topbar=document.getElementById('topbar'),menu=document.getElementById('menuBtn');
+menu.addEventListener('click',()=>topbar.classList.toggle('menu-open'));
+let kind='music';const tabs=[...document.querySelectorAll('.tab')],file=document.getElementById('mediaFile'),title=document.getElementById('dropTitle'),hint=document.getElementById('dropHint'),info=document.getElementById('fileInfo'),analyse=document.getElementById('analyseBtn');
+function setKind(next){kind=next;tabs.forEach(t=>t.classList.toggle('active',t.dataset.kind===kind));file.value='';info.textContent='No file selected';analyse.disabled=true;if(kind==='music'){file.accept='audio/mpeg,audio/wav,audio/mp4,audio/flac,.mp3,.wav,.m4a,.flac';title.textContent='Choose an audio file to analyse';hint.textContent='MP3, WAV, M4A or FLAC · Select a file from your device'}else{file.accept='image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';title.textContent='Choose artwork to analyse';hint.textContent='JPG, PNG or WEBP · Select an image from your device'}}
+tabs.forEach(t=>t.addEventListener('click',()=>setKind(t.dataset.kind)));
+file.addEventListener('change',()=>{const f=file.files&&file.files[0];if(!f){info.textContent='No file selected';analyse.disabled=true;return}const max=kind==='music'?25*1024*1024:12*1024*1024;if(f.size>max){info.textContent='File is too large. Please choose a smaller file.';analyse.disabled=true;file.value='';return}info.textContent=f.name+' · '+(f.size/1024/1024).toFixed(2)+' MB';title.textContent='File selected';analyse.disabled=false});
+analyse.addEventListener('click',()=>{if(file.files&&file.files[0])alert('This is the customer-platform design preview. Your file has not been uploaded or analysed. The secure detector connection will be added before customer launch.')});
+})();
+</script>
+</body></html>
