@@ -29,7 +29,7 @@ class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     contract_version: str = Field(pattern=r"^1\.0$")
     job_id: str = Field(min_length=8, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
-    job_type: str = Field(pattern=r"^audio$")
+    job_type: str = Field(pattern=r"^(audio|artwork)$")
     dataset_version: str = Field(min_length=3, max_length=120)
     manifest_url: str = Field(min_length=12, max_length=2048)
     manifest_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
@@ -97,7 +97,7 @@ async def submit_job(request: Request):
     memory=4096,
 )
 def process_job(payload: dict[str, Any]) -> dict[str, Any]:
-    """Validate the frozen audio manifest and download/hash only listed files."""
+    """Validate a frozen audio or artwork manifest and hash only listed files."""
     import asyncio
     import httpx
 
@@ -111,6 +111,7 @@ def process_job(payload: dict[str, Any]) -> dict[str, Any]:
                 expected_manifest_sha256=payload["manifest_sha256"],
                 expected_dataset_version=payload["dataset_version"],
                 job_id=job_id,
+                expected_modality=payload["job_type"],
             )
         )
         stage = "callback"
@@ -118,7 +119,7 @@ def process_job(payload: dict[str, Any]) -> dict[str, Any]:
             "contract_version": "1.0",
             "job_id": job_id,
             "status": "completed",
-            "job_type": "audio",
+            "job_type": payload["job_type"],
             "dataset_version": payload["dataset_version"],
             "stage": "dataset_validation",
             "training_started": False,
@@ -135,7 +136,7 @@ def process_job(payload: dict[str, Any]) -> dict[str, Any]:
             "contract_version": "1.0",
             "job_id": job_id,
             "status": "failed",
-            "job_type": "audio",
+            "job_type": payload.get("job_type", "audio"),
             "dataset_version": payload.get("dataset_version"),
             "failed_stage": stage,
             "error_code": "DATASET_VALIDATION_FAILED" if stage == "download" else "CALLBACK_FAILED",
