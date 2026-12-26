@@ -103,3 +103,30 @@ python modal-training/train_media_classifier.py --dataset artwork-vision-feature
 The dataset contract is `nilesoniq-media-feature-dataset/1.0`. Each example must include a song ID, artist ID, dated consent, confirmed human review, one of the three supported labels, an artist-held-out split, and the matching feature schema. Every class needs at least 10 training examples and 3 each for validation and test. The trainer rejects artist leakage, duplicate songs, inconsistent feature dimensions and non-finite values. It reports per-class precision/recall/F1, confusion matrix, accuracy and macro-F1. Artifacts are candidates only; no promotion or production deployment is possible from this script.
 
 This trainer consumes feature datasets; it does not yet build those datasets from Cloudflare's export or frozen media manifest. That is the next integration task. The audio and artwork labels must be separately confirmed by a human.
+
+
+## Cloudflare frozen media manifests and feature-dataset builder
+
+The development Worker now has a Super Admin-only endpoint:
+
+```http
+POST /api/admin/ai-training/manifest
+Content-Type: application/json
+
+{"modality":"audio","limit":25,"offset":0}
+```
+
+Use `modality: "artwork"` for cover images. The endpoint selects only rows with dated training consent, confirmed human review, a completed screening record, and no unresolved artist dispute. It reads the actual media objects from the Worker R2 binding, computes SHA-256 hashes, assigns a deterministic artist-level 70/15/15 split, and stores the frozen manifest in R2. It returns a random-token manifest URL, its SHA-256, dataset version and expiry. Manifest URLs expire after one hour. The batch size is 1–100 and `offset` supports pagination; use the same modality and increase offset to collect further batches. The endpoint hashes at most 100 MiB per request. The public manifest route exposes only the short-lived, high-entropy token URL; expired manifests are deleted when accessed.
+
+The manifest's media URLs are rewritten to the same Worker origin that created it. This is important in preview: preview jobs must use the staging Worker and staging R2 binding, never production media. Keep `NILESONIQ_ALLOWED_MANIFEST_HOSTS` and `NILESONIQ_ALLOWED_MEDIA_HOSTS` restricted to the staging Worker host for staging tests.
+
+Build actual features from a returned manifest:
+
+```bash
+python modal-training/build_media_feature_dataset.py --manifest "[manifest_url]" --manifest-sha256 "[manifest_sha256]" --modality audio --output audio-features.json
+python modal-training/build_media_feature_dataset.py --manifest "[manifest_url]" --manifest-sha256 "[manifest_sha256]" --modality artwork --output artwork-features.json
+```
+
+For semantic artwork embeddings, install `requirements-vision.txt`, set an immutable `NILESONIQ_VISION_MODEL_REVISION`, then add `--vision` and train that output with `--modality artwork_vision`. The feature builder verifies the manifest hash and each media SHA-256 before extracting features. It downloads only manifest-listed files into temporary storage and removes them after extraction. It preserves the separate human-reviewed labels and artist splits; it never creates labels from model predictions.
+
+The Modal worker accepts both `job_type: "audio"` and `job_type: "artwork"` for hash-validation jobs. It still reports `training_started: false`: the present Modal endpoint validates datasets only and does not launch training. Do not treat a successful validation callback as a trained model.
