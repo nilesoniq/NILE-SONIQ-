@@ -4,8 +4,8 @@ name = "nile-soniq-auth"
 main = "worker.js"
 account_id = "ba3c67de5e57e912aafb48b471f70a33"
 compatibility_date = "2026-10-05"
-workers_dev = false
-usage_model = "standard"
+workers_dev = true
+preview_urls = true
 
 routes = [
   # Existing API routes (preserved from the connected Cloudflare account)
@@ -38,9 +38,19 @@ binding = "DB"
 database_name = "nilesoniq-db"
 database_id = "c0848806-7d6d-491a-a837-0ee93902f2f9"
 
+# Isolated D1 database used only for Workers Builds previews.
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "d16d0063-75a4-46d9-b4ff-0f4eba69038b"
+
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "nilesoniq-media"
+
+# Isolated R2 bucket used only by Workers Builds previews.
+[[previews.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "nilesoniq-staging-media"
 
 # Keep these existing Worker secrets configured in Cloudflare:
 # PESAJET_API_KEY

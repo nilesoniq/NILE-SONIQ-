@@ -1,0 +1,59 @@
+name: Test and optionally deploy NileSoniq training worker
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      deploy_worker:
+        description: Deploy the validation/training service to Modal (requires configured secrets)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r modal-training/requirements.txt
+      - name: Compile worker and trainer
+        run: python -m compileall -q modal-training
+      - name: Run dataset and trainer tests
+        working-directory: modal-training
+        run: python -m unittest discover -s tests -v
+
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_worker == true }}
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Modal
+        run: python -m pip install "modal>=1.0,<2"
+      - name: Require Modal credentials
+        run: |
+          test -n "$MODAL_TOKEN_ID" || (echo "Missing GitHub Actions secret MODAL_TOKEN_ID" && exit 1)
+          test -n "$MODAL_TOKEN_SECRET" || (echo "Missing GitHub Actions secret MODAL_TOKEN_SECRET" && exit 1)
+      - name: Deploy only when explicitly requested
+        run: python -m modal deploy modal-training/modal_app.py
