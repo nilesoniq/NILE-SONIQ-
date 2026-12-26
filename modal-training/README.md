@@ -68,3 +68,14 @@ python modal-training/convert_export.py --input admin-export.json --output score
 It includes only rows with a supported human-reviewed audio label, dated training consent, confirmed review confidence, a completed screening report, and no unresolved artist dispute. It extracts only `audio.model_scores`; a report containing only the overall `ai_probability` is rejected rather than treated as component evidence. It maps NileSoniq's `fully_ai_generated` label to the calibrator's `ai_generated` label.
 
 Artist IDs are assigned deterministically to train/validation/test (70/15/15 buckets), so songs from one artist cannot cross splits. Review the conversion summary and class counts before attempting calibration. The calibrator's minimum class-count checks remain the final gate. An empty export is a hard failure.
+
+
+## Raw audio and artwork analysis — feature extraction stage
+
+The development branch now includes `media_features.py`:
+
+- Audio: decodes the waveform and calculates MFCCs, chroma, spectral contrast, centroid, bandwidth, rolloff, flatness, spectral flux, zero-crossing rate, RMS/dynamics, harmonic/percussive energy and tempo. This captures frequency, timbre, rhythm and dynamics rather than relying only on the detector's final probability.
+- Artwork: calculates RGB/HSV colour histograms, luminance, colourfulness, edge density and texture-related descriptors from the actual cover image.
+- Each track has a separate versioned feature schema. The feature vectors are evidence for later learning, not automatic AI verdicts.
+
+These are the first measurable raw-media descriptors, not the final learned detectors. Low-level artwork descriptors do not understand subjects or composition; a pretrained vision embedding stage is still needed for richer visual understanding. Likewise, audio descriptors do not prove a song is AI-generated. The next integration step is a consent-checked, hash-verified manifest that includes both audio and artwork, followed by separate artist-held-out audio and artwork model candidates. Production screening remains unchanged.
