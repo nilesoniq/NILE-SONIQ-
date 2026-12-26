@@ -24,10 +24,6 @@ def canonical_audio_label(value: str) -> str:
     return AUDIO_LABEL_ALIASES.get(label, label)
 
 
-SPLITS = {"train", "validation", "test"}
-MAX_MANIFEST_BYTES = 5 * 1024 * 1024
-MAX_AUDIO_BYTES = 250 * 1024 * 1024
-
 
 class DatasetError(ValueError):
     pass
