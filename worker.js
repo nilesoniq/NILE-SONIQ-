@@ -5842,7 +5842,7 @@ async function adminRoute(request, env, path) {
       if (!bytes.byteLength || bytes.byteLength !== metadata.size) continue;
       examples.push({
         song_id: String(row.id), artist_id: String(row.artist_id || ""),
-        file_url: new URL(source, origin).toString(), sha256: await aiTrainingSha256Hex(bytes),
+        file_url: `${origin}${parsed.pathname}`, sha256: await aiTrainingSha256Hex(bytes),
         label: String(label), consent: true, consent_date: String(row.ai_training_consent_at),
         human_review_status: "confirmed", reviewed_at: String(row.ai_admin_reviewed_at),
         dispute_status: String(row.ai_artist_dispute_status),
