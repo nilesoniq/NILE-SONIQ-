@@ -38,3 +38,12 @@ Updated: 2026-12-26
 - No AI analyses are run or charged.
 - No payments, credits, subscriptions or API keys are active.
 - No model training or production deployment has been started.
+
+
+## Email verification delivery update — 2026-12-26
+- Staging customer Worker now uses the Cloudflare Email Service `send_email` binding named `EMAIL`; no Resend API key is required for this staging flow.
+- Sender is restricted to `verify@mail.nilesoniq.com`.
+- Cloudflare Email Sending reports `mail.nilesoniq.com` enabled and DNS status `ready`; account recipient mode is `arbitrary` with a 200/day quota and zero usage at inspection.
+- The staging Worker was redeployed with D1, R2, staging vars, and EMAIL binding. Deployment ID: `a70ec1bb7f2449b8a08b701f02a53151`.
+- Secret values were not read or exposed. Existing `nilesoniq-mail` and production NileSoniQ Workers were not modified.
+- Delivery is not yet end-to-end tested; do not claim signup verification works until a real registration email is received and the link successfully verifies.
