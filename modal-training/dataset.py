@@ -10,7 +10,12 @@ from urllib.parse import urlparse
 import httpx
 
 AUDIO_LABELS = {"human_created", "ai_assisted", "ai_generated"}
+ARTWORK_LABELS = {"human_created", "ai_generated"}
 AUDIO_LABEL_ALIASES = {"fully_ai_generated": "ai_generated"}
+SPLITS = {"train", "validation", "test"}
+MAX_MANIFEST_BYTES = 5 * 1024 * 1024
+MAX_AUDIO_BYTES = 50 * 1024 * 1024
+MAX_ARTWORK_BYTES = 5 * 1024 * 1024
 
 
 def canonical_audio_label(value: str) -> str:
@@ -71,6 +76,7 @@ async def validate_and_download_manifest(
     expected_manifest_sha256: str,
     expected_dataset_version: str,
     job_id: str,
+    expected_modality: str = "audio",
 ) -> dict:
     _validate_https_url(manifest_url, "NILESONIQ_ALLOWED_MANIFEST_HOSTS")
     timeout = httpx.Timeout(connect=15, read=90, write=15, pool=15)
@@ -88,6 +94,9 @@ async def validate_and_download_manifest(
 
         if manifest.get("schema_version") != "1.0":
             raise DatasetError("Unsupported manifest schema version.")
+        modality = manifest.get("modality", "audio")
+        if modality not in {"audio", "artwork"} or modality != expected_modality:
+            raise DatasetError("Manifest modality does not match the requested job.")
         if manifest.get("dataset_version") != expected_dataset_version:
             raise DatasetError("Manifest dataset version does not match the job.")
         examples = manifest.get("examples")
@@ -105,9 +114,10 @@ async def validate_and_download_manifest(
                     raise DatasetError(f"Example {index} missing fields: {', '.join(missing)}")
                 if item["consent"] is not True or not item["consent_date"]:
                     raise DatasetError(f"Example {index} does not have dated artist consent.")
-                canonical_label = canonical_audio_label(item["label"])
-                if canonical_label not in AUDIO_LABELS:
-                    raise DatasetError(f"Example {index} has an invalid audio label.")
+                canonical_label = canonical_audio_label(item["label"]) if modality == "audio" else str(item["label"]).strip().lower()
+                allowed_labels = AUDIO_LABELS if modality == "audio" else ARTWORK_LABELS
+                if canonical_label not in allowed_labels:
+                    raise DatasetError(f"Example {index} has an invalid {modality} label.")
                 if item["split"] not in SPLITS:
                     raise DatasetError(f"Example {index} has an invalid split.")
                 if item["song_id"] in seen_ids:
@@ -117,8 +127,9 @@ async def validate_and_download_manifest(
                 _validate_https_url(item["file_url"], "NILESONIQ_ALLOWED_MEDIA_HOSTS")
                 if len(str(item["sha256"])) != 64:
                     raise DatasetError(f"Example {index} has an invalid file hash.")
-                destination = root / f"{index:06d}.audio"
-                actual_hash = _download(client, item["file_url"], destination, MAX_AUDIO_BYTES)
+                destination = root / f"{index:06d}.{modality}"
+                file_limit = MAX_AUDIO_BYTES if modality == "audio" else MAX_ARTWORK_BYTES
+                actual_hash = _download(client, item["file_url"], destination, file_limit)
                 if actual_hash.lower() != str(item["sha256"]).lower():
                     raise DatasetError(f"File hash mismatch for song {item['song_id']}.")
                 destination.unlink(missing_ok=True)
@@ -126,4 +137,4 @@ async def validate_and_download_manifest(
             leaked = [artist for artist, splits in artist_splits.items() if len(splits) > 1]
             if leaked:
                 raise DatasetError("Artist leakage detected across dataset splits.")
-    return {"verified_examples": len(examples), "manifest_sha256": manifest_hash}
+    return {"verified_examples": len(examples), "manifest_sha256": manifest_hash, "modality": modality}
