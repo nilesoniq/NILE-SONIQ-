@@ -58,13 +58,13 @@ def _download_verified(client: httpx.Client, item: dict, destination: Path, moda
 def build_feature_dataset(manifest: dict, modality: str, vision: bool = False) -> dict:
     if manifest.get("schema_version") != "1.0" or manifest.get("modality") != modality:
         raise ValueError("Manifest schema or modality does not match the requested feature dataset.")
-    examples = manifest.get("examples")
-    if not isinstance(examples, list) or not examples:
-        raise ValueError("Manifest has no media examples.")
     if modality not in {"audio", "artwork"}:
         raise ValueError("Modality must be audio or artwork.")
     if vision and modality != "artwork":
         raise ValueError("Vision embeddings are only available for artwork.")
+    examples = manifest.get("examples")
+    if not isinstance(examples, list) or not examples:
+        raise ValueError("Manifest has no media examples.")
     encoder = None
     if vision:
         from vision_features import ClipArtworkEncoder
