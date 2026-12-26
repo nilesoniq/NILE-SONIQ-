@@ -16,3 +16,7 @@ bucket_name = "nilesoniq-ai-customer-staging"
 ENVIRONMENT = "staging"
 PUBLIC_APP_URL = "https://nilesoniq-ai-preview.pages.dev"
 ALLOWED_ORIGINS = "https://nilesoniq-ai-preview.pages.dev"
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["verify@mail.nilesoniq.com"]
