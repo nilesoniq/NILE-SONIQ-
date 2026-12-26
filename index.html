@@ -5050,7 +5050,17 @@ async function watermarkCoverArtwork(file){
 
 const storageAdapter={from(bucket){return {
   async upload(path,file,options={}){
-    const uploadFile=bucket==="covers"?await watermarkCoverArtwork(file):file;
+    let uploadFile=file;
+    if(bucket==="covers"){
+      try{
+        uploadFile=await watermarkCoverArtwork(file);
+      }catch(watermarkError){
+        // Watermarking is best-effort: never block a valid song upload because
+        // this browser cannot decode or process the selected cover image.
+        console.warn("NileSoniq artwork watermark skipped; uploading original artwork.",watermarkError);
+        uploadFile=file;
+      }
+    }
     const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`;
     const headers={"Content-Type":options.contentType||uploadFile.type||"application/octet-stream"};
     let attempt=0;
