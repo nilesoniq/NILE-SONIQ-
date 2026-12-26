@@ -56,3 +56,15 @@ Send the hex digest in `X-NileSoniq-Signature` and timestamp in `X-NileSoniq-Tim
 The current Cloudflare export endpoint returns database rows, not a frozen R2 manifest with per-file SHA-256 values and train/validation/test splits. Therefore this worker is not yet connected to that export endpoint. The next Cloudflare-side change must build and freeze the manifest in staging R2, produce short-lived signed file URLs, and send the signed job request. Only then can the integration be exercised end-to-end.
 
 Artwork training and all actual model training are intentionally out of scope for this phase.
+
+## Convert the admin export into a calibration dataset
+
+The export converter is deliberately strict and does not download audio or start training:
+
+```bash
+python modal-training/convert_export.py --input admin-export.json --output score-dataset.json
+```
+
+It includes only rows with a supported human-reviewed audio label, dated training consent, confirmed review confidence, a completed screening report, and no unresolved artist dispute. It extracts only `audio.model_scores`; a report containing only the overall `ai_probability` is rejected rather than treated as component evidence. It maps NileSoniq's `fully_ai_generated` label to the calibrator's `ai_generated` label.
+
+Artist IDs are assigned deterministically to train/validation/test (70/15/15 buckets), so songs from one artist cannot cross splits. Review the conversion summary and class counts before attempting calibration. The calibrator's minimum class-count checks remain the final gate. An empty export is a hard failure.
