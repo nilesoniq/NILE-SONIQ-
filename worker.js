@@ -3377,7 +3377,62 @@ async function authRoute(request, env, path) {
 }
 
 function stagingAiTrainingPage() {
-  const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>NileSoniQ AIGM Staging</title><style>body{font:16px system-ui;background:#101010;color:#fff;margin:0;padding:20px}main{max-width:850px;margin:auto}.panel{background:#1b1b1b;border:1px solid #444;border-radius:12px;padding:16px;margin:14px 0}.tag{color:#ffad33}button{background:#f28b24;border:0;border-radius:8px;padding:12px;margin:5px;font-weight:bold}button:disabled{opacity:.4}.muted{color:#aaa}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #444}pre{overflow-wrap:anywhere;white-space:pre-wrap}</style></head><body><main><p class="tag">STAGING · TEST ENVIRONMENT</p><h1>NileSoniQ AI Training Centre</h1><p class="muted">This page only prepares dataset manifests in the isolated staging database and test media bucket. It does not start training or change the live detector.</p><section class="panel"><h2>Eligibility</h2><div id="stats">Loading…</div><p id="status">Checking staging Super Admin session…</p><button id="refresh">Refresh</button></section><section class="panel"><h2>Eligible reviewed songs</h2><table><thead><tr><th>Song</th><th>Audio</th><th>Artwork</th><th>Consent date</th></tr></thead><tbody id="songs"><tr><td colspan="4">Loading…</td></tr></tbody></table></section><section class="panel"><h2>Create frozen manifests</h2><p class="muted">Manifest records eligible files, labels, consent and SHA-256 hashes. It expires after one hour. No GPU job is started.</p><p>Matatu and Pona are both by Kaga Boy. Artist-level splitting keeps one artist in one split, so more consented and human-confirmed artists are needed before meaningful training.</p><button id="audio" disabled>Create audio manifest</button><button id="artwork" disabled>Create artwork manifest</button><div id="manifest"></div></section><script>const el=id=>document.getElementById(id);const esc=v=>String(v==null?"":v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));async function load(){el("status").textContent="Checking staging Super Admin access…";el("audio").disabled=true;el("artwork").disabled=true;try{const r=await fetch("/api/admin/ai-training",{credentials:"same-origin",cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error||"Could not load staging records");const s=d.stats||{};el("stats").innerHTML="<p>Total songs: "+esc(s.total_songs||0)+" · Dated consent: "+esc(s.dated_consents||0)+" · Eligible audio: "+esc(s.eligible_audio||0)+" · Eligible artwork: "+esc(s.eligible_artwork||0)+" · Disputed: "+esc(s.disputed||0)+"</p>";const rows=d.eligible||[];el("songs").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.title)+"<br>"+esc(x.artist)+"</td><td>"+esc(x.ai_admin_audio_classification)+"</td><td>"+esc(x.ai_admin_artwork_classification)+"</td><td>"+esc(x.ai_training_consent_at)+"</td></tr>").join(""):"<tr><td colspan=4>No eligible reviewed songs found.</td></tr>";el("audio").disabled=!(s.eligible_audio>0);el("artwork").disabled=!(s.eligible_artwork>0);el("status").textContent="Staging Super Admin verified. No training job has been started."}catch(e){el("status").textContent=e.message+" Sign in again at /admin if your session expired."}}async function create(modality){el(modality).disabled=true;el("status").textContent="Creating "+modality+" manifest in staging…";try{const r=await fetch("/api/admin/ai-training/manifest",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({modality:modality,limit:100,offset:0})});const d=await r.json();if(!r.ok)throw Error(d.error||"Manifest creation failed");if(!d.count){el("manifest").textContent=d.message||"No eligible files; no manifest created.";return}el("manifest").innerHTML="<p>Manifest created: "+esc(d.count)+" "+esc(modality)+" files.</p><p>Dataset: "+esc(d.dataset_version)+"</p><p>SHA-256:</p><pre>"+esc(d.manifest_sha256)+"</pre><p><a href=\""+esc(d.manifest_url)+"\" target=\"_blank\" rel=\"noopener\">Open temporary manifest</a></p><p>Expires: "+esc(d.expires_at)+"</p>";el("status").textContent="Manifest prepared in staging. No GPU job was started."}catch(e){el("status").textContent=e.message}finally{await load()}}el("refresh").onclick=load;el("audio").onclick=()=>create("audio");el("artwork").onclick=()=>create("artwork");load();</script></main></body></html>';
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>NileSoniQ AIGM Staging</title><style>body{font:16px system-ui;background:#101010;color:#fff;margin:0;padding:20px}main{max-width:850px;margin:auto}.panel{background:#1b1b1b;border:1px solid #444;border-radius:12px;padding:16px;margin:14px 0}.tag{color:#ffad33}button{background:#f28b24;border:0;border-radius:8px;padding:12px;margin:5px;font-weight:bold}button:disabled{opacity:.4}.muted{color:#aaa}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #444}pre{overflow-wrap:anywhere;white-space:pre-wrap}a{color:#ffad33}</style></head><body><main><p class="tag">STAGING · TEST ENVIRONMENT</p><h1>NileSoniQ AI Training Centre</h1><p class="muted">This page only prepares dataset manifests in the isolated staging database and test media bucket. It does not start training or change the live detector.</p><section class="panel"><h2>Eligibility</h2><div id="stats">Waiting for page script…</div><p id="status">Starting staging checks…</p><button id="refresh" type="button">Refresh</button></section><section class="panel"><h2>Eligible reviewed songs</h2><table><thead><tr><th>Song</th><th>Audio</th><th>Artwork</th><th>Consent date</th></tr></thead><tbody id="songs"><tr><td colspan="4">Waiting…</td></tr></tbody></table></section><section class="panel"><h2>Create frozen manifests</h2><p class="muted">Manifest records eligible files, labels, consent and SHA-256 hashes. It expires after one hour. No GPU job is started.</p><p>Matatu and Pona are both by Kaga Boy. Artist-level splitting keeps one artist in one split, so more consented and human-confirmed artists are needed before meaningful training.</p><button id="audio" type="button" disabled>Create audio manifest</button><button id="artwork" type="button" disabled>Create artwork manifest</button><div id="manifest"></div></section></main><script>
+(function () {
+  const byId = id => document.getElementById(id);
+  const status = message => { byId("status").textContent = message; };
+  function cell(row, value) { const td = document.createElement("td"); td.textContent = value == null ? "" : String(value); row.appendChild(td); }
+  async function requestJson(url, options) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(url, Object.assign({credentials:"same-origin",cache:"no-store",signal:controller.signal}, options || {}));
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || ("Request failed (HTTP " + response.status + ")"));
+      return data;
+    } finally { clearTimeout(timeout); }
+  }
+  async function load() {
+    status("Checking staging Super Admin access…");
+    byId("stats").textContent = "Loading eligibility…";
+    byId("audio").disabled = true; byId("artwork").disabled = true;
+    try {
+      const data = await requestJson("/api/admin/ai-training");
+      const stats = data.stats || {};
+      byId("stats").textContent = "Total songs: " + (stats.total_songs || 0) + " · Dated consent: " + (stats.dated_consents || 0) + " · Eligible audio: " + (stats.eligible_audio || 0) + " · Eligible artwork: " + (stats.eligible_artwork || 0) + " · Disputed: " + (stats.disputed || 0);
+      const body = byId("songs"); body.replaceChildren();
+      const rows = data.eligible || [];
+      if (!rows.length) { const tr=document.createElement("tr"); const td=document.createElement("td"); td.colSpan=4; td.textContent="No eligible reviewed songs found."; tr.appendChild(td); body.appendChild(tr); }
+      rows.forEach(item => { const tr=document.createElement("tr"); cell(tr,(item.title || "") + " — " + (item.artist || "")); cell(tr,item.ai_admin_audio_classification); cell(tr,item.ai_admin_artwork_classification); cell(tr,item.ai_training_consent_at); body.appendChild(tr); });
+      byId("audio").disabled = !(Number(stats.eligible_audio) > 0);
+      byId("artwork").disabled = !(Number(stats.eligible_artwork) > 0);
+      status("Staging Super Admin verified. No training job has been started.");
+    } catch (error) {
+      byId("stats").textContent = "Eligibility could not be loaded.";
+      status((error && error.name === "AbortError" ? "The staging request timed out." : (error.message || "The staging request failed.")) + " Refresh the page and sign in again at /admin if needed.");
+    }
+  }
+  async function createManifest(modality) {
+    byId(modality).disabled = true; status("Creating " + modality + " manifest in staging…");
+    try {
+      const data = await requestJson("/api/admin/ai-training/manifest", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modality:modality,limit:100,offset:0})});
+      const output = byId("manifest"); output.replaceChildren();
+      if (!data.count) { output.textContent = data.message || "No eligible files; no manifest created."; return; }
+      const p=document.createElement("p"); p.textContent="Manifest created: " + data.count + " " + modality + " files. Dataset: " + data.dataset_version; output.appendChild(p);
+      const pre=document.createElement("pre"); pre.textContent=data.manifest_sha256 || ""; output.appendChild(pre);
+      const link=document.createElement("a"); link.href=data.manifest_url; link.target="_blank"; link.rel="noopener"; link.textContent="Open temporary manifest"; output.appendChild(link);
+      const expiry=document.createElement("p"); expiry.textContent="Expires: " + data.expires_at; output.appendChild(expiry);
+      status("Manifest prepared in staging. No GPU job was started.");
+    } catch (error) { status(error.message || "Manifest creation failed."); }
+    finally { await load(); }
+  }
+  byId("refresh").addEventListener("click", load);
+  byId("audio").addEventListener("click", () => createManifest("audio"));
+  byId("artwork").addEventListener("click", () => createManifest("artwork"));
+  status("Page script started. Checking staging Super Admin access…");
+  load();
+})();
+</script></body></html>`;
   return new Response(html, {status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"}});
 }
 
