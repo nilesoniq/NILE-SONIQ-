@@ -1,0 +1,38 @@
+name: Deploy isolated NileSoniQ staging Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: Deploy the isolated staging Worker (requires CLOUDFLARE_API_TOKEN secret)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    if: ${{ inputs.deploy_staging == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out staging feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ai-training-centre
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies (includes bcryptjs and Wrangler)
+        run: npm install
+      - name: Verify isolated staging bindings
+        run: |
+          node -e "const fs=require('fs'); const c=fs.readFileSync('wrangler.staging.toml','utf8'); if (!c.includes('name = \"nilesoniq-auth-staging\"') || !c.includes('d16d0063-75a4-46d9-b4ff-0f4eba69038b') || !c.includes('nilesoniq-staging-media') || /nilesoniq-db|c0848806-7d6d-491a-a837-0ee93902f2f9|pattern =/.test(c)) process.exit(1); console.log('Staging-only configuration verified');"
+      - name: Bundle and deploy staging Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing repository secret CLOUDFLARE_API_TOKEN" && exit 1)
+          npx wrangler deploy --config wrangler.staging.toml
