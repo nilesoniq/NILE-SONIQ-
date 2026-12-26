@@ -1,6 +1,9 @@
 name: Test and optionally deploy NileSoniq training worker
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       deploy_worker:
