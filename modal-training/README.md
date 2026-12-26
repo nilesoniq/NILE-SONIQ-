@@ -88,3 +88,18 @@ These are the first measurable raw-media descriptors, not the final learned dete
 The optional dependencies are isolated in `requirements-vision.txt` so the core validation worker does not install a large deep-learning stack unnecessarily. Before use, set `NILESONIQ_VISION_MODEL_REVISION` to an immutable Hugging Face model commit SHA; the encoder refuses to run without it and records the model ID, revision, preprocessing contract and embedding dimension with each result. The default model ID is `openai/clip-vit-base-patch32`, but the exact immutable revision must be selected and reviewed before any dataset is generated.
 
 The vision encoder is not yet wired into the Modal job flow or trained against NileSoniq's own confirmed labels. That integration requires the frozen multimodal manifest to include artwork URL and SHA-256, plus consent and confirmed review for the artwork label. Keep artwork labels separate from audio labels. Do not treat an image embedding or CLIP similarity as proof of AI authorship.
+
+
+## Separate audio and artwork candidate training
+
+`train_media_classifier.py` trains an isolated candidate from an already-extracted feature dataset. Run it separately for each modality:
+
+```bash
+python modal-training/train_media_classifier.py --dataset audio-features.json --modality audio --output-dir candidates/audio
+python modal-training/train_media_classifier.py --dataset artwork-features.json --modality artwork --output-dir candidates/artwork
+python modal-training/train_media_classifier.py --dataset artwork-vision-features.json --modality artwork_vision --output-dir candidates/artwork-vision
+```
+
+The dataset contract is `nilesoniq-media-feature-dataset/1.0`. Each example must include a song ID, artist ID, dated consent, confirmed human review, one of the three supported labels, an artist-held-out split, and the matching feature schema. Every class needs at least 10 training examples and 3 each for validation and test. The trainer rejects artist leakage, duplicate songs, inconsistent feature dimensions and non-finite values. It reports per-class precision/recall/F1, confusion matrix, accuracy and macro-F1. Artifacts are candidates only; no promotion or production deployment is possible from this script.
+
+This trainer consumes feature datasets; it does not yet build those datasets from Cloudflare's export or frozen media manifest. That is the next integration task. The audio and artwork labels must be separately confirmed by a human.
