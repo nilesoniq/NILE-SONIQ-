@@ -7655,10 +7655,27 @@ async function uploadSong(){
       throw new Error("The database did not confirm a pending song submission. Please do not upload the same song again until the administrator checks the database.");
     }
 
+    recordUploadTiming("upload_total_until_database_confirmation",performance.now()-uploadDiagnostics.started);
+    const isNileSoniqOwner=currentUser?.id==="93ed41b3-6165-4588-92ca-c4043af17cf8";
+    const timingValue=stage=>uploadDiagnostics.stages.find(item=>item.stage===stage)?.ms;
+    const timingLabel=(stage,label)=>{
+      const value=timingValue(stage);
+      return value===undefined?null:`${label}: ${(value/1000).toFixed(1)}s`;
+    };
+    const ownerTimingSummary=isNileSoniqOwner
+      ? " Owner diagnostics — "+[
+          timingLabel("audio_transfer","Song transfer"),
+          timingLabel("cover_watermark","Artwork watermark"),
+          timingLabel("cover_transfer","Artwork transfer"),
+          timingLabel("database_song_save","Database save"),
+          timingLabel("database_pending_verification","Database confirmation"),
+          timingLabel("upload_total_until_database_confirmation","Total")
+        ].filter(Boolean).join(" | ")
+      : "";
 
     showMessage(
       "uploadMessage",
-      "Song uploaded successfully. It is waiting for admin approval.",
+      "Song uploaded successfully. It is waiting for admin approval."+ownerTimingSummary,
       "success"
     );
 
