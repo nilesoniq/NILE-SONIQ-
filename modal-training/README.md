@@ -79,3 +79,12 @@ The development branch now includes `media_features.py`:
 - Each track has a separate versioned feature schema. The feature vectors are evidence for later learning, not automatic AI verdicts.
 
 These are the first measurable raw-media descriptors, not the final learned detectors. Low-level artwork descriptors do not understand subjects or composition; a pretrained vision embedding stage is still needed for richer visual understanding. Likewise, audio descriptors do not prove a song is AI-generated. The next integration step is a consent-checked, hash-verified manifest that includes both audio and artwork, followed by separate artist-held-out audio and artwork model candidates. Production screening remains unchanged.
+
+
+## Semantic artwork embeddings (optional next-stage encoder)
+
+`vision_features.py` adds a frozen CLIP vision-encoder interface. It converts the actual cover image into a normalized semantic image embedding, which can represent richer visual similarity than colour/edge statistics alone. It does **not** classify an image as AI-generated.
+
+The optional dependencies are isolated in `requirements-vision.txt` so the core validation worker does not install a large deep-learning stack unnecessarily. Before use, set `NILESONIQ_VISION_MODEL_REVISION` to an immutable Hugging Face model commit SHA; the encoder refuses to run without it and records the model ID, revision, preprocessing contract and embedding dimension with each result. The default model ID is `openai/clip-vit-base-patch32`, but the exact immutable revision must be selected and reviewed before any dataset is generated.
+
+The vision encoder is not yet wired into the Modal job flow or trained against NileSoniq's own confirmed labels. That integration requires the frozen multimodal manifest to include artwork URL and SHA-256, plus consent and confirmed review for the artwork label. Keep artwork labels separate from audio labels. Do not treat an image embedding or CLIP similarity as proof of AI authorship.
