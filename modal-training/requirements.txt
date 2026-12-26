@@ -5,3 +5,6 @@ pydantic>=2.8,<3
 scikit-learn>=1.5,<2
 joblib>=1.4,<2
 numpy>=1.26,<3
+librosa>=0.10.2,<1
+soundfile>=0.12,<1
+Pillow>=10,<13
