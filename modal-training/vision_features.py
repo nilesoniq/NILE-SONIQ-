@@ -72,9 +72,8 @@ class ClipArtworkEncoder:
 
     def extract(self, path: str | Path) -> dict:
         from PIL import Image
-        import torch
-
         self._load()
+        import torch
         with Image.open(path) as source:
             image = source.convert("RGB")
             inputs = self._processor(images=image, return_tensors="pt")
