@@ -3375,6 +3375,24 @@ async function authRoute(request, env, path) {
   return error("Not found", 404);
 }
 
+function stagingAdminLoginPage() {
+  const html = \`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>NileSoniQ Staging Admin</title><style>body{font-family:system-ui,sans-serif;background:#101010;color:#f5f5f5;margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;box-sizing:border-box}.panel{width:100%;max-width:420px;background:#1b1b1b;border:1px solid #393939;border-radius:16px;padding:26px;box-sizing:border-box}h1{font-size:23px;margin:0 0 8px}.sub{color:#bbb;font-size:14px;line-height:1.5;margin:0 0 22px}.tag{display:inline-block;color:#ffad33;border:1px solid #76501c;border-radius:20px;padding:5px 10px;font-size:12px;margin-bottom:16px}label{display:block;font-size:13px;margin:14px 0 6px;color:#ddd}input{width:100%;box-sizing:border-box;padding:13px;border-radius:8px;border:1px solid #555;background:#101010;color:white;font-size:16px}button{width:100%;padding:13px;border:0;border-radius:8px;background:#f28b24;color:#171717;font-weight:700;font-size:15px;margin-top:18px}#message{white-space:pre-wrap;line-height:1.5;font-size:14px;color:#ddd;margin-top:16px}.ok{color:#7ee0a1!important}</style></head><body><main class="panel"><span class="tag">STAGING · TEST ENVIRONMENT</span><h1>NileSoniQ Admin Login</h1><p class="sub">This is the separate test environment. Changes here do not sign you into or modify the live NileSoniQ website.</p><form id="login"><label for="email">Administrator email</label><input id="email" type="email" value="nilesoniq@gmail.com" autocomplete="username" required><label for="password">Staging password</label><input id="password" type="password" autocomplete="current-password" required><button type="submit">Sign in to staging</button></form><div id="message" role="status"></div><script>
+const form=document.getElementById('login'),msg=document.getElementById('message');
+form.addEventListener('submit',async e=>{e.preventDefault();msg.className='';msg.textContent='Checking staging login…';try{
+ const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({email:document.getElementById('email').value,password:document.getElementById('password').value})});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok){msg.textContent=d.error||'Sign-in failed. Check your email and password.';return;}
+ const me=await fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'}),a=await me.json().catch(()=>({}));
+ if(!me.ok||!a.authenticated||!a.admin||!['super_admin'].includes(String(a.admin.rank||a.admin.role||'').toLowerCase())){
+   await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'});
+   msg.textContent='This login is not authorised as a staging Super Admin. No admin session was kept.';return;
+ }
+ form.remove();msg.className='ok';msg.textContent='Staging administrator login successful.\\n\\nSigned in as: '+(a.user?.email||'nilesoniq@gmail.com')+'\\nAccess: '+(a.admin.rank||a.admin.role)+'\\n\\nYou are connected only to the staging test database and test media storage.';
+}catch(err){msg.textContent='Network error. Please try again.';}});
+</script></main></body></html>\`;
+  return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" } });
+}
+
 function parseFilters(url) {
   const filters = [];
   const values = [];
@@ -10186,7 +10204,9 @@ export default {
       if (request.method === "OPTIONS") {
         return withCors(request, new Response(null, { status: 204 }));
       }
-      if (path === "/api/public/auth-modal") {
+      if (path === "/admin" && url.hostname === "nilesoniq-auth-staging.nilesoniq.workers.dev" && request.method === "GET") {
+        response = stagingAdminLoginPage();
+      } else if (path === "/api/public/auth-modal") {
         if (request.method !== "GET") response = new Response("Method not allowed", {status:405,headers:{"Allow":"GET","Content-Type":"text/plain; charset=utf-8","X-Robots-Tag":"noindex, nofollow"}});
         else response = new Response(AUTH_MODAL_HTML, {status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=3600","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"}});
       } else if (path === "/api/analytics/visit") {
