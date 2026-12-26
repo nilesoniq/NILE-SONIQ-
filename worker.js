@@ -3122,7 +3122,8 @@ async function authRoute(request, env, path) {
       if (user) {
         const recoveryToken = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
         await env.DB.prepare(`UPDATE auth_users SET recovery_token = ?, recovery_sent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).bind(recoveryToken, user.id).run();
-        const resetUrl = `https://nilesoniq.com/api/auth/reset-password?token=${encodeURIComponent(recoveryToken)}`;
+        const resetOrigin = url.hostname === "nilesoniq-auth-staging.nilesoniq.workers.dev" ? url.origin : "https://nilesoniq.com";
+        const resetUrl = `${resetOrigin}/api/auth/reset-password?token=${encodeURIComponent(recoveryToken)}`;
         try {
           await sendResendEmail(env, {
             to: user.email,
