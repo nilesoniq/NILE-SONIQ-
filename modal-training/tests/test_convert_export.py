@@ -30,9 +30,8 @@ class ExportConverterTests(unittest.TestCase):
         bad_consent["ai_training_consent"] = 0
         bad_review = row("s2", "artist-b")
         bad_review["ai_admin_review_confidence"] = "probable"
-        result = convert_export({"data": [bad_consent, bad_review]})
-        self.assertEqual(result["examples"], [])
-        # No eligible rows is a hard stop, never an empty training dataset.
+        with self.assertRaisesRegex(ExportError, "No eligible audio examples"):
+            convert_export({"data": [bad_consent, bad_review]})
     
     def test_rejects_missing_component_scores(self):
         item = row("s1", "artist-a")
