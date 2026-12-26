@@ -1,0 +1,6 @@
+# Optional semantic artwork encoder dependencies.
+# Install separately from the core validator; pin model weights with
+# NILESONIQ_VISION_MODEL_REVISION (an immutable Hugging Face commit SHA).
+torch>=2.6,<3
+transformers>=4.49,<6
+Pillow>=10,<13
