@@ -7520,95 +7520,40 @@ async function uploadSong(){
 
   try{
 
-    const audioPath =
-      `${currentUser.id}/${Date.now()}-${safeFileName(audioFile.name)}`;
+    // Upload audio and artwork at the same time. They are independent objects,
+    // so waiting for the audio upload before starting the cover only adds delay.
+    const uploadStamp=Date.now();
+    const audioPath=`${currentUser.id}/${uploadStamp}-${safeFileName(audioFile.name)}`;
+    const coverPath=`${currentUser.id}/${uploadStamp}-${safeFileName(coverFile.name)}`;
 
-
-    const {
-      error:audioUploadError
-    } = await sb.storage
-      .from("audio")
-      .upload(
-        audioPath,
-        audioFile,
-        {
-          cacheControl:"3600",
-          upsert:false,
-          contentType:
-            audioFile.type || undefined,
-          onRetry:(attempt,error)=>{
-            uploadButton.textContent="Uploading...";
-            console.warn("Audio upload retry",attempt,error);
-          }
+    const [audioResult,coverResult]=await Promise.all([
+      sb.storage.from("audio").upload(audioPath,audioFile,{
+        cacheControl:"3600",
+        upsert:false,
+        contentType:audioFile.type||undefined,
+        onRetry:(attempt,error)=>{
+          uploadButton.textContent="Uploading...";
+          console.warn("Audio upload retry",attempt,error);
         }
-      );
+      }),
+      sb.storage.from("covers").upload(coverPath,coverFile,{
+        cacheControl:"3600",
+        upsert:false,
+        contentType:coverFile.type||undefined,
+        onRetry:(attempt,error)=>{
+          uploadButton.textContent="Uploading...";
+          console.warn("Cover upload retry",attempt,error);
+        }
+      })
+    ]);
 
+    if(audioResult.error) throw audioResult.error;
+    if(coverResult.error) throw coverResult.error;
 
-    if(audioUploadError){
-      throw audioUploadError;
-    }
-
-
-    const {
-      data:audioPublic
-    } = sb.storage
-      .from("audio")
-      .getPublicUrl(
-        audioPath
-      );
-
-
-    const audioUrl =
-      audioPublic.publicUrl;
-
-
-    let coverUrl = null;
-
-
-    if(coverFile){
-
-      const coverPath =
-        `${currentUser.id}/${Date.now()}-${safeFileName(coverFile.name)}`;
-
-
-      const {
-        error:coverUploadError
-      } = await sb.storage
-        .from("covers")
-        .upload(
-          coverPath,
-          coverFile,
-          {
-            cacheControl:"3600",
-            upsert:false,
-            contentType:
-              coverFile.type || undefined,
-            onRetry:(attempt,error)=>{
-              uploadButton.textContent="Uploading...";
-              console.warn("Cover upload retry",attempt,error);
-            }
-          }
-        );
-
-
-      if(coverUploadError){
-        throw coverUploadError;
-      }
-
-
-      const {
-        data:coverPublic
-      } = sb.storage
-        .from("covers")
-        .getPublicUrl(
-          coverPath
-        );
-
-
-      coverUrl =
-        coverPublic.publicUrl;
-
-    }
+    const {data:audioPublic}=sb.storage.from("audio").getPublicUrl(audioPath);
+    const {data:coverPublic}=sb.storage.from("covers").getPublicUrl(coverPath);
+    const audioUrl=audioPublic.publicUrl;
+    const coverUrl=coverPublic.publicUrl;
 
 
     const songUploadId=crypto.randomUUID();
