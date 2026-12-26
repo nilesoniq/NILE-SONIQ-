@@ -93,6 +93,24 @@ document.getElementById('authClose').addEventListener('click',closeAuth);
 modal.addEventListener('click',e=>{if(e.target===modal)closeAuth();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))closeAuth();});
 authSwitch.addEventListener('click',()=>openAuth(authMode==='register'?'login':'register'));
+
+async function handleEmailVerification(){
+ const params=new URLSearchParams(window.location.search);
+ const token=params.get('token');
+ if(window.location.pathname!=='/verify-email')return;
+ window.history.replaceState({},document.title,window.location.pathname);
+ openAuth('login');
+ if(!token){authMessage.textContent='Verification link is missing its token. Please open the latest email link.';return;}
+ authSubmit.disabled=true;authMessage.textContent='Verifying your email…';
+ try{
+  const res=await fetch(API+'/api/ai/v1/verify-email',{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify({token})});
+  const out=await res.json().catch(()=>({}));
+  if(!res.ok)throw new Error(out.error||'Email verification could not be completed.');
+  authMessage.textContent='Email verified successfully. Please sign in with your email and password.';
+ }catch(err){authMessage.textContent=err.message||'Unable to verify email. Please try the latest link.';}
+ finally{authSubmit.disabled=false;}
+}
+handleEmailVerification();
 authForm.addEventListener('submit',async e=>{e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Please wait…';const data={email:document.getElementById('authEmail').value.trim(),password:authPassword.value};if(authMode==='register')data.display_name=document.getElementById('authName').value.trim();try{const res=await fetch(API+'/api/ai/v1/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify(data)});const out=await res.json().catch(()=>({}));if(!res.ok)throw new Error(out.error||'Unable to continue. Please try again.');authMessage.textContent=out.message||(authMode==='register'?'Check your email for the verification link.':'Signed in successfully.');if(authMode==='register'){authForm.reset();}else{authForm.reset();authMessage.textContent='You are signed in. Your workspace is ready.';}}catch(err){authMessage.textContent=err.message||'Network error. Please try again.';}finally{authSubmit.disabled=false;}});
 const topbar=document.getElementById('topbar'),menu=document.getElementById('menuBtn');
 menu.addEventListener('click',()=>topbar.classList.toggle('menu-open'));
