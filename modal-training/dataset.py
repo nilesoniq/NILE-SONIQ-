@@ -104,12 +104,18 @@ async def validate_and_download_manifest(
         with tempfile.TemporaryDirectory(prefix=f"nilesoniq-{job_id}-") as temp_dir:
             root = Path(temp_dir)
             for index, item in enumerate(examples):
-                required = ("song_id", "artist_id", "file_url", "sha256", "label", "consent", "consent_date", "split")
+                required = ("song_id", "artist_id", "file_url", "sha256", "label", "consent", "consent_date", "human_review_status", "dispute_status", "split")
                 missing = [key for key in required if item.get(key) in (None, "")]
                 if missing:
                     raise DatasetError(f"Example {index} missing fields: {', '.join(missing)}")
                 if item["consent"] is not True or not item["consent_date"]:
                     raise DatasetError(f"Example {index} does not have dated artist consent.")
+                if item["human_review_status"] != "confirmed":
+                    raise DatasetError(f"Example {index} is not human-confirmed.")
+                if item["dispute_status"] not in {"none", "resolved"}:
+                    raise DatasetError(f"Example {index} has an unresolved artist dispute.")
+                if not str(item["artist_id"]).strip():
+                    raise DatasetError(f"Example {index} has no artist ID.")
                 canonical_label = canonical_audio_label(item["label"]) if modality == "audio" else str(item["label"]).strip().lower()
                 allowed_labels = AUDIO_LABELS if modality == "audio" else ARTWORK_LABELS
                 if canonical_label not in allowed_labels:
