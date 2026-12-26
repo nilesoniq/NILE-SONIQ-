@@ -109,7 +109,7 @@ def build_feature_dataset(manifest: dict, modality: str, vision: bool = False) -
                     "consent": True,
                     "consent_date": str(item["consent_date"]),
                     "human_review_status": "confirmed",
-                    "label": str(item["label"]),
+                    "label": ("ai_generated" if str(item["label"]).strip().lower() == "fully_ai_generated" else str(item["label"]).strip().lower()),
                     "split": str(item["split"]),
                     "feature_schema": feature_schema,
                     **payload,
