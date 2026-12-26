@@ -5054,37 +5054,44 @@ const storageAdapter={from(bucket){return {
     const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`;
     const headers={"Content-Type":options.contentType||uploadFile.type||"application/octet-stream"};
     let attempt=0;
-    while(true){
+    const maxAttempts=2;
+    // Large songs on mobile connections can legitimately take several minutes.
+    // Do not abort them after 60 seconds and restart the entire upload.
+    const timeoutMs=bucket==="audio"?30*60*1000:8*60*1000;
+    while(attempt<maxAttempts){
+      attempt++;
       let res=null;
       let responseText="";
       let j=null;
       const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),60000);
+      const timeout=setTimeout(()=>controller.abort(),timeoutMs);
       try{
         res=await fetch(uploadUrl,{method:"POST",credentials:"include",headers,body:uploadFile,signal:controller.signal});
         responseText=await res.text();
         try{j=responseText ? JSON.parse(responseText) : null;}catch(parseError){j=null;}
       }catch(fetchError){
         clearTimeout(timeout);
-        attempt++;
+        if(attempt>=maxAttempts){
+          const reason=fetchError?.name==="AbortError"?"The upload took too long to complete. Please try again on a steadier connection.":"The upload connection failed. Please check your connection and try again.";
+          return {data:null,error:new Error(reason)};
+        }
         if(typeof options.onRetry==="function") options.onRetry(attempt,fetchError);
-        await new Promise(resolve=>setTimeout(resolve,Math.min(15000,1000*Math.pow(2,Math.min(attempt-1,4)))));
+        await new Promise(resolve=>setTimeout(resolve,2000));
         continue;
       }
       clearTimeout(timeout);
-      // Retry temporary network/gateway responses forever using the exact same
-      // object path. R2 overwrites that key, so a lost response cannot create
-      // duplicate audio or cover objects.
-      if(res.status===408 || res.status===425 || res.status===429 || res.status>=500 || (res.ok && (!j || typeof j!=="object" || !j.data || !j.data.path))){
-        attempt++;
+      const temporary=res.status===408 || res.status===425 || res.status===429 || res.status>=500 || (res.ok && (!j || typeof j!=="object" || !j.data || !j.data.path));
+      if(temporary){
+        if(attempt>=maxAttempts) return {data:null,error:new Error(`Storage service could not complete the upload (HTTP ${res.status}). Please try again shortly.`)};
         if(typeof options.onRetry==="function") options.onRetry(attempt,new Error(`Temporary storage response (${res.status})`));
-        await new Promise(resolve=>setTimeout(resolve,Math.min(15000,1000*Math.pow(2,Math.min(attempt-1,4)))));
+        await new Promise(resolve=>setTimeout(resolve,2000));
         continue;
       }
       if(!res.ok) return {data:null,error:new Error(j?.error || j?.message || `Storage upload failed (${res.status})`)};
       if(j.error) return {data:null,error:new Error(j.error)};
       return {data:j.data,error:null};
     }
+    return {data:null,error:new Error("Upload could not be completed. Please try again.")};
   },
   getPublicUrl(path){return {data:{publicUrl:`/api/storage/public/${encodeURIComponent(bucket)}/${path.split('/').map(encodeURIComponent).join('/')}`}}}
 };}};
