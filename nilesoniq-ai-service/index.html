@@ -19,13 +19,20 @@ header{position:sticky;top:0;z-index:20;background:#090909;border-bottom:1px sol
 footer{border-top:2px solid var(--orange);background:#080808;padding:23px 0}.footer-inner{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.footer-links{display:flex;gap:17px;flex-wrap:wrap;color:#aaa;font-size:12px}.footer-links a:hover{color:var(--orange)}.copyright{font-size:11px;color:#777}
 @media(max-width:900px){.nav{display:none}.menu{display:block}.topbar.menu-open{flex-wrap:wrap;padding:13px 0}.topbar.menu-open .nav{display:flex;order:3;width:100%;flex-wrap:wrap}.hero-grid{grid-template-columns:1fr;gap:25px}.hero{padding:38px 0}.plans{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:600px){.wrap{width:min(100% - 24px,1160px)}.topbar{min-height:66px}.brand{font-size:24px}.actions .outline{display:none}.actions .btn{padding:9px 11px;font-size:12px}.hero h1{font-size:39px}.hero p{font-size:16px}.hero-points{gap:10px 15px}.detector{padding:12px}.drop{min-height:160px}.detector-bottom{align-items:stretch;flex-direction:column}.detector-bottom .btn{width:100%}.trust-grid{grid-template-columns:1fr}.trust-item{border-right:0;border-bottom:1px solid #292929;padding:11px 5px}.trust-item:last-child{border:0}.section{padding:36px 0}.section-head{align-items:start;flex-direction:column}.section h2{font-size:24px}.plans{grid-template-columns:1fr 1fr;gap:9px}.plan{padding:14px}.plan h3{font-size:16px}.price{font-size:20px}.plan .btn{font-size:12px;padding:9px 5px}.info-grid{grid-template-columns:1fr}.cta{align-items:flex-start;flex-direction:column;padding:22px;margin-bottom:34px}.footer-inner{align-items:flex-start;flex-direction:column}.footer-links{gap:12px}}
+
+/* Account dialog: additive only; keeps the existing page and plans unchanged */
+.auth-backdrop{display:none;position:fixed;inset:0;z-index:100;background:#000c;align-items:center;justify-content:center;padding:16px}
+.auth-backdrop.open{display:flex}.auth-dialog{width:min(460px,100%);max-height:90vh;overflow:auto;background:#141414;border:1px solid #49301e;border-radius:16px;padding:24px;box-shadow:0 20px 70px #000}
+.auth-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.auth-head h2{margin:0;font-size:24px}.auth-close{background:#222;color:#fff;border:1px solid #444;border-radius:8px;padding:7px 11px}
+.auth-dialog p{color:#aaa}.auth-dialog label{display:block;color:#ddd;font-weight:700;margin:13px 0 6px}.auth-dialog input{width:100%;padding:13px;border:1px solid #444;border-radius:9px;background:#090909;color:#fff}.auth-dialog .btn{width:100%;margin-top:18px}.auth-switch{color:var(--orange2);background:none;border:0;padding:12px 0;text-decoration:underline}.auth-message{min-height:24px;color:#f1c40f;font-size:13px;margin-top:10px}
+body.auth-open{overflow:hidden}
 </style>
 </head>
 <body>
 <header><div class="wrap topbar" id="topbar">
 <a class="brand" href="#home">Nile<span>SoniQ</span><small>Digital Music Platform</small></a>
 <nav class="nav" aria-label="Main navigation"><a class="current" href="#home">Home</a><a href="#detector">AI Detector</a><a href="#plans">Plans</a><a href="#account">My Account</a><a href="#about">About</a><a href="#support">Support</a></nav>
-<div class="actions"><a class="btn outline" href="#account">Sign In</a><a class="btn primary" href="#account">Sign Up</a><button class="menu" id="menuBtn" aria-label="Open navigation">☰</button></div>
+<div class="actions"><a class="btn outline" href="#account" data-auth="login">Sign In</a><a class="btn primary" href="#account" data-auth="register">Sign Up</a><button class="menu" id="menuBtn" aria-label="Open navigation">☰</button></div>
 </div></header>
 <main id="home">
 <section class="hero"><div class="wrap hero-grid">
@@ -46,9 +53,9 @@ footer{border-top:2px solid var(--orange);background:#080808;padding:23px 0}.foo
 </div></section>
 <section class="section" id="plans"><div class="wrap"><div class="section-head"><div><h2>Plans for every creator</h2><p>Choose a starting point for your music and artwork checks.</p></div><span class="eyebrow">UGX · Initial proposal</span></div>
 <div class="plans">
-<article class="plan"><span class="tag">For a first check</span><h3>Starter</h3><div class="checks">10 checks</div><div class="price">UGX 5,000</div><a class="btn outline" href="#account">Get started</a></article>
-<article class="plan featured"><span class="tag">Popular choice</span><h3>Creator</h3><div class="checks">50 checks</div><div class="price">UGX 20,000</div><a class="btn primary" href="#account">Choose Creator</a></article>
-<article class="plan"><span class="tag">For regular use</span><h3>Professional</h3><div class="checks">200 checks</div><div class="price">UGX 60,000</div><a class="btn outline" href="#account">Choose Pro</a></article>
+<article class="plan"><span class="tag">For a first check</span><h3>Starter</h3><div class="checks">10 checks</div><div class="price">UGX 5,000</div><a class="btn outline" href="#account" data-auth="register">Get started</a></article>
+<article class="plan featured"><span class="tag">Popular choice</span><h3>Creator</h3><div class="checks">50 checks</div><div class="price">UGX 20,000</div><a class="btn primary" href="#account" data-auth="register">Choose Creator</a></article>
+<article class="plan"><span class="tag">For regular use</span><h3>Professional</h3><div class="checks">200 checks</div><div class="price">UGX 60,000</div><a class="btn outline" href="#account" data-auth="register">Choose Pro</a></article>
 <article class="plan"><span class="tag">For organisations</span><h3>Business</h3><div class="checks">Custom usage & API</div><div class="price">Let’s talk</div><a class="btn outline" href="#support">Contact us</a></article>
 </div><p class="plan-note">These are proposed launch prices for discussion, not active offers. No payment is taken on this preview.</p>
 </div></section>
@@ -59,9 +66,34 @@ footer{border-top:2px solid var(--orange);background:#080808;padding:23px 0}.foo
 </div></div></section>
 <section class="wrap cta" id="account"><div><h2>Your detection workspace starts here.</h2><p>Customer sign-in, reports and credit balances will appear in your account.</p></div><a class="btn primary" href="#detector">Explore the detector →</a></section>
 </main>
+<div class="auth-backdrop" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+ <section class="auth-dialog">
+  <div class="auth-head"><h2 id="authTitle">Create your account</h2><button class="auth-close" type="button" id="authClose" aria-label="Close">✕</button></div>
+  <p id="authIntro">Sign up to access your NileSoniQ AI workspace.</p>
+  <form id="authForm">
+   <div id="nameField"><label for="authName">Full name (optional)</label><input id="authName" name="display_name" autocomplete="name" maxlength="80"></div>
+   <label for="authEmail">Email address</label><input id="authEmail" name="email" type="email" required autocomplete="email">
+   <label for="authPassword">Password</label><input id="authPassword" name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+   <button class="btn primary" id="authSubmit" type="submit">Create account</button>
+   <div class="auth-message" id="authMessage" role="status" aria-live="polite"></div>
+  </form>
+  <button class="auth-switch" id="authSwitch" type="button">Already have an account? Sign in</button>
+ </section>
+</div>
 <footer id="support"><div class="wrap footer-inner"><a class="brand" href="#home">Nile<span>SoniQ</span></a><div class="footer-links"><a href="#support">Support</a><a href="#about">About</a><a href="#support">Privacy</a><a href="#support">Terms</a><a href="#support">Contact</a></div><div class="copyright">© 2026 NileSoniQ. All rights reserved.</div></div></footer>
 <script>
 (function(){
+const API='https://nilesoniq-ai-customer-staging.nilesoniq.workers.dev';
+const modal=document.getElementById('authModal'),authForm=document.getElementById('authForm'),authMessage=document.getElementById('authMessage'),authTitle=document.getElementById('authTitle'),authIntro=document.getElementById('authIntro'),authSubmit=document.getElementById('authSubmit'),nameField=document.getElementById('nameField'),authPassword=document.getElementById('authPassword'),authSwitch=document.getElementById('authSwitch');
+let authMode='register';
+function openAuth(mode){authMode=mode;modal.classList.add('open');document.body.classList.add('auth-open');authTitle.textContent=mode==='register'?'Create your account':'Sign in to NileSoniQ AI';authIntro.textContent=mode==='register'?'Sign up to access your NileSoniQ AI workspace.':'Access your existing NileSoniQ AI workspace.';authSubmit.textContent=mode==='register'?'Create account':'Sign in';nameField.hidden=mode!=='register';authPassword.autocomplete=mode==='register'?'new-password':'current-password';authMessage.textContent='';}
+function closeAuth(){modal.classList.remove('open');document.body.classList.remove('auth-open');}
+document.querySelectorAll('[data-auth]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();openAuth(a.dataset.auth);}));
+document.getElementById('authClose').addEventListener('click',closeAuth);
+modal.addEventListener('click',e=>{if(e.target===modal)closeAuth();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))closeAuth();});
+authSwitch.addEventListener('click',()=>openAuth(authMode==='register'?'login':'register'));
+authForm.addEventListener('submit',async e=>{e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Please wait…';const data={email:document.getElementById('authEmail').value.trim(),password:authPassword.value};if(authMode==='register')data.display_name=document.getElementById('authName').value.trim();try{const res=await fetch(API+'/api/ai/v1/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify(data)});const out=await res.json().catch(()=>({}));if(!res.ok)throw new Error(out.error||'Unable to continue. Please try again.');authMessage.textContent=out.message||(authMode==='register'?'Check your email for the verification link.':'Signed in successfully.');if(authMode==='register'){authForm.reset();}else{authForm.reset();authMessage.textContent='You are signed in. Your workspace is ready.';}}catch(err){authMessage.textContent=err.message||'Network error. Please try again.';}finally{authSubmit.disabled=false;}});
 const topbar=document.getElementById('topbar'),menu=document.getElementById('menuBtn');
 menu.addEventListener('click',()=>topbar.classList.toggle('menu-open'));
 let kind='music';const tabs=[...document.querySelectorAll('.tab')],file=document.getElementById('mediaFile'),title=document.getElementById('dropTitle'),hint=document.getElementById('dropHint'),info=document.getElementById('fileInfo'),analyse=document.getElementById('analyseBtn');
