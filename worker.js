@@ -5803,8 +5803,10 @@ async function adminRoute(request, env, path) {
     const body = await readBody(request).catch(() => ({}));
     const modality = String(body.modality || "audio").toLowerCase();
     if (!["audio", "artwork"].includes(modality)) return error("Choose audio or artwork modality.", 422);
-    const limit = Number(body.limit || 5);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 10) return error("Manifest batch size must be between 1 and 10 songs.", 422);
+    const limit = Number(body.limit || 25);
+    const offset = Number(body.offset || 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) return error("Manifest batch size must be between 1 and 100 songs.", 422);
+    if (!Number.isInteger(offset) || offset < 0 || offset > 5000) return error("Manifest offset must be between 0 and 5000.", 422);
     const rows = await env.DB.prepare(`
       SELECT id, artist_id, audio_url, file_url, cover_url,
         ai_admin_audio_classification, ai_admin_artwork_classification,
@@ -5817,8 +5819,8 @@ async function adminRoute(request, env, path) {
               AND COALESCE(NULLIF(audio_url,''),NULLIF(file_url,'')) IS NOT NULL)
           OR (?='artwork' AND ai_admin_artwork_classification IN ('human_created','ai_generated')
               AND NULLIF(cover_url,'') IS NOT NULL))
-      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT ?
-    `).bind(modality, modality, limit).all();
+      ORDER BY datetime(ai_admin_reviewed_at) DESC LIMIT ? OFFSET ?
+    `).bind(modality, modality, limit, offset).all();
     const examples = [];
     let totalBytes = 0;
     const origin = new URL(request.url).origin;
@@ -5869,11 +5871,11 @@ async function adminRoute(request, env, path) {
       customMetadata: { expires_at: String(expiresAt), modality, manifest_sha256: manifestHash }
     });
     await writeAdminAudit(env, admin.id, "admin_ai_training_manifest_created", {
-      modality, examples: examples.length, total_bytes: totalBytes,
+      modality, examples: examples.length, total_bytes: totalBytes, offset,
       dataset_version: manifest.dataset_version, expires_at: manifest.expires_at
     });
     return json({
-      success: true, modality, count: examples.length, total_bytes: totalBytes,
+      success: true, modality, count: examples.length, total_bytes: totalBytes, offset,
       dataset_version: manifest.dataset_version, manifest_sha256: manifestHash,
       manifest_url: `${origin}/api/ai-training/manifests/${token}`,
       expires_at: manifest.expires_at,
