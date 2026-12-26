@@ -5052,13 +5052,16 @@ const storageAdapter={from(bucket){return {
   async upload(path,file,options={}){
     let uploadFile=file;
     if(bucket==="covers"){
+      const watermarkStarted=performance.now();
       try{
         uploadFile=await watermarkCoverArtwork(file);
+        if(typeof options.onTiming==="function") options.onTiming("watermark",performance.now()-watermarkStarted,{bytes:uploadFile.size,watermarked:true});
       }catch(watermarkError){
         // Watermarking is best-effort: never block a valid song upload because
         // this browser cannot decode or process the selected cover image.
         console.warn("NileSoniq artwork watermark skipped; uploading original artwork.",watermarkError);
         uploadFile=file;
+        if(typeof options.onTiming==="function") options.onTiming("watermark",performance.now()-watermarkStarted,{bytes:uploadFile.size,watermarked:false});
       }
     }
     const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`;
@@ -5075,11 +5078,14 @@ const storageAdapter={from(bucket){return {
       let j=null;
       const controller=new AbortController();
       const timeout=setTimeout(()=>controller.abort(),timeoutMs);
+      const transferStarted=performance.now();
       try{
         res=await fetch(uploadUrl,{method:"POST",credentials:"include",headers,body:uploadFile,signal:controller.signal});
         responseText=await res.text();
         try{j=responseText ? JSON.parse(responseText) : null;}catch(parseError){j=null;}
+        if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,{bytes:uploadFile.size,status:res.status,bucket});
       }catch(fetchError){
+        if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,{bytes:uploadFile.size,status:"network-error",bucket});
         clearTimeout(timeout);
         if(attempt>=maxAttempts){
           const reason=fetchError?.name==="AbortError"?"The upload took too long to complete. Please try again on a steadier connection.":"The upload connection failed. Please check your connection and try again.";
@@ -7502,8 +7508,10 @@ async function uploadSong(){
   if(audioFile.size>MAX_AUDIO_BYTES){showMessage("uploadMessage","Audio file is too large. Maximum size is 50 MB.","error");return;}
   if(coverFile.size>MAX_COVER_BYTES){showMessage("uploadMessage","Cover image is too large. Maximum size is 5 MB.","error");return;}
   try{
+    const preflightStarted=performance.now();
     const preflight=await fetch(`${AUTH_API.replace(/\/api\/auth$/,"")}/api/uploads/check`,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({audio_size:audioFile.size,cover_size:coverFile.size})});
     const preflightData=await preflight.json().catch(()=>({}));
+    console.info("NileSoniq upload timing: allowance check",Math.round(performance.now()-preflightStarted),"ms");
     if(!preflight.ok||preflightData.allowed!==true){showMessage("uploadMessage",preflightData.error||"Your package upload limit has been reached. No files were uploaded.","error");return;}
   }catch(e){showMessage("uploadMessage","Could not verify your upload allowance. No files were uploaded. Please try again.","error");return;}
 
@@ -7523,6 +7531,11 @@ async function uploadSong(){
     // Upload audio and artwork at the same time. They are independent objects,
     // so waiting for the audio upload before starting the cover only adds delay.
     const uploadStamp=Date.now();
+    const uploadDiagnostics={started:performance.now(),stages:[]};
+    const recordUploadTiming=(stage,duration,details={})=>{
+      uploadDiagnostics.stages.push({stage,ms:Math.round(duration),...details});
+      console.info("NileSoniq upload timing:",stage,Math.round(duration),"ms",details);
+    };
     const audioPath=`${currentUser.id}/${uploadStamp}-${safeFileName(audioFile.name)}`;
     const coverPath=`${currentUser.id}/${uploadStamp}-${safeFileName(coverFile.name)}`;
 
@@ -7534,7 +7547,8 @@ async function uploadSong(){
         onRetry:(attempt,error)=>{
           uploadButton.textContent="Uploading...";
           console.warn("Audio upload retry",attempt,error);
-        }
+        },
+        onTiming:(stage,duration,details)=>recordUploadTiming("audio_"+stage,duration,details)
       }),
       sb.storage.from("covers").upload(coverPath,coverFile,{
         cacheControl:"3600",
@@ -7543,9 +7557,11 @@ async function uploadSong(){
         onRetry:(attempt,error)=>{
           uploadButton.textContent="Uploading...";
           console.warn("Cover upload retry",attempt,error);
-        }
+        },
+        onTiming:(stage,duration,details)=>recordUploadTiming("cover_"+stage,duration,details)
       })
     ]);
+    recordUploadTiming("parallel_file_uploads_total",performance.now()-uploadDiagnostics.started,{audioBytes:audioFile.size,coverBytes:coverFile.size});
 
     if(audioResult.error) throw audioResult.error;
     if(coverResult.error) throw coverResult.error;
@@ -7557,6 +7573,7 @@ async function uploadSong(){
 
 
     const songUploadId=crypto.randomUUID();
+    const databaseSaveStarted=performance.now();
     const {
       data:savedSong,
       error:songError
@@ -7611,6 +7628,7 @@ async function uploadSong(){
       .single();
 
 
+    recordUploadTiming("database_song_save",performance.now()-databaseSaveStarted);
     if(songError){
       throw songError;
     }
@@ -7624,11 +7642,13 @@ async function uploadSong(){
       throw new Error("The song record was returned, but its review status is not pending. Please contact the administrator before retrying.");
     }
 
+    const databaseVerifyStarted=performance.now();
     const {data:verifiedSong,error:verifySongError}=await sb
       .from("songs")
       .select("id,title,approved,review_status")
       .eq("id",savedSong.id)
       .maybeSingle();
+    recordUploadTiming("database_pending_verification",performance.now()-databaseVerifyStarted);
 
     if(verifySongError) throw verifySongError;
     if(!verifiedSong || isSongApproved(verifiedSong) || String(verifiedSong.review_status || "").toLowerCase()==="rejected"){
