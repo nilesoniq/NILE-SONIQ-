@@ -20,3 +20,15 @@ The current Cloudflare export is media records, not this frozen score dataset. C
 
 ## Limits
 This improves score interpretation only. Named generator attribution and a fully independent audio model are later phases requiring verified labelled examples from each generator.
+
+
+## Raw-media feature extraction track
+
+The development branch also contains `media_features.py`, which operates on the actual files rather than detector verdicts:
+
+- Audio features: MFCC and chroma summaries, spectral contrast, centroid, bandwidth, rolloff, flatness, spectral flux, zero-crossing rate, RMS, harmonic/percussive energy, crest factor and tempo.
+- Artwork features: RGB and HSV histograms, luminance, colourfulness, edge strength/density and aspect ratio.
+
+The extractors emit separate versioned feature maps (`nilesoniq-audio-features/1.0` and `nilesoniq-artwork-features/1.0`). They do not assign labels or AI probabilities. A learned audio candidate and a learned artwork candidate must be trained and evaluated separately against confirmed human labels, with artist-held-out splits. The current manifest validator and score calibrator do not yet consume these raw-media feature maps.
+
+For richer artwork understanding, the next stage is to add a pretrained vision encoder and freeze its model/version and preprocessing in the dataset contract. Low-level colour and texture descriptors alone cannot recognise depicted subjects or composition. The same principle applies to audio: frequency descriptors are useful signals, but only a sufficiently diverse, verified dataset can teach the model which combinations generalise to AI-generated music.
