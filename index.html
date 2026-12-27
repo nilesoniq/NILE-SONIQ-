@@ -3006,6 +3006,92 @@ footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
 #weeklyFiveSection #weeklyFiveGrid .weekly-five-row{
   display:flex!important;
 }
+
+/* SONGS PAGE: 2026 section layout — global stylesheet (not song-detail template). */
+#yearHighlightsSection.year-highlights-section{
+  padding:44px 44px 42px!important;
+  scroll-margin-top:0!important;
+  overflow:visible!important;
+}
+#yearHighlightsSection>.songs-section-kicker{
+  display:block!important;
+  margin:0 0 45px!important;
+  visibility:visible!important;
+  opacity:1!important;
+}
+#yearHighlightsSection .year-highlights-heading{
+  display:block!important;
+  margin:0 0 42px!important;
+}
+#yearHighlightsGrid .year-highlight-row{
+  display:grid!important;
+  grid-template-columns:40px 84px minmax(0,1fr) 54px!important;
+  align-items:center!important;
+  column-gap:12px!important;
+  padding:20px 0!important;
+  min-width:0!important;
+}
+#yearHighlightsGrid .year-highlight-rank{
+  width:auto!important;min-width:0!important;flex:none!important;
+  font-size:22px!important;line-height:1!important;
+}
+#yearHighlightsGrid img.discovery-cover,
+#yearHighlightsGrid .discovery-cover{
+  display:block!important;width:84px!important;height:74px!important;
+  min-width:0!important;max-width:none!important;min-height:0!important;
+  max-height:none!important;flex:none!important;object-fit:cover!important;
+  border-radius:0!important;
+}
+#yearHighlightsGrid .discovery-song-copy{
+  display:block!important;min-width:0!important;max-width:100%!important;
+  overflow:hidden!important;
+}
+#yearHighlightsGrid .discovery-song-copy strong{
+  display:block!important;font-size:22px!important;line-height:1.25!important;
+  white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
+}
+#yearHighlightsGrid .discovery-song-copy span{
+  display:block!important;font-size:14px!important;line-height:1.4!important;
+  margin-top:10px!important;white-space:nowrap!important;overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+#yearHighlightsGrid .discovery-play{
+  display:grid!important;place-items:center!important;width:54px!important;height:54px!important;
+  min-width:54px!important;max-width:54px!important;min-height:54px!important;
+  max-height:54px!important;margin:0!important;padding:0!important;border-radius:50%!important;
+  background:#242424!important;color:#fff!important;border:1px solid #343434!important;
+  font-size:17px!important;line-height:1!important;
+}
+@media(max-width:600px){
+  #yearHighlightsSection.year-highlights-section{padding:44px 24px 38px!important}
+  #yearHighlightsSection>.songs-section-kicker{margin-bottom:38px!important}
+  #yearHighlightsSection .year-highlights-heading{margin-bottom:38px!important}
+  #yearHighlightsSection .year-highlights-heading p{margin-top:28px!important}
+  #yearHighlightsGrid .year-highlight-row{
+    grid-template-columns:34px 64px minmax(0,1fr) 44px!important;
+    column-gap:10px!important;padding:18px 0!important;
+  }
+  #yearHighlightsGrid .year-highlight-rank{font-size:20px!important}
+  #yearHighlightsGrid img.discovery-cover,
+  #yearHighlightsGrid .discovery-cover{width:64px!important;height:64px!important}
+  #yearHighlightsGrid .discovery-song-copy strong{font-size:16px!important}
+  #yearHighlightsGrid .discovery-song-copy span{font-size:12px!important;margin-top:8px!important}
+  #yearHighlightsGrid .discovery-play{
+    width:44px!important;height:44px!important;min-width:44px!important;max-width:44px!important;
+    min-height:44px!important;max-height:44px!important;font-size:15px!important;
+  }
+}
+@media(max-width:390px){
+  #yearHighlightsSection.year-highlights-section{padding:36px 18px 30px!important}
+  #yearHighlightsSection>.songs-section-kicker{margin-bottom:30px!important}
+  #yearHighlightsGrid .year-highlight-row{grid-template-columns:30px 58px minmax(0,1fr) 42px!important;column-gap:8px!important}
+  #yearHighlightsGrid img.discovery-cover,
+  #yearHighlightsGrid .discovery-cover{width:58px!important;height:58px!important}
+  #yearHighlightsGrid .discovery-song-copy strong{font-size:14px!important}
+  #yearHighlightsGrid .discovery-song-copy span{font-size:11px!important;margin-top:6px!important}
+  #yearHighlightsGrid .discovery-play{width:42px!important;height:42px!important;min-width:42px!important;max-width:42px!important;min-height:42px!important;max-height:42px!important}
+}
+
 </style>
 
 <!-- Google AdSense -->
