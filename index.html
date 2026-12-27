@@ -3981,6 +3981,29 @@ Banner Ads
     <button type="button" class="analytics-card" onclick="openFounderArtistManagement()" style="text-align:left;color:inherit;cursor:pointer"><span>Artist access</span><strong style="font-size:15px">Open artist management →</strong></button>
   </div>
   <p style="color:#aaa;font-size:12px;margin:12px 0">Use Admin Controls to appoint administrators, change ranks, suspend/reactivate or remove their admin access. Use Artist Management to edit artist profiles and submit authorised songs. Every Founder-only action is checked by the Worker.</p>
+  <section id="founderUploadActivityPanel" style="margin:18px 0;padding:15px;border:1px solid #6a4a24;border-radius:12px;background:#14110d">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><h3 style="color:#ffd27a;margin:0">Song Upload Activity</h3><p style="color:#aaa;font-size:12px;margin:4px 0 0">Private Founder record of successful, failed and interrupted song uploads, including uploader accounts and timing breakdowns.</p></div>
+      <button type="button" class="btn" onclick="loadFounderUploadActivity()">Refresh activity</button>
+    </div>
+    <div class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:9px;margin:14px 0">
+      <div class="analytics-card"><span>Successful uploads</span><strong id="founderUploadSuccessCount">—</strong></div>
+      <div class="analytics-card"><span>Failed uploads</span><strong id="founderUploadFailedCount">—</strong></div>
+      <div class="analytics-card"><span>Still in progress / interrupted</span><strong id="founderUploadOpenCount">—</strong></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+      <select id="founderUploadStatusFilter" aria-label="Filter upload status" onchange="loadFounderUploadActivity()" style="background:#202020;color:#fff;border:1px solid #444;border-radius:8px;padding:9px;min-width:145px">
+        <option value="all">All attempts</option><option value="success">Successful</option><option value="failed">Failed</option><option value="started">In progress / interrupted</option>
+      </select>
+      <input id="founderUploadSearch" type="search" placeholder="Search song or uploader account" oninput="scheduleFounderUploadActivitySearch()" style="flex:1;min-width:180px;background:#202020;color:#fff;border:1px solid #444;border-radius:8px;padding:9px">
+    </div>
+    <p id="founderUploadActivityMessage" role="status" style="color:#aaa;font-size:12px;margin:8px 0">Upload attempts will appear here as artists submit songs after this feature is deployed.</p>
+    <div style="overflow:auto"><table style="width:100%;min-width:760px;border-collapse:collapse">
+      <thead><tr><th style="text-align:left;padding:9px">Date &amp; time</th><th style="text-align:left;padding:9px">Song</th><th style="text-align:left;padding:9px">Uploading account</th><th style="text-align:left;padding:9px">Result</th><th style="text-align:left;padding:9px">Total time</th><th style="text-align:left;padding:9px">Stage timings</th></tr></thead>
+      <tbody id="founderUploadActivityRows"><tr><td colspan="6" style="padding:12px;color:#999">Refresh to load upload activity.</td></tr></tbody>
+    </table></div>
+    <p style="color:#777;font-size:11px;margin:10px 0 0">The log starts when this update is deployed; it cannot reconstruct older upload attempts. An attempt left open may mean the browser closed or lost connection before it could report the final result.</p>
+  </section>
   <section id="founderOverviewPanel" style="margin:18px 0;padding:15px;border:1px solid #39312a;border-radius:12px;background:#111">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div><h3 style="color:#ffd27a;margin:0">Platform overview</h3><p style="color:#999;font-size:12px;margin:4px 0 0">Daily and monthly visitor counts plus recorded platform financial totals.</p></div>
@@ -6167,7 +6190,7 @@ async function showAdminTab(tab){
     if(founderPanel)founderPanel.classList.remove("hidden");
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
-    await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents()]);
+    await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents(), loadFounderUploadActivity()]);
     startFounderSecurityNotificationRefresh();
   }
 
@@ -7520,22 +7543,36 @@ async function uploadSong(){
       "uploadButton"
     );
 
+  const uploadStamp=Date.now();
+  const uploadAttemptId=crypto.randomUUID();
+  const uploadStartedAt=new Date().toISOString();
+  let uploadedSongId=null;
+  const uploadDiagnostics={started:performance.now(),stages:[]};
+  const recordUploadTiming=(stage,duration,details={})=>{
+    uploadDiagnostics.stages.push({stage,ms:Math.round(duration),...details});
+    console.info("NileSoniq upload timing:",stage,Math.round(duration),"ms",details);
+  };
+  const persistSongUploadActivity=async(status,errorMessage="")=>{
+    try{
+      const stages=uploadDiagnostics.stages.map(item=>({stage:String(item.stage||"").slice(0,80),ms:Math.max(0,Math.min(3600000,Number(item.ms)||0))}));
+      await fetch("/api/song-upload-activity",{
+        method:"POST",credentials:"same-origin",keepalive:true,
+        headers:{"Content-Type":"application/json","Accept":"application/json"},
+        body:JSON.stringify({attempt_id:uploadAttemptId,status,song_title:String(title||"Untitled").slice(0,160),
+          started_at:uploadStartedAt,duration_ms:status==="started"?null:Math.round(performance.now()-uploadDiagnostics.started),
+          audio_bytes:Number(audioFile?.size||0),artwork_bytes:Number(coverFile?.size||0),song_id:uploadedSongId,
+          stages,error_message:String(errorMessage||"").slice(0,300)})
+      });
+    }catch(logError){console.warn("Upload activity could not be recorded:",logError);}
+  };
+
   uploadButton.disabled = true;
-
-  uploadButton.textContent =
-    "Uploading...";
-
+  uploadButton.textContent = "Uploading...";
 
   try{
-
+    await persistSongUploadActivity("started");
     // Upload audio and artwork at the same time. They are independent objects,
     // so waiting for the audio upload before starting the cover only adds delay.
-    const uploadStamp=Date.now();
-    const uploadDiagnostics={started:performance.now(),stages:[]};
-    const recordUploadTiming=(stage,duration,details={})=>{
-      uploadDiagnostics.stages.push({stage,ms:Math.round(duration),...details});
-      console.info("NileSoniq upload timing:",stage,Math.round(duration),"ms",details);
-    };
     const audioPath=`${currentUser.id}/${uploadStamp}-${safeFileName(audioFile.name)}`;
     const coverPath=`${currentUser.id}/${uploadStamp}-${safeFileName(coverFile.name)}`;
 
@@ -7637,6 +7674,7 @@ async function uploadSong(){
       throw new Error("The server did not confirm that the song record was saved. The upload has not been reported as successful.");
     }
 
+    uploadedSongId=savedSong.id;
     const savedStatus=String(savedSong.review_status || "").toLowerCase();
     if(isSongApproved(savedSong) || savedStatus==="rejected"){
       throw new Error("The song record was returned, but its review status is not pending. Please contact the administrator before retrying.");
@@ -7656,6 +7694,7 @@ async function uploadSong(){
     }
 
     recordUploadTiming("upload_total_until_database_confirmation",performance.now()-uploadDiagnostics.started);
+    await persistSongUploadActivity("success");
     const isNileSoniqOwner=currentUser?.id==="93ed41b3-6165-4588-92ca-c4043af17cf8";
     const timingValue=stage=>uploadDiagnostics.stages.find(item=>item.stage===stage)?.ms;
     const timingLabel=(stage,label)=>{
@@ -7732,6 +7771,8 @@ async function uploadSong(){
 
   }catch(error){
 
+    recordUploadTiming("upload_failed_elapsed",performance.now()-uploadDiagnostics.started);
+    await persistSongUploadActivity("failed",String(error?.message||"Upload failed"));
     console.error(
       "Upload error:",
       error
@@ -14169,6 +14210,44 @@ function renderFounderBusinessAlerts(finance, health, money, number){
     list.innerHTML='<div style="padding:10px 11px;border:1px solid #326447;background:#14231a;color:#c9f1d7;border-radius:8px;font-size:13px">No alert conditions detected in the available recorded data.</div>';
   }
   if(checked)checked.textContent='Last checked: '+new Date().toLocaleString();
+}
+
+let founderUploadActivitySearchTimer=null;
+function scheduleFounderUploadActivitySearch(){
+  if(founderUploadActivitySearchTimer)clearTimeout(founderUploadActivitySearchTimer);
+  founderUploadActivitySearchTimer=setTimeout(()=>loadFounderUploadActivity(),350);
+}
+async function loadFounderUploadActivity(){
+  const rows=document.getElementById('founderUploadActivityRows');
+  const message=document.getElementById('founderUploadActivityMessage');
+  if(!rows)return;
+  if(message)message.textContent='Loading upload activity…';
+  try{
+    const status=document.getElementById('founderUploadStatusFilter')?.value||'all';
+    const q=document.getElementById('founderUploadSearch')?.value||'';
+    const params=new URLSearchParams();
+    if(status!=='all')params.set('status',status);
+    if(q.trim())params.set('q',q.trim());
+    const data=await founderArtistRequest('/api/song-upload-activity?'+params.toString());
+    const items=Array.isArray(data.records)?data.records:[];
+    const count=key=>items.filter(x=>x.status===key).length;
+    const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
+    set('founderUploadSuccessCount',count('success'));set('founderUploadFailedCount',count('failed'));set('founderUploadOpenCount',count('started'));
+    const esc=value=>escapeHtml(String(value??''));
+    const fmtDuration=value=>value!==null&&value!==undefined&&Number.isFinite(Number(value))?(Number(value)/1000).toFixed(1)+'s':'—';
+    rows.innerHTML=items.map(item=>{
+      let stages=[];try{stages=Array.isArray(item.stages_json)?item.stages_json:JSON.parse(item.stages_json||'[]');}catch(_){}
+      const stageText=stages.map(x=>esc(String(x.stage||'').replaceAll('_',' '))+': '+fmtDuration(x.ms)).join('<br>')||'—';
+      const result=item.status==='success'?'SUCCESS':item.status==='failed'?'FAILED':'IN PROGRESS / INTERRUPTED';
+      const color=item.status==='success'?'#62d98b':item.status==='failed'?'#ff7777':'#ffd27a';
+      const errorText=item.error_message?'<div style="color:#ff9999;font-size:11px;margin-top:5px">'+esc(item.error_message)+'</div>':'';
+      return '<tr style="border-top:1px solid #333;vertical-align:top"><td style="padding:9px;white-space:nowrap">'+esc(item.started_at?new Date(item.started_at).toLocaleString():'—')+'</td><td style="padding:9px;max-width:190px;overflow-wrap:anywhere">'+esc(item.song_title||'Untitled')+'</td><td style="padding:9px;max-width:200px;overflow-wrap:anywhere">'+esc(item.uploader_name||item.uploader_email||'Unknown')+'<div style="color:#888;font-size:11px">'+esc(item.uploader_email||'')+' · '+esc(item.account_type||'account')+'</div></td><td style="padding:9px;color:'+color+';font-weight:800">'+result+errorText+'</td><td style="padding:9px;white-space:nowrap">'+fmtDuration(item.duration_ms)+'</td><td style="padding:9px;font-size:11px;color:#bbb;line-height:1.7">'+stageText+'</td></tr>';
+    }).join('')||'<tr><td colspan="6" style="padding:14px;color:#999">No upload attempts match this filter yet.</td></tr>';
+    if(message)message.textContent='Showing '+items.length+' most recent matching attempts. Last refreshed: '+new Date().toLocaleTimeString();
+  }catch(e){
+    if(message)message.textContent='Could not load upload activity: '+(e.message||'Please try again.');
+    rows.innerHTML='<tr><td colspan="6" style="padding:12px;color:#ff9999">Upload activity could not be loaded. Refresh and try again.</td></tr>';
+  }
 }
 
 async function loadFounderOverview(){
