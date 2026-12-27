@@ -8487,9 +8487,29 @@ let weeklyChartRows=[];
 function discoverySongCover(song){
   return song.cover_url ? '<img class="discovery-cover" src="'+escapeAttribute(song.cover_url)+'" alt="" loading="lazy" decoding="async">' : '<div class="discovery-cover" style="display:flex;align-items:center;justify-content:center;color:#ff7900;font-size:25px">♪</div>';
 }
+function stripLegacyWeeklyPlayLabels(){
+  const grid=document.getElementById("weeklyFiveGrid");if(!grid)return;
+  const walker=document.createTreeWalker(grid,NodeFilter.SHOW_TEXT);
+  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+  nodes.forEach(node=>{
+    const cleaned=String(node.nodeValue||"").replace(/\\b\\d+\\s+weekly\\s+plays?\\b/gi,"").replace(/\\s{2,}/g," ").trim();
+    if(cleaned!==node.nodeValue)node.nodeValue=cleaned;
+  });
+  grid.querySelectorAll("span,small,div,p").forEach(el=>{
+    if(!el.children.length&&!el.textContent.trim())el.remove();
+  });
+}
+function watchWeeklyPlayLabels(){
+  const grid=document.getElementById("weeklyFiveGrid");if(!grid||grid.dataset.weeklyLabelGuard==="1")return;
+  grid.dataset.weeklyLabelGuard="1";
+  const clean=()=>stripLegacyWeeklyPlayLabels();
+  clean();
+  new MutationObserver(clean).observe(grid,{childList:true,subtree:true,characterData:true});
+}
 function renderDiscoveryRows(songs,targetId,kind){
   const target=document.getElementById(targetId);if(!target)return;
   if(!songs.length){target.innerHTML='<div class="songs-loading-note">No songs to show here yet. Check back as more music is played and added.</div>';return;}
+  if(kind==="weekly")watchWeeklyPlayLabels();
   target.innerHTML=songs.map((song,index)=>{
     const id=escapeAttribute(song.id);window.__nileSongRegistry[String(song.id)]=song;
     const rank=kind==="year"?String(index+1).padStart(2,"0"):String(index+1).padStart(2,"0");
