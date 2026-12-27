@@ -525,6 +525,17 @@ html.route-pending .page{
   border-color:#444;
 }
 
+/* Compact full catalogue cards: approximately half the previous footprint. */
+#songsPageContainer .song-card{min-height:58px;padding:6px;gap:8px;border-radius:10px}
+#songsPageContainer .cover{width:42px;height:42px;min-width:42px;border-radius:7px}
+#songsPageContainer .cover-placeholder{font-size:19px}
+#songsPageContainer .song-title{font-size:12px;line-height:1.2}
+#songsPageContainer .artist-name{font-size:10px;margin-top:2px}
+#songsPageContainer .song-meta{font-size:9px;gap:8px;margin-top:2px}
+#songsPageContainer .song-card .play-circle{width:42px;min-width:42px;height:32px;min-height:32px;padding:4px;font-size:12px;border-radius:8px}
+#songsPageContainer .song-card .download-btn{min-width:76px;min-height:32px;padding:4px 7px;font-size:10px;border-radius:8px}
+
+
 .song-card.playing{
   border-color:var(--orange);
   background:#1c1510;
@@ -8733,8 +8744,23 @@ function renderSongCards(songs, containerId, emptyTitle, emptyText){
     return;
   }
   const isCharts = containerId === "topChartsContainer";
-  const list = isCharts ? allSongs.slice(0,100) : allSongs.slice(0,500);
   const isAllApprovedSongs = containerId === "songsPageContainer";
+  let list = isCharts ? allSongs.slice(0,100) : allSongs.slice(0,500);
+  // On the full catalogue, rotate boosted and active paid-artist songs through
+  // the list more often without removing or duplicating ordinary songs.
+  if(isAllApprovedSongs){
+    const boosted=list.filter(song=>currentBoostedSongIds.has(String(song.id)));
+    const paid=list.filter(song=>!currentBoostedSongIds.has(String(song.id))&&getNileSongPackage(song)!=="free");
+    const regular=list.filter(song=>!currentBoostedSongIds.has(String(song.id))&&getNileSongPackage(song)==="free");
+    const priority=[...boosted,...paid];
+    const mixed=[];
+    let pi=0,ri=0;
+    while(pi<priority.length||ri<regular.length){
+      for(let slot=0;slot<2&&pi<priority.length;slot++)mixed.push(priority[pi++]);
+      if(ri<regular.length)mixed.push(regular[ri++]);
+    }
+    list=mixed;
+  }
   let visibleSongs;
   let paginationControls = "";
   if(isCharts){
