@@ -3664,7 +3664,7 @@ async function dbRoute(request, env, path, ctx) {
     // This applies even when a caller supplies a custom `select` parameter.
     const publicArtistColumns = new Set([
       "id", "name", "bio", "avatar_url", "location",
-      "total_plays", "verified", "is_premium", "premium_expiry_date", "created_at"
+      "total_plays", "public_song_plays", "verified", "is_premium", "premium_expiry_date", "created_at"
     ]);
 
     if (
@@ -3694,7 +3694,7 @@ async function dbRoute(request, env, path, ctx) {
 
     const effectiveColumns =
       publicArtistRead && columns.includes("*")
-        ? "id, name, bio, avatar_url, location, total_plays, verified, is_premium, premium_expiry_date, created_at"
+        ? "id, name, bio, avatar_url, location, total_plays, (SELECT COALESCE(SUM(COALESCE(s.plays,0)),0) FROM songs s WHERE s.approved=1 AND (s.artist_id=artists.user_id OR s.artist_id=artists.id)) AS public_song_plays, verified, is_premium, premium_expiry_date, created_at"
         : table === "news" && !canViewNewsViews && columns.includes("*")
           ? "id, title, slug, excerpt, content, image_url, published, published_at, author_id, created_at, updated_at"
           : columns.join(",");
