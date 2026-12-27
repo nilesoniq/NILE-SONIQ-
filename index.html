@@ -418,10 +418,6 @@ html.route-pending .page{
 .discovery-song-copy strong,.discovery-song-copy span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .discovery-song-copy strong{font-size:13px}
 .discovery-song-copy span{font-size:11px;color:#999;margin-top:4px}
-.weekly-play-count{width:48px;flex:0 0 48px;text-align:center}
-.weekly-play-count strong,.weekly-play-count span{display:block}
-.weekly-play-count strong{font-size:17px;color:#eee;font-weight:900}
-.weekly-play-count span{font-size:10px;line-height:1.25;color:#999;margin-top:4px}
 .discovery-play{width:40px;height:40px;flex:0 0 40px;border:0;border-radius:50%;background:#ff7900;color:white;font-size:16px}
 .monthly-picks-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .monthly-pick-card{min-width:0;overflow:hidden;border:1px solid #2b2927;border-radius:15px;background:#151311}
@@ -10117,6 +10113,12 @@ async function showPublicSongPage(song){
 /* Keep the No. 1 orange feature heading bold, as in the supplied reference. */
 .weekly-five-banner h2{font-weight:950!important}
 
+
+/* Hard-hide any legacy weekly play counter still present in cached/chart markup. */
+#weeklyFiveGrid .weekly-play-count,
+#weeklyFiveGrid [class*="weekly-play"],
+#weeklyFiveGrid .song-weekly-plays,
+#weeklyFiveGrid .plays-this-week{display:none!important}
 </style>
     <div class="public-song-main">
       <div class="public-song-artwork">${cover}</div>
