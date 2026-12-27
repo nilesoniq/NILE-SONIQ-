@@ -8488,16 +8488,19 @@ function discoverySongCover(song){
 }
 function stripLegacyWeeklyPlayLabels(){
   const grid=document.getElementById("weeklyFiveGrid");if(!grid)return;
-  const normalize=value=>String(value||"").replace(/\\s+/g," ").trim();
-  grid.querySelectorAll("*").forEach(el=>{
-    const label=normalize(el.textContent);
-    if(!/^\\d+\\s*weekly\\s+plays?$/i.test(label))return;
-    const parent=el.parentElement;
-    if(parent&&parent!==grid&&/^\\d+\\s*weekly\\s+plays?$/i.test(normalize(parent.textContent))){
-      parent.remove();
-    }else{
+  const normalize=value=>String(value||"").replace(/\s+/g," ").trim();
+  // Remove the exact count-and-label element, regardless of its class name.
+  Array.from(grid.querySelectorAll("*")).reverse().forEach(el=>{
+    if(!el.isConnected)return;
+    if(/^\d+\s*weekly\s+plays?$/i.test(normalize(el.textContent))){
       el.remove();
     }
+  });
+  // Also remove common wrappers when the number and label are separate spans.
+  Array.from(grid.querySelectorAll("article")).forEach(row=>{
+    Array.from(row.querySelectorAll("*")).reverse().forEach(el=>{
+      if(/^\d+\s*weekly\s+plays?$/i.test(normalize(el.textContent)))el.remove();
+    });
   });
   grid.querySelectorAll('[class*="weekly-play"],[class*="play-count"],[class*="plays-this-week"],[data-label*="weekly play" i]').forEach(el=>el.remove());
 }
