@@ -115,7 +115,8 @@ async function ensureSongAiReviewSchema(env) {
     ["ai_admin_reviewed_at", "TEXT"],
     ["ai_artist_dispute_reason", "TEXT"],
     ["ai_artist_dispute_status", "TEXT NOT NULL DEFAULT 'none'"],
-    ["ai_policy_version", "TEXT NOT NULL DEFAULT 'legacy'"]
+    ["ai_policy_version", "TEXT NOT NULL DEFAULT 'legacy'"],
+    ["approved_at", "TEXT"]
   ];
   const info = await env.DB.prepare("PRAGMA table_info(songs)").all();
   const existing = new Set((info.results || []).map(row => String(row.name)));
@@ -129,6 +130,13 @@ async function ensureSongAiReviewSchema(env) {
       if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
     }
   }
+  // Backfill historical approved songs once so the New Releases list has
+  // a stable timestamp even for approvals made before this column existed.
+  await env.DB.prepare(`
+    UPDATE songs
+    SET approved_at = COALESCE(NULLIF(created_at, ''), NULLIF(release_date, ''), datetime('now'))
+    WHERE approved = 1 AND (approved_at IS NULL OR approved_at = '')
+  `).run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS song_ai_review_events (
     id TEXT PRIMARY KEY, song_id TEXT NOT NULL, actor_user_id TEXT,
     actor_role TEXT NOT NULL, event_type TEXT NOT NULL, event_json TEXT,
@@ -5960,11 +5968,13 @@ async function adminRoute(request, env, path) {
       // merely because the artist has since filled the rest of the allowance.
       await env.DB.prepare(`
         UPDATE songs
-        SET approved = ?, review_status = ?
+        SET approved = ?, review_status = ?,
+            approved_at = CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END
         WHERE id = ?
       `).bind(
         status === "approved" ? 1 : 0,
         status,
+        status === "approved" ? 1 : 0,
         songId
       ).run();
       const songDetails = await env.DB.prepare("SELECT title,artist_id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
