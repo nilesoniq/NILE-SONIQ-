@@ -2720,6 +2720,37 @@ html.route-pending .page {
 }
 </style>
 
+
+<style>
+/* NILESONIQ MOBILE SCROLL STABILITY
+   Reduce expensive compositing during touch scrolling without changing layout or content. */
+@media (hover: none), (pointer: coarse) {
+  html {
+    scroll-behavior: auto !important;
+    background-color: #101010;
+  }
+  body {
+    background-color: #101010;
+  }
+  .player {
+    background: #111 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .nile-assistant-launcher {
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  header {
+    background: #0a0a0a !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+</style>
+
 </head>
 
 <body>
