@@ -2992,6 +2992,14 @@ footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
 }
 
 
+/* Weekly Five: keep rank, artwork, song details and play button only. */
+#weeklyFiveSection #weeklyFiveGrid .weekly-five-row > :not(:first-child):not(:nth-child(2)):not(:nth-child(3)):not(:last-child){
+  display:none!important;
+}
+#weeklyFiveSection #weeklyFiveGrid .weekly-five-row{
+  display:flex!important;
+}
+
 /* Remove legacy weekly play-count labels from the Songs tab list. */
 #weeklyFiveSection #weeklyFiveGrid .weekly-play-count,
 #weeklyFiveSection #weeklyFiveGrid [class*="weekly-play"],
