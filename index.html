@@ -8234,10 +8234,10 @@ async function loadNewReleases(){
     if (fallback.length) {
       newReleaseSongs = fallback.slice().sort((a, b) => {
         const stamp = song => {
-          const raw = song.release_date || song.created_at || song.updated_at || "";
+          const raw = song.approved_at || song.created_at || song.updated_at || "";
           if (!raw) return 0;
-          const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(raw)) ? String(raw) + "T00:00:00Z" : String(raw);
-          const parsed = Date.parse(normalized);
+          const normalized = String(raw).replace(" ", "T");
+          const parsed = Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(normalized) ? normalized + "Z" : normalized);
           return Number.isFinite(parsed) ? parsed : 0;
         };
         return stamp(b) - stamp(a);
