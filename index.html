@@ -10057,7 +10057,36 @@ async function showPublicSongPage(song){
       .public-song-meta span{padding:7px 10px;background:#202020;border:1px solid #333;border-radius:9px;color:#ccc;font-size:13px}
       .public-song-lyrics{margin-top:22px;padding:16px;background:#151515;border:1px solid #303030;border-radius:12px}
       .public-song-lyrics h2{font-size:19px;margin:0 0 10px}.public-song-lyrics p{white-space:pre-wrap;line-height:1.75;color:#ccc}
-    </style>
+    
+/* Consistent editorial typography across the Songs tab.
+   Keep section 01 (Trending this week) bold on its orange panel. */
+.songs-discovery-container .songs-intro h1,
+.songs-discovery-container .songs-editorial-heading h2,
+.songs-discovery-container .year-highlights-heading h2,
+.songs-discovery-container .catalogue-heading-row h2{
+  font-size:clamp(48px,8vw,62px)!important;
+  font-weight:400!important;
+  letter-spacing:-3.2px!important;
+  line-height:1.02!important;
+}
+.songs-discovery-container .songs-intro h1{max-width:760px}
+.songs-discovery-container .songs-intro h1>span{color:#f4f2ef}
+.songs-discovery-container .songs-intro h1 em{font-style:normal;color:#ff6b00}
+.songs-discovery-container .songs-editorial-heading h2,
+.songs-discovery-container .catalogue-heading-row h2{color:#f4f2ef}
+.songs-discovery-container .year-highlights-heading h2 span{color:#ff6b00}
+@media(max-width:600px){
+  .songs-discovery-container .songs-intro h1,
+  .songs-discovery-container .songs-editorial-heading h2,
+  .songs-discovery-container .year-highlights-heading h2,
+  .songs-discovery-container .catalogue-heading-row h2{
+    font-size:clamp(43px,11vw,56px)!important;
+    letter-spacing:-2.8px!important;
+    line-height:1.03!important;
+  }
+}
+
+</style>
     <div class="public-song-main">
       <div class="public-song-artwork">${cover}</div>
       <div class="public-song-details">
