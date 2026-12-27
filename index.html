@@ -10881,8 +10881,10 @@ async function loadArtists(){
     const rankedArtists = artists.map(artist => ({
       ...artist,
       __artistPlays:
-        playsByArtistId[String(artist.user_id || artist.id)] ||
-        playsByName[normalizeSearchText(artist.name || "")] || 0
+        Number.isFinite(Number(artist.public_song_plays))
+          ? Number(artist.public_song_plays)
+          : (playsByArtistId[String(artist.user_id || artist.id)] ||
+             playsByName[normalizeSearchText(artist.name || "")] || 0)
     })).sort((a, b) =>
       Number(b.__artistPlays || 0) - Number(a.__artistPlays || 0) ||
       String(a.name || "").localeCompare(String(b.name || ""))
