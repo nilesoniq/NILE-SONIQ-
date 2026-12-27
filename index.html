@@ -3365,7 +3365,7 @@ class="artist-grid"></div>
 
   <section id="yearHighlightsSection" class="songs-editorial-section year-highlights-section">
     <div class="songs-section-kicker">03 / YEAR HIGHLIGHTS</div>
-    <div class="songs-editorial-heading"><div><h2>The sound of 2026.</h2><p>Year highlights, selected by total catalogue plays. Not a measured yearly chart.</p></div><span class="songs-section-mark">TOP 03</span></div>
+    <div class="songs-editorial-heading"><div><h2 id="yearHighlightsTitle">The sound of this year.</h2><p id="yearHighlightsDescription">Five standout tracks, ranked by total catalogue plays.</p></div><span class="songs-section-mark">TOP 05</span></div>
     <div id="yearHighlightsGrid" class="year-highlights-list"><div class="songs-loading-note">Loading highlights…</div></div>
   </section>
 
@@ -8451,7 +8451,12 @@ function renderMonthlyPicks(){
   }).join("");
 }
 function renderYearHighlights(){
-  const top=(currentSongs||[]).slice().sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,3);
+  const currentYear=new Date().getFullYear();
+  const title=document.getElementById("yearHighlightsTitle");
+  const description=document.getElementById("yearHighlightsDescription");
+  if(title)title.textContent="The sound of "+currentYear+".";
+  if(description)description.textContent="Five standout tracks, ranked by total catalogue plays.";
+  const top=(currentSongs||[]).slice().sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,5);
   renderDiscoveryRows(top,"yearHighlightsGrid","year");
 }
 function catalogueGenre(song){return String(song.genre||song.category||song.music_genre||"Other").trim()||"Other";}
