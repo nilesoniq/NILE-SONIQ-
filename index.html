@@ -6414,7 +6414,16 @@ async function showPage(page, updateUrl=true){
   });
 
   document.getElementById("mainNav").classList.remove("open");
-  window.scrollTo({top:0,behavior:"smooth"});
+  window.scrollTo({top:0,behavior:"instant"});
+  // Re-apply the top position after the destination page becomes visible.
+  // This prevents the Songs page from reopening halfway down its content.
+  if(page === "songs"){
+    requestAnimationFrame(()=>{
+      window.scrollTo({top:0,behavior:"instant"});
+      document.documentElement.scrollTop=0;
+      document.body.scrollTop=0;
+    });
+  }
 
   if(page === "about"){
     const modal=document.getElementById("sitePolicyModal");
