@@ -7,8 +7,6 @@ compatibility_date = "2026-10-05"
 workers_dev = false
 usage_model = "standard"
 
-[vars]
-NILESONIQ_AI_DETECTOR_URL = "https://nilesoniq-ai-detector-build.nilesoniq.workers.dev"
 
 routes = [
   # Existing API routes (preserved from the connected Cloudflare account)
@@ -35,6 +33,9 @@ routes = [
   { pattern = "www.nilesoniq.com/song/*", zone_name = "nilesoniq.com" },
   { pattern = "www.nilesoniq.com/sitemap.xml", zone_name = "nilesoniq.com" }
 ]
+
+[vars]
+NILESONIQ_AI_DETECTOR_URL = "https://nilesoniq-ai-detector-build.nilesoniq.workers.dev"
 
 [[d1_databases]]
 binding = "DB"
