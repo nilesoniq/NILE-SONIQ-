@@ -6817,8 +6817,9 @@ async function publicTopChartsRoute(request, env) {
     if (Number.isFinite(previousRank)) {
       movement = index+1 < previousRank ? "rising" : index+1 > previousRank ? "dropping" : "steady";
     }
-    return {...song, plays_7d:Number(song.plays_7d||0), downloads_7d:Number(song.downloads_7d||0),
-      performance_7d:Number(song.performance_7d||0), chart_rank:index+1, previous_rank:previousRank||null, chart_movement:movement};
+    // Keep weekly activity fields private to ranking/snapshot calculations; the public page only needs song data and chart position.
+    const {plays_7d,downloads_7d,performance_7d,...publicSong}=song;
+    return {...publicSong, chart_rank:index+1, previous_rank:previousRank||null, chart_movement:movement};
   });
   return json({data,error:null});
 }
