@@ -433,7 +433,19 @@ html.route-pending .page{
 .monthly-pick-copy strong,.monthly-pick-copy span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .monthly-pick-copy strong{font-size:13px}
 .monthly-pick-copy span{font-size:11px;color:#999;margin-top:4px}
-.year-highlights-section{background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) 1px,transparent 1px,transparent 13px);margin:0 -10px;padding:34px 10px 38px}
+.year-highlights-section{background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) 1px,transparent 1px,transparent 13px);margin:0 0 16px;padding:44px 44px 42px;border:1px solid #302b26}
+.year-highlights-heading{display:block;margin:0 0 42px}
+.year-highlights-heading h2{font-size:clamp(48px,8vw,62px);font-weight:400;letter-spacing:-3.2px;line-height:1.02;margin:0;color:#f4f2ef}
+.year-highlights-heading h2 span{color:#ff6b00}
+.year-highlights-heading p{color:#999;font-size:15px;line-height:1.8;max-width:560px;margin:38px 0 0}
+.year-highlights-list{display:grid;gap:0}
+.year-highlights-list .year-highlight-row{display:flex;align-items:center;gap:16px;padding:20px 0;border:0;border-bottom:1px solid #302b27;border-radius:0;background:transparent;min-width:0}
+.year-highlights-list .year-highlight-row:last-child{border-bottom:0}
+.year-highlights-list .year-highlight-rank{width:40px;flex:0 0 40px;font-size:22px}
+.year-highlights-list .discovery-cover{width:84px;height:74px;flex:0 0 84px;border-radius:0}
+.year-highlights-list .discovery-song-copy strong{font-size:22px;font-weight:500}
+.year-highlights-list .discovery-song-copy span{font-size:14px;color:#999;margin-top:10px}
+.year-highlights-list .discovery-play{width:54px;height:54px;flex:0 0 54px}
 .full-catalogue-section{padding:42px 0 20px;scroll-margin-top:90px}
 .catalogue-heading-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:23px}
 .catalogue-heading-row h2{font-size:clamp(26px,5vw,36px);font-weight:500;letter-spacing:-1.2px}
@@ -471,6 +483,16 @@ html.route-pending .page{
  .songs-intro p{font-size:14px;line-height:1.55;margin:39px 0 30px}
  .songs-intro-meta>span{font-size:9px}
  .songs-intro-meta a{font-size:11px}
+ .year-highlights-section{margin:0 0 16px;padding:44px 44px 42px}
+ .year-highlights-heading{margin-bottom:42px}
+ .year-highlights-heading h2{font-size:clamp(48px,8vw,62px);letter-spacing:-3.2px;line-height:1.02}
+ .year-highlights-heading p{font-size:15px;line-height:1.8;margin-top:38px}
+ .year-highlights-list .year-highlight-row{gap:12px;padding:20px 0}
+ .year-highlights-list .year-highlight-rank{width:40px;flex-basis:40px;font-size:22px}
+ .year-highlights-list .discovery-cover{width:84px;height:74px;flex-basis:84px}
+ .year-highlights-list .discovery-song-copy strong{font-size:22px}
+ .year-highlights-list .discovery-song-copy span{font-size:14px;margin-top:10px}
+ .year-highlights-list .discovery-play{width:54px;height:54px;flex-basis:54px}
  .weekly-five-section{margin-bottom:30px;border-radius:16px}
  .weekly-five-banner{min-height:345px;padding:48px 46px 36px}
  .weekly-banner-kicker{margin-bottom:39px;font-size:10px}
@@ -3399,8 +3421,8 @@ class="artist-grid"></div>
   </section>
 
   <section id="yearHighlightsSection" class="songs-editorial-section year-highlights-section">
-    <div class="songs-section-kicker">03 / YEAR HIGHLIGHTS</div>
-    <div class="songs-editorial-heading"><div><h2 id="yearHighlightsTitle">The sound of this year.</h2><p id="yearHighlightsDescription">Five standout tracks, ranked by total catalogue plays.</p></div><span class="songs-section-mark">TOP 05</span></div>
+    <div class="songs-section-kicker">03 / THE BIGGER PICTURE</div>
+    <div class="year-highlights-heading"><h2 id="yearHighlightsTitle">The sound<br>of <span>2026.</span></h2><p id="yearHighlightsDescription">Year highlights, selected by total catalogue plays. Not a measured yearly chart.</p></div>
     <div id="yearHighlightsGrid" class="year-highlights-list"><div class="songs-loading-note">Loading highlights…</div></div>
   </section>
 
@@ -8490,8 +8512,8 @@ function renderYearHighlights(){
   const currentYear=new Date().getFullYear();
   const title=document.getElementById("yearHighlightsTitle");
   const description=document.getElementById("yearHighlightsDescription");
-  if(title)title.textContent="The sound of "+currentYear+".";
-  if(description)description.textContent="Five standout tracks, ranked by total catalogue plays.";
+  if(title)title.innerHTML="The sound<br>of <span>"+currentYear+".</span>";
+  if(description)description.textContent="Year highlights, selected by total catalogue plays. Not a measured yearly chart.";
   const top=(currentSongs||[]).slice().sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,5);
   renderDiscoveryRows(top,"yearHighlightsGrid","year");
 }
