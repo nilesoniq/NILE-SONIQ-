@@ -5091,7 +5091,28 @@ const storageAdapter={from(bucket){return {
     const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}${diagnosticAttemptId?"&attempt_id="+encodeURIComponent(diagnosticAttemptId):""}`;
     const headers={"Content-Type":options.contentType||uploadFile.type||"application/octet-stream"};
     let attempt=0;
-    const maxAttempts=2;
+    const maxAttempts=4;
+    // Retry short network interruptions quietly. If the phone reports itself
+    // offline, give its connection a brief chance to return before retrying.
+    // No retry/interruption status is displayed to the artist.
+    const waitBeforeRetry=async retryNumber=>{
+      if(navigator.onLine===false){
+        await new Promise(resolve=>{
+          let settled=false;
+          const finish=()=>{
+            if(settled)return;
+            settled=true;
+            window.removeEventListener("online",finish);
+            clearTimeout(offlineWait);
+            resolve();
+          };
+          const offlineWait=setTimeout(finish,15000);
+          window.addEventListener("online",finish,{once:true});
+        });
+      }
+      const delay=Math.min(1500*Math.pow(2,Math.max(0,retryNumber-1)),6000);
+      await new Promise(resolve=>setTimeout(resolve,delay));
+    };
     // Large songs on mobile connections can legitimately take several minutes.
     // Do not abort them after 60 seconds and restart the entire upload.
     const timeoutMs=bucket==="audio"?30*60*1000:8*60*1000;
@@ -5107,7 +5128,7 @@ const storageAdapter={from(bucket){return {
         res=await fetch(uploadUrl,{method:"POST",credentials:"include",headers,body:uploadFile,signal:controller.signal});
         responseText=await res.text();
         try{j=responseText ? JSON.parse(responseText) : null;}catch(parseError){j=null;}
-        if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,{bytes:uploadFile.size,status:res.status,bucket});
+        if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,{bytes:uploadFile.size,status:res.status,bucket,attempt});
       }catch(fetchError){
         const browserDiagnostic={bytes:uploadFile.size,bucket,status:"network-error",attempt,
           error_name:String(fetchError?.name||"UnknownError").slice(0,80),
@@ -5123,7 +5144,7 @@ const storageAdapter={from(bucket){return {
           return {data:null,error:reported};
         }
         if(typeof options.onRetry==="function") options.onRetry(attempt,fetchError);
-        await new Promise(resolve=>setTimeout(resolve,2000));
+        await waitBeforeRetry(attempt);
         continue;
       }
       clearTimeout(timeout);
@@ -5131,7 +5152,7 @@ const storageAdapter={from(bucket){return {
       if(temporary){
         if(attempt>=maxAttempts) return {data:null,error:new Error(`Storage service could not complete the upload (HTTP ${res.status}). Please try again shortly.`)};
         if(typeof options.onRetry==="function") options.onRetry(attempt,new Error(`Temporary storage response (${res.status})`));
-        await new Promise(resolve=>setTimeout(resolve,2000));
+        await waitBeforeRetry(attempt);
         continue;
       }
       if(!res.ok) return {data:null,error:new Error(j?.error || j?.message || `Storage upload failed (${res.status})`)};
