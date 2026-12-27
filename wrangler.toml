@@ -7,6 +7,9 @@ compatibility_date = "2026-10-05"
 workers_dev = false
 usage_model = "standard"
 
+[vars]
+NILESONIQ_AI_DETECTOR_URL = "https://nilesoniq-ai-detector-build.nilesoniq.workers.dev"
+
 routes = [
   # Existing API routes (preserved from the connected Cloudflare account)
   { pattern = "www.nilesoniq.com/api/*", zone_name = "nilesoniq.com" },
@@ -46,4 +49,5 @@ bucket_name = "nilesoniq-media"
 # PESAJET_API_KEY
 # PESAJET_WEBHOOK_SECRET
 # RESEND_API_KEY
+# NILESONIQ_AI_DETECTOR_TOKEN
 # Do not put secret values in this file.
