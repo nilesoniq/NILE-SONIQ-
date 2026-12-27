@@ -2995,8 +2995,8 @@ footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
 /* Remove legacy weekly play-count labels from the Songs tab list. */
 #weeklyFiveSection #weeklyFiveGrid .weekly-play-count,
 #weeklyFiveSection #weeklyFiveGrid [class*="weekly-play"],
-#weeklyFiveSection #weeklyFiveGrid .song-weekly-plays,
-#weeklyFiveSection #weeklyFiveGrid .plays-this-week,
+#weeklyFiveSection #weeklyFiveGrid [class*="play-count"],
+#weeklyFiveSection #weeklyFiveGrid [class*="plays-this-week"],
 #weeklyFiveSection #weeklyFiveGrid [data-label*="weekly play" i]{display:none!important}
 </style>
 
@@ -8488,15 +8488,18 @@ function discoverySongCover(song){
 }
 function stripLegacyWeeklyPlayLabels(){
   const grid=document.getElementById("weeklyFiveGrid");if(!grid)return;
-  const walker=document.createTreeWalker(grid,NodeFilter.SHOW_TEXT);
-  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
-  nodes.forEach(node=>{
-    const cleaned=String(node.nodeValue||"").replace(/\\b\\d+\\s+weekly\\s+plays?\\b/gi,"").replace(/\\s{2,}/g," ").trim();
-    if(cleaned!==node.nodeValue)node.nodeValue=cleaned;
+  const normalize=value=>String(value||"").replace(/\\s+/g," ").trim();
+  grid.querySelectorAll("*").forEach(el=>{
+    const label=normalize(el.textContent);
+    if(!/^\\d+\\s*weekly\\s+plays?$/i.test(label))return;
+    const parent=el.parentElement;
+    if(parent&&parent!==grid&&/^\\d+\\s*weekly\\s+plays?$/i.test(normalize(parent.textContent))){
+      parent.remove();
+    }else{
+      el.remove();
+    }
   });
-  grid.querySelectorAll("span,small,div,p").forEach(el=>{
-    if(!el.children.length&&!el.textContent.trim())el.remove();
-  });
+  grid.querySelectorAll('[class*="weekly-play"],[class*="play-count"],[class*="plays-this-week"],[data-label*="weekly play" i]').forEach(el=>el.remove());
 }
 function watchWeeklyPlayLabels(){
   const grid=document.getElementById("weeklyFiveGrid");if(!grid||grid.dataset.weeklyLabelGuard==="1")return;
