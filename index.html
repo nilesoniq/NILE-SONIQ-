@@ -5087,7 +5087,8 @@ const storageAdapter={from(bucket){return {
         if(typeof options.onTiming==="function") options.onTiming("watermark",performance.now()-watermarkStarted,{bytes:uploadFile.size,watermarked:false});
       }
     }
-    const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`;
+    const diagnosticAttemptId=String(options.attemptId||"").trim();
+    const uploadUrl=`/api/storage/upload?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}${diagnosticAttemptId?"&attempt_id="+encodeURIComponent(diagnosticAttemptId):""}`;
     const headers={"Content-Type":options.contentType||uploadFile.type||"application/octet-stream"};
     let attempt=0;
     const maxAttempts=2;
@@ -5108,11 +5109,18 @@ const storageAdapter={from(bucket){return {
         try{j=responseText ? JSON.parse(responseText) : null;}catch(parseError){j=null;}
         if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,{bytes:uploadFile.size,status:res.status,bucket});
       }catch(fetchError){
-        if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,{bytes:uploadFile.size,status:"network-error",bucket});
+        const browserDiagnostic={bytes:uploadFile.size,bucket,status:"network-error",attempt,
+          error_name:String(fetchError?.name||"UnknownError").slice(0,80),
+          error_message:String(fetchError?.message||fetchError||"Unknown fetch failure").slice(0,240),
+          aborted:fetchError?.name==="AbortError",online:navigator.onLine,
+          elapsed_ms:Math.round(performance.now()-transferStarted)};
+        if(typeof options.onTiming==="function") options.onTiming("transfer",performance.now()-transferStarted,browserDiagnostic);
         clearTimeout(timeout);
         if(attempt>=maxAttempts){
           const reason=fetchError?.name==="AbortError"?"The upload took too long to complete. Please try again on a steadier connection.":"The upload connection failed. Please check your connection and try again.";
-          return {data:null,error:new Error(reason)};
+          const reported=new Error(reason);
+          reported.uploadDiagnostic=browserDiagnostic;
+          return {data:null,error:reported};
         }
         if(typeof options.onRetry==="function") options.onRetry(attempt,fetchError);
         await new Promise(resolve=>setTimeout(resolve,2000));
@@ -7549,8 +7557,14 @@ async function uploadSong(){
   let uploadedSongId=null;
   const uploadDiagnostics={started:performance.now(),stages:[]};
   const recordUploadTiming=(stage,duration,details={})=>{
-    uploadDiagnostics.stages.push({stage,ms:Math.round(duration),...details});
-    console.info("NileSoniq upload timing:",stage,Math.round(duration),"ms",details);
+    const safeDetails={};
+    for(const [key,value] of Object.entries(details||{})){
+      if(["bytes","status","bucket","attempt","error_name","error_message","aborted","online","elapsed_ms","http_status","worker_ms","r2_ms","body_read_ms","outcome"].includes(key)){
+        safeDetails[key]=typeof value==="string"?value.slice(0,240):value;
+      }
+    }
+    uploadDiagnostics.stages.push({stage,ms:Math.round(duration),...safeDetails});
+    console.info("NileSoniq upload timing:",stage,Math.round(duration),"ms",safeDetails);
   };
   const persistSongUploadActivity=async(status,errorMessage="")=>{
     try{
@@ -7581,6 +7595,7 @@ async function uploadSong(){
         cacheControl:"3600",
         upsert:false,
         contentType:audioFile.type||undefined,
+        attemptId:uploadAttemptId,
         onRetry:(attempt,error)=>{
           uploadButton.textContent="Uploading...";
           console.warn("Audio upload retry",attempt,error);
@@ -7600,7 +7615,10 @@ async function uploadSong(){
     ]);
     recordUploadTiming("parallel_file_uploads_total",performance.now()-uploadDiagnostics.started,{audioBytes:audioFile.size,coverBytes:coverFile.size});
 
-    if(audioResult.error) throw audioResult.error;
+    if(audioResult.error){
+      if(audioResult.error.uploadDiagnostic) recordUploadTiming("audio_browser_failure_diagnostic",0,audioResult.error.uploadDiagnostic);
+      throw audioResult.error;
+    }
     if(coverResult.error) throw coverResult.error;
 
     const {data:audioPublic}=sb.storage.from("audio").getPublicUrl(audioPath);
