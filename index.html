@@ -8492,7 +8492,7 @@ function discoverySongCover(song){
 }
 function stripLegacyWeeklyPlayLabels(){
   const grid=document.getElementById("weeklyFiveGrid");if(!grid)return;
-  const isWeeklyCount=value=>/^\\s*\\d+\\s*weekly\\s+plays?\\s*$/i.test(String(value||"").replace(/\\s+/g," "));
+  const isWeeklyCount=value=>/^\s*\d+\s*weekly\s+plays?\s*$/i.test(String(value||"").replace(/\s+/g," ").trim());
   grid.querySelectorAll(".weekly-five-row").forEach(row=>{
     Array.from(row.children).forEach((child,index)=>{
       if(index>=3&&!child.matches("button"))child.remove();
