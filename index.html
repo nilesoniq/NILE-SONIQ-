@@ -2992,20 +2992,16 @@ footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
 }
 
 
-/* Weekly Five: keep rank, artwork, song details and play button only. */
-#weeklyFiveSection #weeklyFiveGrid .weekly-five-row > :not(:first-child):not(:nth-child(2)):not(:nth-child(3)):not(:last-child){
+/* Weekly Five: only rank, artwork, song details and play button may show. */
+#weeklyFiveSection #weeklyFiveGrid .weekly-five-row > :nth-child(n+4):not(button){
   display:none!important;
+}
+#weeklyFiveSection #weeklyFiveGrid .weekly-five-row > button{
+  display:flex!important;
 }
 #weeklyFiveSection #weeklyFiveGrid .weekly-five-row{
   display:flex!important;
 }
-
-/* Remove legacy weekly play-count labels from the Songs tab list. */
-#weeklyFiveSection #weeklyFiveGrid .weekly-play-count,
-#weeklyFiveSection #weeklyFiveGrid [class*="weekly-play"],
-#weeklyFiveSection #weeklyFiveGrid [class*="play-count"],
-#weeklyFiveSection #weeklyFiveGrid [class*="plays-this-week"],
-#weeklyFiveSection #weeklyFiveGrid [data-label*="weekly play" i]{display:none!important}
 </style>
 
 <!-- Google AdSense -->
@@ -8496,21 +8492,15 @@ function discoverySongCover(song){
 }
 function stripLegacyWeeklyPlayLabels(){
   const grid=document.getElementById("weeklyFiveGrid");if(!grid)return;
-  const normalize=value=>String(value||"").replace(/\s+/g," ").trim();
-  // Remove the exact count-and-label element, regardless of its class name.
-  Array.from(grid.querySelectorAll("*")).reverse().forEach(el=>{
-    if(!el.isConnected)return;
-    if(/^\d+\s*weekly\s+plays?$/i.test(normalize(el.textContent))){
-      el.remove();
-    }
-  });
-  // Also remove common wrappers when the number and label are separate spans.
-  Array.from(grid.querySelectorAll("article")).forEach(row=>{
-    Array.from(row.querySelectorAll("*")).reverse().forEach(el=>{
-      if(/^\d+\s*weekly\s+plays?$/i.test(normalize(el.textContent)))el.remove();
+  const isWeeklyCount=value=>/^\\s*\\d+\\s*weekly\\s+plays?\\s*$/i.test(String(value||"").replace(/\\s+/g," "));
+  grid.querySelectorAll(".weekly-five-row").forEach(row=>{
+    Array.from(row.children).forEach((child,index)=>{
+      if(index>=3&&!child.matches("button"))child.remove();
+    });
+    Array.from(row.querySelectorAll("span,small,div,p,strong,b")).reverse().forEach(el=>{
+      if(el!==row&&!el.matches(".discovery-song-copy")&&isWeeklyCount(el.textContent))el.remove();
     });
   });
-  grid.querySelectorAll('[class*="weekly-play"],[class*="play-count"],[class*="plays-this-week"],[data-label*="weekly play" i]').forEach(el=>el.remove());
 }
 function watchWeeklyPlayLabels(){
   const grid=document.getElementById("weeklyFiveGrid");if(!grid||grid.dataset.weeklyLabelGuard==="1")return;
