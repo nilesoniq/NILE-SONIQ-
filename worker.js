@@ -6983,25 +6983,55 @@ async function storageRoute(request, env, path) {
     const contentLength = Number(request.headers.get("Content-Length") || 0);
     const maxBytes = bucket === "audio" ? 50*1024*1024 : bucket === "covers" ? 5*1024*1024 : 5*1024*1024;
     if (contentLength > maxBytes) return error(`${bucket === "audio" ? "Audio" : "Image"} file exceeds the ${Math.floor(maxBytes/1024/1024)} MB limit.`,413);
-    const bytes = await request.arrayBuffer();
+    const attemptId = String(new URL(request.url).searchParams.get("attempt_id") || "").slice(0,100);
+    const diagnosticStarted = Date.now();
+    const bodyStarted = Date.now();
+    let bytes;
+    try {
+      bytes = await request.arrayBuffer();
+    } catch (bodyError) {
+      console.error("NileSoniq storage upload body-read failure", {
+        attempt_id: attemptId || null, bucket, object_path: objectPath,
+        content_length: contentLength || null, elapsed_ms: Date.now() - diagnosticStarted,
+        error_name: String(bodyError?.name || "Error"),
+        error_message: String(bodyError?.message || bodyError).slice(0,240)
+      });
+      return error("The upload connection was interrupted while receiving the file. Please try again.", 408);
+    }
+    const bodyReadMs = Date.now() - bodyStarted;
     if (!bytes.byteLength || bytes.byteLength > maxBytes) return error(`${bucket === "audio" ? "Audio" : "Image"} file must be between 1 byte and ${Math.floor(maxBytes/1024/1024)} MB.`,413);
 
-    await env.MEDIA_BUCKET.put(
-      `${bucket}/${objectPath}`,
-      bytes,
-      {
-        httpMetadata: {
-          contentType:
-            request.headers.get("Content-Type") ||
-            "application/octet-stream"
+    const r2Started = Date.now();
+    try {
+      await env.MEDIA_BUCKET.put(
+        `${bucket}/${objectPath}`,
+        bytes,
+        {
+          httpMetadata: {
+            contentType:
+              request.headers.get("Content-Type") ||
+              "application/octet-stream"
+          }
         }
-      }
-    );
-
-    return json({
-      data: { path: objectPath },
-      error: null
+      );
+    } catch (storageError) {
+      console.error("NileSoniq storage upload R2 failure", {
+        attempt_id: attemptId || null, bucket, object_path: objectPath,
+        bytes: bytes.byteLength, body_read_ms: bodyReadMs,
+        r2_ms: Date.now() - r2Started, total_ms: Date.now() - diagnosticStarted,
+        error_name: String(storageError?.name || "Error"),
+        error_message: String(storageError?.message || storageError).slice(0,240)
+      });
+      return error("The storage service could not save this file. Please try again shortly.", 503);
+    }
+    const r2Ms = Date.now() - r2Started;
+    console.info("NileSoniq storage upload completed", {
+      attempt_id: attemptId || null, bucket, object_path: objectPath,
+      bytes: bytes.byteLength, body_read_ms: bodyReadMs, r2_ms: r2Ms,
+      total_ms: Date.now() - diagnosticStarted, outcome: "success"
     });
+
+    return json({data:{path:objectPath},error:null});
   }
 
   return error("Method not allowed", 405);
