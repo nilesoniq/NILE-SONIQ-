@@ -2991,6 +2991,13 @@ footer.nile-footer .nile-footer-column button:hover{color:#ff6a00;}
   box-shadow:0 0 0 2px rgba(255,138,43,.35);
 }
 
+
+/* Remove legacy weekly play-count labels from the Songs tab list. */
+#weeklyFiveSection #weeklyFiveGrid .weekly-play-count,
+#weeklyFiveSection #weeklyFiveGrid [class*="weekly-play"],
+#weeklyFiveSection #weeklyFiveGrid .song-weekly-plays,
+#weeklyFiveSection #weeklyFiveGrid .plays-this-week,
+#weeklyFiveSection #weeklyFiveGrid [data-label*="weekly play" i]{display:none!important}
 </style>
 
 <!-- Google AdSense -->
@@ -10113,12 +10120,6 @@ async function showPublicSongPage(song){
 /* Keep the No. 1 orange feature heading bold, as in the supplied reference. */
 .weekly-five-banner h2{font-weight:950!important}
 
-
-/* Hard-hide any legacy weekly play counter still present in cached/chart markup. */
-#weeklyFiveGrid .weekly-play-count,
-#weeklyFiveGrid [class*="weekly-play"],
-#weeklyFiveGrid .song-weekly-plays,
-#weeklyFiveGrid .plays-this-week{display:none!important}
 </style>
     <div class="public-song-main">
       <div class="public-song-artwork">${cover}</div>
