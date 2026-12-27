@@ -389,13 +389,17 @@ html.route-pending .page{
 
 /* SONGS TAB — editorial discovery and full catalogue */
 .songs-discovery-container{max-width:1040px;padding-bottom:44px}
-.songs-intro{padding:54px 0 42px;border-bottom:1px solid #292521;background:radial-gradient(ellipse at 85% 35%,rgba(255,106,0,.12),transparent 42%)}
-.songs-eyebrow,.songs-section-kicker{display:block;color:#f07832;font-size:10px;font-weight:900;letter-spacing:.24em;margin-bottom:13px}
-.songs-intro h1{font-size:clamp(38px,8vw,68px);line-height:1.02;letter-spacing:-2.8px;max-width:700px;font-weight:800}
-.songs-intro h1 em{font-style:normal;color:#ff7a1a}
-.songs-intro p{color:#aaa;font-size:15px;max-width:510px;margin:15px 0 22px}
-.songs-intro-button{border:1px solid #ff7a1a;border-radius:999px;background:#ff7900;color:white;padding:11px 17px;font-weight:800}
-.songs-intro-button span{margin-left:12px}
+.songs-intro{padding:76px 0 62px;border:0;background:none}
+.songs-eyebrow,.songs-section-kicker{display:block;color:#e99a70;font-size:11px;font-weight:900;letter-spacing:.25em;margin-bottom:45px}
+.songs-intro h1{font-size:clamp(48px,10.2vw,78px);line-height:.99;letter-spacing:-3.6px;max-width:760px;font-weight:900;margin:0}
+.songs-intro h1>span{color:#f7f6f4}
+.songs-intro h1 em{font-style:normal;color:#ff6500}
+.songs-intro p{color:#aaa;font-size:15px;max-width:650px;margin:39px 0 30px}
+.songs-intro-meta{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.songs-intro-meta>span{font-size:10px;font-weight:900;letter-spacing:.18em;color:#85817e}
+.songs-intro-meta a{color:#efa77f;text-decoration:none;font-size:12px;font-weight:800}
+.songs-intro-meta a b{font-size:24px;line-height:0;vertical-align:-2px;margin-left:8px}
+
 .songs-editorial-section{padding:34px 0 38px;border-bottom:1px solid #292521;scroll-margin-top:90px}
 .songs-section-kicker{margin-bottom:8px}
 .songs-editorial-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:18px}
@@ -453,9 +457,12 @@ html.route-pending .page{
 .catalogue-pagination button:disabled{opacity:.4}
 .songs-loading-note{padding:20px;border:1px solid #292929;border-radius:12px;color:#999;font-size:12px}
 @media(max-width:600px){
- .songs-intro{padding:42px 0 32px}
- .songs-intro h1{letter-spacing:-1.8px}
- .songs-intro p{font-size:13px}
+ .songs-intro{padding:76px 0 62px}
+ .songs-eyebrow{margin-bottom:45px;font-size:10px}
+ .songs-intro h1{font-size:clamp(45px,10vw,66px);line-height:1.02;letter-spacing:-2.5px}
+ .songs-intro p{font-size:14px;line-height:1.55;margin:39px 0 30px}
+ .songs-intro-meta>span{font-size:9px}
+ .songs-intro-meta a{font-size:11px}
  .songs-editorial-section{padding:28px 0}
  .songs-editorial-heading h2{font-size:25px}
  .songs-editorial-heading p{font-size:11px}
@@ -3345,10 +3352,10 @@ class="artist-grid"></div>
 <section id="songsPage" class="page">
 <div class="container songs-discovery-container">
   <section class="songs-intro">
-    <span class="songs-eyebrow">NILESONIQ MUSIC DISCOVERY</span>
-    <h1>Find your next <em>obsession.</em></h1>
-    <p>Fresh sounds, rising favourites and the music moving listeners across NileSoniq.</p>
-    <button type="button" class="songs-intro-button" onclick="document.getElementById('weeklyFiveSection').scrollIntoView({behavior:'smooth',block:'start'})">Explore the charts <span>↓</span></button>
+    <span class="songs-eyebrow">↗ &nbsp; NSQ / SOUND DISTRICT</span>
+    <h1><span>Find your</span><br><em>next obsession.</em></h1>
+    <p>The tracks on repeat. The voices on the rise. Your next favourite starts here.</p>
+    <div class="songs-intro-meta"><span>SONGS / DISCOVERY</span><a href="#fullCatalogueSection" onclick="document.getElementById('fullCatalogueSection').scrollIntoView({behavior:'smooth',block:'start'});return false;">Browse the catalogue <b>↗</b></a></div>
   </section>
 
   <section id="weeklyFiveSection" class="songs-editorial-section weekly-five-section">
