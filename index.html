@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>
+/* Disable browser scroll restoration so direct /songs visits always open at the top. */
+if("scrollRestoration" in history) history.scrollRestoration="manual";
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <script>
@@ -5684,6 +5688,17 @@ async () => {
     await showPage("home",false);
   }finally{
     document.documentElement.classList.remove("route-pending");
+    if(path === "/songs"){
+      // Browsers may restore the previous scroll position after route startup.
+      // Reassert the top after the route has become visible and after first paint.
+      window.scrollTo(0,0);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        window.scrollTo(0,0);
+        document.documentElement.scrollTop=0;
+        document.body.scrollTop=0;
+      }));
+      setTimeout(()=>{window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0;},250);
+    }
   }
 
   // Load shared page data only after the requested destination is active.
@@ -14510,6 +14525,12 @@ async function openPolicyRoute(path){
   return true;
 }
 
+window.addEventListener("pageshow",function(){
+  if((window.location.pathname.replace(/\/+$/,"")||"/")==="/songs"){
+    window.scrollTo(0,0);
+    requestAnimationFrame(()=>window.scrollTo(0,0));
+  }
+});
 window.addEventListener("popstate", async () => {
   const currentPath=window.location.pathname.replace(/\/+$/,"") || "/";
   if(["/about","/privacy","/terms","/contact","/information-security","/dmca","/copyright"].includes(currentPath.toLowerCase())){ await openPolicyRoute(currentPath); return; }
