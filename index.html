@@ -8203,7 +8203,9 @@ async function loadNewReleases(){
   // Keep the section clean while songs are fetched; do not show a loading message.
 
   try {
-    const rows = await loadPublicTable("songs", { limit: 500 });
+    // Sort by the moment an admin approved the song, not its artist-entered
+    // release date or original upload date. The API returns newest approvals first.
+    const rows = await loadPublicTable("songs", { limit: 500, order: "approved_at.desc" });
     newReleaseSongs = rows
       .filter(song =>
         Number(song.approved) === 1 ||
@@ -8211,11 +8213,10 @@ async function loadNewReleases(){
       )
       .sort((a, b) => {
         const stamp = song => {
-          const raw = song.release_date || song.created_at || song.updated_at || "";
+          const raw = song.approved_at || song.created_at || song.updated_at || "";
           if (!raw) return 0;
-          // Safari/macOS is stricter about non-ISO date strings; normalize date-only values.
-          const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(raw)) ? String(raw) + "T00:00:00Z" : String(raw);
-          const parsed = Date.parse(normalized);
+          const normalized = String(raw).replace(" ", "T");
+          const parsed = Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(normalized) ? normalized + "Z" : normalized);
           return Number.isFinite(parsed) ? parsed : 0;
         };
         return stamp(b) - stamp(a);
@@ -12596,6 +12597,11 @@ async function approveSong(songId){
 
     showMessage("adminMessage", "Song approved successfully.", "success");
     adminPreviewedSongs.delete(String(songId));
+
+    // Remove any short-lived songs-list cache so the newly approved item appears immediately.
+    for (const key of publicTableCache.keys()) {
+      if (key.includes("/api/db/songs?")) publicTableCache.delete(key);
+    }
 
     await loadAdminSongs();
     await loadSongs();
