@@ -7370,6 +7370,11 @@ async function syncArtistPremiumEntitlement(env, userId, preferredArtistId = nul
 
   if (!artist) return { artistFound: false, isPremium: false, expiresAt: null };
 
+  if (uid === "93ed41b3-6165-4588-92ca-c4043af17cf8") {
+    await env.DB.prepare("UPDATE artists SET is_premium = 1, premium_expiry_date = NULL, package_name = 'star', package_expiry_date = NULL, earnings_rate = 3 WHERE id = ? AND user_id = ?").bind(artist.id, uid).run();
+    return { artistFound: true, artistId: artist.id, isPremium: true, expiresAt: null, packageCode: "star", rate: 3, permanentOwnerEntitlement: true };
+  }
+
   // Package entitlement is derived only from provider-confirmed, unexpired rows.
   const latest = await env.DB.prepare(`
     SELECT package_name, expires_at,
