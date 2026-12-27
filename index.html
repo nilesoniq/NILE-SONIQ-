@@ -387,6 +387,98 @@ html.route-pending .page{
 .ad-queued-row span{flex:1;min-width:0;overflow-wrap:anywhere;}
 @media(max-width:600px){.ad-row{align-items:flex-start;flex-wrap:wrap}.ad-row img{width:100%;height:75px}.ad-row .ad-row-info{flex-basis:100%}}
 
+/* SONGS TAB — editorial discovery and full catalogue */
+.songs-discovery-container{max-width:1040px;padding-bottom:44px}
+.songs-intro{padding:54px 0 42px;border-bottom:1px solid #292521;background:radial-gradient(ellipse at 85% 35%,rgba(255,106,0,.12),transparent 42%)}
+.songs-eyebrow,.songs-section-kicker{display:block;color:#f07832;font-size:10px;font-weight:900;letter-spacing:.24em;margin-bottom:13px}
+.songs-intro h1{font-size:clamp(38px,8vw,68px);line-height:1.02;letter-spacing:-2.8px;max-width:700px;font-weight:800}
+.songs-intro h1 em{font-style:normal;color:#ff7a1a}
+.songs-intro p{color:#aaa;font-size:15px;max-width:510px;margin:15px 0 22px}
+.songs-intro-button{border:1px solid #ff7a1a;border-radius:999px;background:#ff7900;color:white;padding:11px 17px;font-weight:800}
+.songs-intro-button span{margin-left:12px}
+.songs-editorial-section{padding:34px 0 38px;border-bottom:1px solid #292521;scroll-margin-top:90px}
+.songs-section-kicker{margin-bottom:8px}
+.songs-editorial-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:18px}
+.songs-editorial-heading h2{font-size:clamp(24px,4vw,34px);font-weight:600;letter-spacing:-1.2px}
+.songs-editorial-heading p{color:#999;font-size:12px;margin-top:5px}
+.songs-section-mark{border:1px solid #38312b;border-radius:8px;padding:8px 11px;color:#c9b9aa;font-size:9px;letter-spacing:.12em;white-space:nowrap}
+.weekly-five-list,.year-highlights-list{display:grid;gap:9px}
+.weekly-five-row,.year-highlight-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #292929;border-radius:13px;background:linear-gradient(110deg,#171513,#101010);min-width:0}
+.weekly-five-rank,.year-highlight-rank{width:34px;flex:0 0 34px;color:#ff812b;font-size:20px;font-weight:900}
+.discovery-cover{width:58px;height:58px;flex:0 0 58px;border-radius:9px;object-fit:cover;background:#242424}
+.discovery-song-copy{min-width:0;flex:1}
+.discovery-song-copy strong,.discovery-song-copy span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.discovery-song-copy strong{font-size:13px}
+.discovery-song-copy span{font-size:11px;color:#999;margin-top:4px}
+.discovery-play{width:40px;height:40px;flex:0 0 40px;border:0;border-radius:50%;background:#ff7900;color:white;font-size:16px}
+.monthly-picks-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.monthly-pick-card{min-width:0;overflow:hidden;border:1px solid #2b2927;border-radius:15px;background:#151311}
+.monthly-pick-art{position:relative;display:block;aspect-ratio:1/1;background:#222}
+.monthly-pick-art img{width:100%;height:100%;object-fit:cover}
+.monthly-pick-play{position:absolute;right:10px;bottom:10px;width:43px;height:43px;border:0;border-radius:50%;background:#ff7900;color:white;font-size:17px}
+.monthly-pick-copy{padding:11px}
+.monthly-pick-copy small{display:block;color:#e18a4b;font-size:9px;margin-bottom:5px}
+.monthly-pick-copy strong,.monthly-pick-copy span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.monthly-pick-copy strong{font-size:13px}
+.monthly-pick-copy span{font-size:11px;color:#999;margin-top:4px}
+.year-highlights-section{background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) 1px,transparent 1px,transparent 13px);margin:0 -10px;padding:34px 10px 38px}
+.full-catalogue-section{padding:42px 0 20px;scroll-margin-top:90px}
+.catalogue-heading-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:23px}
+.catalogue-heading-row h2{font-size:clamp(26px,5vw,36px);font-weight:500;letter-spacing:-1.2px}
+.catalogue-track-count{border:1px solid #39332e;border-radius:8px;padding:8px 10px;color:#aaa;font-size:9px;font-weight:800;letter-spacing:.1em;white-space:nowrap}
+.catalogue-search,.catalogue-sort{height:62px;display:flex;align-items:center;gap:14px;border:1px solid #302c29;border-radius:17px;background:#171412;padding:0 18px;margin-bottom:13px;color:#999}
+.catalogue-search>span,.catalogue-sort>span:first-child{font-size:27px}
+.catalogue-search input,.catalogue-sort select{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#eee;font-size:14px}
+.catalogue-search input::placeholder{color:#888}
+.catalogue-sort select{appearance:none}
+.catalogue-sort select option{background:#171412;color:#fff}
+.catalogue-sort>span:last-child{font-size:22px}
+.catalogue-genres{display:flex;gap:9px;overflow-x:auto;padding:8px 0 16px;scrollbar-width:none}
+.catalogue-genres::-webkit-scrollbar{display:none}
+.catalogue-genre-chip{flex:0 0 auto;border:1px solid #302c29;border-radius:999px;padding:10px 17px;background:transparent;color:#aaa;font-size:12px}
+.catalogue-genre-chip.active{border-color:#ff7900;background:rgba(255,121,0,.12);color:#ffb477}
+.catalogue-result-count{font-size:12px;font-weight:800;margin:19px 0 16px;color:#ddd}
+.catalogue-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.catalogue-card{min-width:0;overflow:hidden;border:1px solid #302c29;border-radius:17px;background:#171513}
+.catalogue-card-art{position:relative;display:block;aspect-ratio:1/1;background:#222}
+.catalogue-card-art img{width:100%;height:100%;object-fit:cover}
+.catalogue-card-play{position:absolute;right:11px;bottom:11px;width:47px;height:47px;border:0;border-radius:50%;background:#ff7900;color:white;font-size:18px}
+.catalogue-card-genre{position:absolute;right:9px;top:9px;padding:6px 9px;border-radius:9px;background:rgba(0,0,0,.76);color:#eee;font-size:9px}
+.catalogue-card-copy{padding:12px}
+.catalogue-card-copy strong,.catalogue-card-copy span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.catalogue-card-copy strong{font-size:14px}
+.catalogue-card-copy span{font-size:11px;color:#999;margin-top:5px}
+.catalogue-pagination{display:flex;justify-content:center;gap:12px;padding:20px 0}
+.catalogue-pagination button{border:1px solid #39332e;border-radius:9px;background:#1a1714;color:#eee;padding:10px 16px}
+.catalogue-pagination button:disabled{opacity:.4}
+.songs-loading-note{padding:20px;border:1px solid #292929;border-radius:12px;color:#999;font-size:12px}
+@media(max-width:600px){
+ .songs-intro{padding:42px 0 32px}
+ .songs-intro h1{letter-spacing:-1.8px}
+ .songs-intro p{font-size:13px}
+ .songs-editorial-section{padding:28px 0}
+ .songs-editorial-heading h2{font-size:25px}
+ .songs-editorial-heading p{font-size:11px}
+ .weekly-five-row,.year-highlight-row{gap:9px;padding:9px}
+ .discovery-cover{width:49px;height:49px;flex-basis:49px}
+ .weekly-five-rank,.year-highlight-rank{width:25px;flex-basis:25px;font-size:17px}
+ .discovery-song-copy strong{font-size:12px}
+ .discovery-song-copy span{font-size:10px}
+ .discovery-play{width:35px;height:35px;flex-basis:35px}
+ .monthly-picks-grid{gap:10px}
+ .monthly-pick-copy{padding:9px}
+ .monthly-pick-copy strong{font-size:12px}
+ .catalogue-search,.catalogue-sort{height:56px;border-radius:15px}
+ .catalogue-genres{gap:7px}
+ .catalogue-genre-chip{padding:9px 14px}
+ .catalogue-grid{gap:11px}
+ .catalogue-card{border-radius:14px}
+ .catalogue-card-play{width:41px;height:41px;right:8px;bottom:8px}
+ .catalogue-card-copy{padding:9px}
+ .catalogue-card-copy strong{font-size:12px}
+ .catalogue-card-copy span{font-size:10px}
+}
+
 /* SONG LIST */
 
 .song-grid{
@@ -3251,26 +3343,42 @@ class="artist-grid"></div>
 
 <!-- SONGS -->
 <section id="songsPage" class="page">
-<div class="container">
-<div class="dashboard-header"><h1>NileSoniq Songs</h1></div>
+<div class="container songs-discovery-container">
+  <section class="songs-intro">
+    <span class="songs-eyebrow">NILESONIQ MUSIC DISCOVERY</span>
+    <h1>Find your next <em>obsession.</em></h1>
+    <p>Fresh sounds, rising favourites and the music moving listeners across NileSoniq.</p>
+    <button type="button" class="songs-intro-button" onclick="document.getElementById('weeklyFiveSection').scrollIntoView({behavior:'smooth',block:'start'})">Explore the charts <span>↓</span></button>
+  </section>
 
-<section id="songsTrendingSection" class="songs-feature-section" aria-label="Trending songs">
-  <div class="songs-feature-heading"><div><h2>🔥 Trending Songs</h2><p>Top songs ranked by their recorded plays.</p></div><span class="songs-live-label">TRENDING NOW</span></div>
-  <div id="trendingSongTicker" class="trending-song-ticker" aria-live="polite"></div>
-</section>
+  <section id="weeklyFiveSection" class="songs-editorial-section weekly-five-section">
+    <div class="songs-section-kicker">01 / THIS WEEK</div>
+    <div class="songs-editorial-heading"><div><h2>Trending this week.</h2><p>The Weekly Five — ranked by real plays in the last 7 days.</p></div><span class="songs-section-mark">TOP 05</span></div>
+    <div id="weeklyFiveGrid" class="weekly-five-list"><div class="songs-loading-note">Loading this week's chart…</div></div>
+  </section>
 
-<section id="featuredSongsSection" class="songs-feature-section" aria-label="Featured songs from artists with active paid packages">
-  <div class="songs-feature-heading"><div><h2>⭐ Featured Songs</h2><p>Discover music from artists with an active paid package.</p></div></div>
-  <div class="featured-songs-window"><div id="featuredSongsTrack" class="featured-songs-track"></div></div>
-  <div id="featuredSongsControls" class="featured-songs-controls" aria-label="Featured songs controls">
-    <button type="button" onclick="changeFeaturedSongs(-1)" aria-label="Previous featured songs">‹ Previous</button>
-    <span id="featuredSongsPage" class="featured-songs-page" aria-live="polite">1 / 1</span>
-    <button type="button" onclick="changeFeaturedSongs(1)" aria-label="Next featured songs">Next ›</button>
-  </div>
-</section>
+  <section id="monthlyPicksSection" class="songs-editorial-section">
+    <div class="songs-section-kicker">02 / THE MONTHLY ROTATION</div>
+    <div class="songs-editorial-heading"><div><h2>This month's rotation.</h2><p>Recent additions getting listeners' attention.</p></div></div>
+    <div id="monthlyPicksGrid" class="monthly-picks-grid"><div class="songs-loading-note">Loading monthly picks…</div></div>
+  </section>
 
-<div class="songs-all-heading"><h2>All Approved Songs</h2><p>Browse all available music on NileSoniQ.</p></div>
-<div id="songsPageContainer" class="song-grid"></div>
+  <section id="yearHighlightsSection" class="songs-editorial-section year-highlights-section">
+    <div class="songs-section-kicker">03 / YEAR HIGHLIGHTS</div>
+    <div class="songs-editorial-heading"><div><h2>The sound of 2026.</h2><p>Year highlights, selected by total catalogue plays. Not a measured yearly chart.</p></div><span class="songs-section-mark">TOP 03</span></div>
+    <div id="yearHighlightsGrid" class="year-highlights-list"><div class="songs-loading-note">Loading highlights…</div></div>
+  </section>
+
+  <section id="fullCatalogueSection" class="full-catalogue-section">
+    <div class="songs-section-kicker">DIG DEEPER</div>
+    <div class="catalogue-heading-row"><h2>The full catalogue</h2><span id="catalogueTrackCount" class="catalogue-track-count">0 ORIGINAL TRACKS</span></div>
+    <label class="catalogue-search"><span aria-hidden="true">⌕</span><input id="catalogueSearch" type="search" placeholder="Search songs or artists…" oninput="filterFullCatalogue()"></label>
+    <label class="catalogue-sort"><span aria-hidden="true">☷</span><select id="catalogueSort" onchange="filterFullCatalogue()"><option value="plays">Most played</option><option value="newest">Recently added</option><option value="downloads">Most downloaded</option><option value="title">Song title A–Z</option></select><span>⌄</span></label>
+    <div id="catalogueGenres" class="catalogue-genres"></div>
+    <div class="catalogue-result-count" id="catalogueResultCount">0 songs</div>
+    <div id="catalogueGrid" class="catalogue-grid"></div>
+    <div id="cataloguePagination" class="catalogue-pagination"></div>
+  </section>
 </div>
 </section>
 
@@ -6206,7 +6314,7 @@ async function showPage(page, updateUrl=true){
     else if(page === "artists") await loadArtists();
     else if(page === "songs"){
       if(!currentSongs || !currentSongs.length) await loadSongs();
-      else renderSongCards(currentSongs,"songsPageContainer","No approved songs yet","New music will appear here after approval.");
+      else await loadSongTabDesignSections();
     }
   }catch(pageLoadError){
     console.warn("Destination page preparation failed:",pageLoadError);
@@ -8311,6 +8419,82 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){startTren
    SONGS
 ========================================================= */
 
+/* SONGS TAB — data-backed editorial sections and catalogue filters */
+let catalogueGenreFilter="All";
+let cataloguePageIndex=0;
+const CATALOGUE_PAGE_SIZE=12;
+let weeklyChartRows=[];
+function discoverySongCover(song){
+  return song.cover_url ? '<img class="discovery-cover" src="'+escapeAttribute(song.cover_url)+'" alt="" loading="lazy" decoding="async">' : '<div class="discovery-cover" style="display:flex;align-items:center;justify-content:center;color:#ff7900;font-size:25px">♪</div>';
+}
+function renderDiscoveryRows(songs,targetId,kind){
+  const target=document.getElementById(targetId);if(!target)return;
+  if(!songs.length){target.innerHTML='<div class="songs-loading-note">No songs to show here yet. Check back as more music is played and added.</div>';return;}
+  target.innerHTML=songs.map((song,index)=>{
+    const id=escapeAttribute(song.id);window.__nileSongRegistry[String(song.id)]=song;
+    const rank=kind==="year"?String(index+1).padStart(2,"0"):String(index+1).padStart(2,"0");
+    const plays=kind==="weekly"?Number(song.plays_7d||0):Number(song.plays||0);
+    return '<article class="'+(kind==="year"?"year-highlight-row":"weekly-five-row")+'"><span class="'+(kind==="year"?"year-highlight-rank":"weekly-five-rank")+'">'+rank+'</span>'+discoverySongCover(song)+'<div class="discovery-song-copy"><strong>'+escapeHtml(publicSongDisplayTitle(song))+'</strong><span>'+escapeHtml(song.artist||"Unknown Artist")+' · '+formatNumber(plays)+' '+(kind==="weekly"?"plays this week":"total plays")+'</span></div><button class="discovery-play" type="button" aria-label="Play '+escapeAttribute(publicSongDisplayTitle(song))+'" onclick="playSong(\''+id+'\')">▶</button></article>';
+  }).join("");
+}
+function renderMonthlyPicks(){
+  const now=new Date();const monthStart=new Date(now.getFullYear(),now.getMonth(),1);
+  const picks=(currentSongs||[]).filter(song=>{const date=new Date(song.created_at||0);return Number.isFinite(date.getTime())&&date>=monthStart;})
+    .sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,6);
+  const target=document.getElementById("monthlyPicksGrid");if(!target)return;
+  if(!picks.length){target.innerHTML='<div class="songs-loading-note">No new tracks have been added this month yet.</div>';return;}
+  target.innerHTML=picks.map(song=>{
+    const id=escapeAttribute(song.id);window.__nileSongRegistry[String(song.id)]=song;
+    const genre=song.genre||song.category||song.music_genre||"Original track";
+    const art=song.cover_url?'<img src="'+escapeAttribute(song.cover_url)+'" alt="" loading="lazy" decoding="async">':'<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#ff7900;font-size:45px">♪</div>';
+    return '<article class="monthly-pick-card"><a class="monthly-pick-art" href="'+escapeAttribute(songPublicUrl(song))+'" onclick="event.preventDefault();openSongLink(window.__nileSongRegistry[\''+id+'\'])">'+art+'<span class="monthly-pick-play" aria-hidden="true">▶</span></a><div class="monthly-pick-copy"><small>'+escapeHtml(genre)+'</small><strong>'+escapeHtml(publicSongDisplayTitle(song))+'</strong><span>'+escapeHtml(song.artist||"Unknown Artist")+'</span></div></article>';
+  }).join("");
+}
+function renderYearHighlights(){
+  const top=(currentSongs||[]).slice().sort((a,b)=>Number(b.plays||0)-Number(a.plays||0)||new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,3);
+  renderDiscoveryRows(top,"yearHighlightsGrid","year");
+}
+function catalogueGenre(song){return String(song.genre||song.category||song.music_genre||"Other").trim()||"Other";}
+function renderCatalogueGenres(){
+  const target=document.getElementById("catalogueGenres");if(!target)return;
+  const genres=[...new Set((currentSongs||[]).map(catalogueGenre))].sort((a,b)=>a.localeCompare(b));
+  const options=["All",...genres];
+  if(!options.includes(catalogueGenreFilter))catalogueGenreFilter="All";
+  target.innerHTML=options.map(genre=>'<button type="button" class="catalogue-genre-chip '+(catalogueGenreFilter===genre?"active":"")+'" onclick="setCatalogueGenre(\''+escapeAttribute(genre)+'\')">'+escapeHtml(genre)+'</button>').join("");
+}
+function setCatalogueGenre(genre){catalogueGenreFilter=genre;cataloguePageIndex=0;filterFullCatalogue();}
+function filterFullCatalogue(){
+  const search=(document.getElementById("catalogueSearch")?.value||"").trim().toLowerCase();
+  const sort=document.getElementById("catalogueSort")?.value||"plays";
+  let list=(currentSongs||[]).filter(song=>(catalogueGenreFilter==="All"||catalogueGenre(song)===catalogueGenreFilter)&&(!search||[song.title,song.artist,catalogueGenre(song)].some(value=>String(value||"").toLowerCase().includes(search))));
+  if(sort==="newest")list.sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
+  else if(sort==="downloads")list.sort((a,b)=>Number(b.downloads||0)-Number(a.downloads||0));
+  else if(sort==="title")list.sort((a,b)=>String(a.title||"").localeCompare(String(b.title||"")));
+  else list.sort((a,b)=>Number(b.plays||0)-Number(a.plays||0));
+  const count=document.getElementById("catalogueResultCount");if(count)count.textContent=list.length+" song"+(list.length===1?"":"s");
+  const pageCount=Math.max(1,Math.ceil(list.length/CATALOGUE_PAGE_SIZE));cataloguePageIndex=Math.min(cataloguePageIndex,pageCount-1);
+  const visible=list.slice(cataloguePageIndex*CATALOGUE_PAGE_SIZE,(cataloguePageIndex+1)*CATALOGUE_PAGE_SIZE);
+  const grid=document.getElementById("catalogueGrid");
+  if(grid)grid.innerHTML=visible.length?visible.map(song=>{
+    const id=escapeAttribute(song.id);window.__nileSongRegistry[String(song.id)]=song;
+    const art=song.cover_url?'<img src="'+escapeAttribute(song.cover_url)+'" alt="" loading="lazy" decoding="async">':'<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#ff7900;font-size:45px">♪</div>';
+    return '<article class="catalogue-card"><a class="catalogue-card-art" href="'+escapeAttribute(songPublicUrl(song))+'" onclick="event.preventDefault();openSongLink(window.__nileSongRegistry[\''+id+'\'])">'+art+'<span class="catalogue-card-genre">'+escapeHtml(catalogueGenre(song))+'</span><button class="catalogue-card-play" type="button" aria-label="Play '+escapeAttribute(publicSongDisplayTitle(song))+'" onclick="event.preventDefault();event.stopPropagation();playSong(\''+id+'\')">▶</button></a><div class="catalogue-card-copy"><strong>'+escapeHtml(publicSongDisplayTitle(song))+'</strong><span>'+escapeHtml(song.artist||"Unknown Artist")+'</span></div></article>';
+  }).join(""):'<div class="songs-loading-note" style="grid-column:1/-1">No songs match your search. Try another title, artist or genre.</div>';
+  const pager=document.getElementById("cataloguePagination");
+  if(pager)pager.innerHTML=pageCount>1?'<button type="button" onclick="changeCataloguePage(-1)" '+(cataloguePageIndex===0?"disabled":"")+'>‹ Previous</button><span style="align-self:center;color:#999;font-size:12px">Page '+(cataloguePageIndex+1)+' of '+pageCount+'</span><button type="button" onclick="changeCataloguePage(1)" '+(cataloguePageIndex>=pageCount-1?"disabled":"")+'>Next ›</button>':'';
+}
+function changeCataloguePage(direction){const search=(document.getElementById("catalogueSearch")?.value||"").trim().toLowerCase();const sort=document.getElementById("catalogueSort")?.value||"plays";let list=(currentSongs||[]).filter(song=>(catalogueGenreFilter==="All"||catalogueGenre(song)===catalogueGenreFilter)&&(!search||[song.title,song.artist,catalogueGenre(song)].some(value=>String(value||"").toLowerCase().includes(search))));const pages=Math.max(1,Math.ceil(list.length/CATALOGUE_PAGE_SIZE));cataloguePageIndex=Math.max(0,Math.min(pages-1,cataloguePageIndex+Number(direction||0)));filterFullCatalogue();document.getElementById("fullCatalogueSection")?.scrollIntoView({behavior:"smooth",block:"start"});}
+async function loadSongTabDesignSections(){
+  const count=document.getElementById("catalogueTrackCount");if(count)count.textContent=(currentSongs||[]).length+" ORIGINAL TRACKS";
+  try{
+    const response=await fetch("/api/public/top-charts",{credentials:"include",cache:"no-store"});
+    if(!response.ok)throw new Error("Weekly chart unavailable");
+    const payload=await response.json();weeklyChartRows=Array.isArray(payload.data)?payload.data:[];
+    renderDiscoveryRows(weeklyChartRows.filter(song=>Number(song.approved)===1||String(song.approved).toLowerCase()==="true").slice(0,5),"weeklyFiveGrid","weekly");
+  }catch(error){console.warn("Weekly Five could not load:",error);const target=document.getElementById("weeklyFiveGrid");if(target)target.innerHTML='<div class="songs-loading-note">This week’s chart is temporarily unavailable. Please try again shortly.</div>';}
+  renderMonthlyPicks();renderYearHighlights();renderCatalogueGenres();cataloguePageIndex=0;filterFullCatalogue();
+}
+
 async function loadSongs(){
   const container = document.getElementById("songsContainer");
   if (!container) return;
@@ -8332,7 +8516,7 @@ async function loadSongs(){
 
     renderSongs(currentSongs);
     await loadSongsTabFeatures();
-    renderSongCards(currentSongs, "songsPageContainer", "No approved songs yet", "New music will appear here after approval.");
+    await loadSongTabDesignSections();
 
     const searchInput = document.getElementById("searchInput");
     if (searchInput && searchInput.value.trim()) {
