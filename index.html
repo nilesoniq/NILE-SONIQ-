@@ -2249,6 +2249,43 @@ footer{
   #newReleasesContainer .new-release-download{min-width:135px;min-height:54px;padding:9px 12px}
 }
 
+/* Compact New Releases cards — keep the same horizontal design with less height */
+#newReleasesContainer.song-grid{gap:14px}
+#newReleasesContainer .new-release-card{
+  grid-template-columns:88px minmax(0,1fr);gap:13px;
+  min-height:0;padding:15px 16px;border-radius:20px;
+}
+#newReleasesContainer .new-release-art{width:82px;height:82px;border-width:2px}
+#newReleasesContainer .new-release-title{font-size:16px;margin-bottom:8px}
+#newReleasesContainer .new-release-artist{font-size:13px;margin-bottom:10px}
+#newReleasesContainer .new-release-genre{font-size:11px;margin-bottom:12px}
+#newReleasesContainer .new-release-actions{gap:8px}
+#newReleasesContainer .new-release-play{
+  min-width:94px;min-height:44px;padding:8px 13px;font-size:13px
+}
+#newReleasesContainer .new-release-download{
+  min-width:124px;min-height:44px;padding:8px 12px;font-size:12px
+}
+@media(max-width:600px){
+  #newReleasesContainer.song-grid{gap:14px}
+  #newReleasesContainer .new-release-card{
+    grid-template-columns:88px minmax(0,1fr);gap:12px;padding:15px 14px
+  }
+  #newReleasesContainer .new-release-art{width:80px;height:80px}
+  #newReleasesContainer .new-release-title{font-size:16px;margin-bottom:8px}
+  #newReleasesContainer .new-release-artist{font-size:13px;margin-bottom:10px}
+  #newReleasesContainer .new-release-genre{margin-bottom:12px}
+  #newReleasesContainer .new-release-play{min-width:94px;min-height:44px;padding:8px 12px}
+  #newReleasesContainer .new-release-download{min-width:124px;min-height:44px;padding:8px 11px}
+}
+@media(max-width:390px){
+  #newReleasesContainer .new-release-card{grid-template-columns:74px minmax(0,1fr);gap:10px;padding:13px 11px}
+  #newReleasesContainer .new-release-art{width:70px;height:70px}
+  #newReleasesContainer .new-release-title{font-size:15px}
+  #newReleasesContainer .new-release-play{min-width:84px;min-height:40px;padding:7px 10px}
+  #newReleasesContainer .new-release-download{min-width:112px;min-height:40px;padding:7px 9px}
+}
+ 
 /* NILESONIQ SONGS TAB: trending ticker + paid-artist featured songs */
 .songs-feature-section{margin:8px 0 30px;padding:20px;background:linear-gradient(145deg,#171717,#0c0c0c);border:1px solid #292929;border-radius:20px;overflow:hidden}
 .songs-feature-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
