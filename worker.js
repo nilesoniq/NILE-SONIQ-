@@ -528,6 +528,77 @@ async function founderArtistManagementRoute(request, env, path, ctx) {
   return error('Founder artist management route not found.', 404);
 }
 
+async function songUploadActivityRoute(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return error('Authentication required.', 401);
+  const admin = await getAdmin(env, user);
+  const founder = Boolean(admin && isFounderUser(user) && isFounderAdmin(admin));
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS song_upload_activity (
+      attempt_id TEXT PRIMARY KEY,uploader_user_id TEXT NOT NULL,uploader_email TEXT NOT NULL DEFAULT '',
+      uploader_name TEXT NOT NULL DEFAULT '',account_type TEXT NOT NULL DEFAULT 'account',
+      song_title TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'started',started_at TEXT NOT NULL,
+      finished_at TEXT,duration_ms INTEGER,audio_bytes INTEGER NOT NULL DEFAULT 0,artwork_bytes INTEGER NOT NULL DEFAULT 0,
+      song_id TEXT,stages_json TEXT NOT NULL DEFAULT '[]',error_message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`).run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_song_upload_activity_started ON song_upload_activity(started_at DESC)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_song_upload_activity_uploader ON song_upload_activity(uploader_user_id,started_at DESC)').run();
+  } catch (e) {
+    console.error('Song upload activity schema setup failed:', e?.message || e);
+    return error('Upload activity logging is temporarily unavailable.', 503);
+  }
+  if (request.method === 'POST') {
+    const body = await readBody(request);
+    const attemptId = String(body.attempt_id || '').trim();
+    if (!/^[A-Za-z0-9-]{20,80}$/.test(attemptId)) return error('Invalid upload attempt ID.', 422);
+    const status = String(body.status || '').toLowerCase();
+    if (!['started','success','failed'].includes(status)) return error('Invalid upload status.', 422);
+    const title = String(body.song_title || 'Untitled').trim().slice(0,160) || 'Untitled';
+    const startedAt = String(body.started_at || '').trim();
+    const parsedStart = Date.parse(startedAt);
+    if (!Number.isFinite(parsedStart) || Math.abs(Date.now()-parsedStart) > 86400000) return error('Invalid upload start time.', 422);
+    const duration = body.duration_ms == null ? null : Math.max(0,Math.min(3600000,Math.round(Number(body.duration_ms)||0)));
+    const audioBytes = Math.max(0,Math.min(52428800,Math.round(Number(body.audio_bytes)||0)));
+    const artworkBytes = Math.max(0,Math.min(5242880,Math.round(Number(body.artwork_bytes)||0)));
+    const songId = String(body.song_id || '').slice(0,100) || null;
+    const stages = Array.isArray(body.stages) ? body.stages.slice(0,30).map(x=>({stage:String(x?.stage||'').slice(0,80),ms:Math.max(0,Math.min(3600000,Math.round(Number(x?.ms)||0)))})) : [];
+    const errorMessage = status==='failed' ? String(body.error_message||'Upload failed').replace(/[\r\n\t]+/g,' ').slice(0,300) : '';
+    let accountName = String(user.email || 'Account').slice(0,160);
+    let accountType = admin ? 'admin' : 'account';
+    let artist = null;
+    try { artist = await env.DB.prepare('SELECT id,name FROM artists WHERE user_id=? LIMIT 1').bind(user.id).first(); } catch (_) {}
+    if (artist?.name) { accountName=String(artist.name).slice(0,160); accountType='artist'; }
+    else {
+      try { const label=await env.DB.prepare('SELECT name FROM labels WHERE user_id=? LIMIT 1').bind(user.id).first(); if(label?.name){accountName=String(label.name).slice(0,160);accountType='label';} } catch (_) {}
+    }
+    const finishedAt = status==='started' ? null : new Date().toISOString();
+    try {
+      await env.DB.prepare(`INSERT INTO song_upload_activity
+        (attempt_id,uploader_user_id,uploader_email,uploader_name,account_type,song_title,status,started_at,finished_at,duration_ms,audio_bytes,artwork_bytes,song_id,stages_json,error_message,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
+        ON CONFLICT(attempt_id) DO UPDATE SET status=excluded.status,finished_at=excluded.finished_at,
+        duration_ms=excluded.duration_ms,audio_bytes=excluded.audio_bytes,artwork_bytes=excluded.artwork_bytes,
+        song_id=excluded.song_id,stages_json=excluded.stages_json,error_message=excluded.error_message,updated_at=datetime('now')
+        WHERE song_upload_activity.uploader_user_id=excluded.uploader_user_id`)
+        .bind(attemptId,user.id,String(user.email||'').slice(0,160),accountName,accountType,title,status,startedAt,finishedAt,duration,audioBytes,artworkBytes,songId,JSON.stringify(stages),errorMessage).run();
+      return json({success:true});
+    } catch (e) { console.error('Song upload activity save failed:',e?.message||e); return error('Could not save upload activity.',500); }
+  }
+  if (request.method === 'GET') {
+    if (!founder) return error('Founder / Owner authority required.',403);
+    const url=new URL(request.url), status=String(url.searchParams.get('status')||'all').toLowerCase(), q=String(url.searchParams.get('q')||'').trim().slice(0,100);
+    if (!['all','success','failed','started'].includes(status)) return error('Invalid status filter.',422);
+    try {
+      const rows=await env.DB.prepare(`SELECT attempt_id,uploader_email,uploader_name,account_type,song_title,status,started_at,finished_at,duration_ms,audio_bytes,artwork_bytes,song_id,stages_json,error_message
+        FROM song_upload_activity WHERE (?='all' OR status=?) AND (?='' OR instr(lower(song_title),lower(?))>0 OR instr(lower(uploader_name),lower(?))>0 OR instr(lower(uploader_email),lower(?))>0)
+        ORDER BY datetime(started_at) DESC LIMIT 250`).bind(status,status,q,q,q,q).all();
+      return json({success:true,records:rows.results||[]});
+    } catch (e) { console.error('Founder song upload activity read failed:',e?.message||e); return error('Could not load song upload activity.',500); }
+  }
+  return error('Method not allowed.',405);
+}
+
 async function adminReferralRoute(request, env, path) {
   const user = await currentUser(request, env);
   if (!user) return error('Authentication required',401);
@@ -10094,6 +10165,8 @@ export default {
         response = await authRoute(request, env, path);
       } else if (path.startsWith("/api/db/")) {
         response = await dbRoute(request, env, path, ctx);
+      } else if (path === "/api/song-upload-activity") {
+        response = await songUploadActivityRoute(request, env);
       } else if (path === "/api/admin/referrals" || path.startsWith("/api/admin/referrals/")) {
         response = await adminReferralRoute(request, env, path);
       } else if (path === "/api/admin/founder/artists" || path.startsWith("/api/admin/founder/artists/")) {
