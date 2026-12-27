@@ -7568,7 +7568,13 @@ async function uploadSong(){
   };
   const persistSongUploadActivity=async(status,errorMessage="")=>{
     try{
-      const stages=uploadDiagnostics.stages.map(item=>({stage:String(item.stage||"").slice(0,80),ms:Math.max(0,Math.min(3600000,Number(item.ms)||0))}));
+      const stages=uploadDiagnostics.stages.map(item=>{
+        const safe={stage:String(item.stage||"").slice(0,80),ms:Math.max(0,Math.min(3600000,Number(item.ms)||0))};
+        for(const key of ["bytes","status","bucket","attempt","error_name","error_message","aborted","online","elapsed_ms","http_status","worker_ms","r2_ms","body_read_ms","outcome"]){
+          if(item[key]!==undefined) safe[key]=typeof item[key]==="string"?item[key].slice(0,240):item[key];
+        }
+        return safe;
+      });
       await fetch("/api/song-upload-activity",{
         method:"POST",credentials:"same-origin",keepalive:true,
         headers:{"Content-Type":"application/json","Accept":"application/json"},
