@@ -10157,47 +10157,85 @@ async function showPublicSongPage(song){
 }
 @media(max-width:600px){
   #yearHighlightsSection.year-highlights-section{
-    padding:30px 18px 26px!important;
+    padding:28px 18px 24px!important;
   }
   #yearHighlightsSection .year-highlights-heading{
-    margin-bottom:26px!important;
+    margin-bottom:20px!important;
+  }
+  #yearHighlightsSection .year-highlights-heading p{
+    margin-top:22px!important;
   }
   #yearHighlightsGrid .year-highlight-row{
-    display:flex!important;
+    display:grid!important;
+    grid-template-columns:30px 64px minmax(0,1fr) 42px!important;
     align-items:center!important;
-    gap:9px!important;
+    column-gap:10px!important;
     padding:14px 0!important;
     min-width:0!important;
+    width:100%!important;
   }
   #yearHighlightsGrid .year-highlight-rank{
-    width:26px!important;
-    flex:0 0 26px!important;
-    font-size:16px!important;
+    width:auto!important;
+    min-width:0!important;
+    flex:none!important;
+    font-size:17px!important;
+    line-height:1!important;
   }
+  #yearHighlightsGrid img.discovery-cover,
   #yearHighlightsGrid .discovery-cover{
-    width:54px!important;
-    height:54px!important;
-    flex:0 0 54px!important;
+    display:block!important;
+    width:64px!important;
+    min-width:64px!important;
+    max-width:64px!important;
+    height:64px!important;
+    min-height:64px!important;
+    max-height:64px!important;
+    flex:none!important;
+    object-fit:cover!important;
     border-radius:7px!important;
   }
   #yearHighlightsGrid .discovery-song-copy{
+    display:block!important;
+    width:auto!important;
     min-width:0!important;
-    flex:1 1 auto!important;
+    max-width:100%!important;
+    flex:none!important;
+    overflow:hidden!important;
   }
   #yearHighlightsGrid .discovery-song-copy strong{
+    display:block!important;
+    width:100%!important;
     font-size:13px!important;
     line-height:1.25!important;
+    white-space:nowrap!important;
+    overflow:hidden!important;
+    text-overflow:ellipsis!important;
   }
   #yearHighlightsGrid .discovery-song-copy span{
+    display:block!important;
+    width:100%!important;
     font-size:10px!important;
     line-height:1.35!important;
     margin-top:5px!important;
+    white-space:nowrap!important;
+    overflow:hidden!important;
+    text-overflow:ellipsis!important;
   }
   #yearHighlightsGrid .discovery-play{
-    width:36px!important;
-    height:36px!important;
-    flex:0 0 36px!important;
+    display:grid!important;
+    place-items:center!important;
+    width:42px!important;
+    min-width:42px!important;
+    max-width:42px!important;
+    height:42px!important;
+    min-height:42px!important;
+    max-height:42px!important;
+    flex:none!important;
+    margin:0!important;
+    padding:0!important;
     font-size:14px!important;
+    line-height:1!important;
+    border-radius:50%!important;
   }
   #weeklyFiveGrid .discovery-play{
     width:35px!important;
