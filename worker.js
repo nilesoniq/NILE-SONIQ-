@@ -10080,6 +10080,24 @@ async function ensureSiteVisitorAnalyticsSchema(env) {
   }
 }
 
+async function publicArtistProfileVisitsRoute(request, env) {
+  if (request.method !== 'GET') return error('Method not allowed', 405);
+  try {
+    await ensureSiteVisitorAnalyticsSchema(env);
+    const result = await env.DB.prepare(`
+      SELECT LOWER(SUBSTR(path, 9)) AS artist_slug, COUNT(*) AS profile_visits
+      FROM site_visitor_events
+      WHERE path LIKE '/artist/%'
+        AND datetime(visited_at) >= datetime('now', '-7 days')
+      GROUP BY LOWER(SUBSTR(path, 9))
+    `).all();
+    return json({ success: true, window_days: 7, visits: result.results || [] }, 200, {'Cache-Control':'public, max-age=60'});
+  } catch (e) {
+    console.error('Public artist profile ranking unavailable:', e?.message || e);
+    return json({ success: false, error: 'Artist profile ranking temporarily unavailable' }, 503);
+  }
+}
+
 async function recordPublicVisitorEvent(request, env) {
   if (request.method !== 'POST') return error('Method not allowed', 405);
   try {
@@ -10165,6 +10183,8 @@ export default {
       if (path === "/api/public/auth-modal") {
         if (request.method !== "GET") response = new Response("Method not allowed", {status:405,headers:{"Allow":"GET","Content-Type":"text/plain; charset=utf-8","X-Robots-Tag":"noindex, nofollow"}});
         else response = new Response(AUTH_MODAL_HTML, {status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=3600","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"}});
+      } else if (path === "/api/public/artist-profile-visits") {
+        response = await publicArtistProfileVisitsRoute(request, env);
       } else if (path === "/api/analytics/visit") {
         response = await recordPublicVisitorEvent(request, env);
       } else if (path === "/api/uploads/check") {
