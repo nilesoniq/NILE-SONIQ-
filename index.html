@@ -10932,7 +10932,31 @@ async function loadArtists(){
       String(a.name || "").localeCompare(String(b.name || ""))
     );
 
-    renderHomeArtistsToKnow(rankedArtists);
+    // Homepage "Artists to know" is ranked by real public profile visits
+    // recorded during the rolling last seven days, not song plays.
+    try {
+      const visitResponse = await fetch("/api/public/artist-profile-visits", {
+        method: "GET", credentials: "same-origin", cache: "no-store",
+        headers: { "Accept": "application/json" }
+      });
+      const visitData = await visitResponse.json().catch(() => ({}));
+      if (!visitResponse.ok || visitData.success !== true) throw new Error("Artist profile visit ranking unavailable");
+      const visitsBySlug = Object.fromEntries((visitData.visits || []).map(item => [
+        String(item.artist_slug || "").toLowerCase(),
+        Number(item.profile_visits || 0)
+      ]));
+      const profileVisitRanked = artists.map(artist => ({
+        ...artist,
+        __profileVisits7d: visitsBySlug[artistPublicSlug(artist).toLowerCase()] || 0
+      })).sort((a, b) =>
+        Number(b.__profileVisits7d || 0) - Number(a.__profileVisits7d || 0) ||
+        String(a.name || "").localeCompare(String(b.name || ""))
+      );
+      renderHomeArtistsToKnow(profileVisitRanked);
+    } catch (visitRankingError) {
+      console.warn("Homepage artist profile ranking unavailable:", visitRankingError);
+      renderHomeArtistsToKnow([]);
+    }
 
     const totalPages = Math.max(1, Math.ceil(rankedArtists.length / ARTISTS_PER_PAGE));
     artistsCurrentPage = Math.min(Math.max(artistsCurrentPage, 0), totalPages - 1);
