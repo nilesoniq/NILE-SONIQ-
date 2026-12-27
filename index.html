@@ -10086,6 +10086,37 @@ async function showPublicSongPage(song){
   }
 }
 
+
+/* Match every Songs-tab section heading to the light Year Highlights type.
+   The orange No. 1 / Trending this week banner is intentionally excluded. */
+.songs-intro h1,
+#monthlyPicksSection .songs-editorial-heading h2,
+#yearHighlightsSection .year-highlights-heading h2,
+.full-catalogue-section .catalogue-heading-row h2{
+  font-size:clamp(48px,8vw,62px)!important;
+  font-weight:400!important;
+  letter-spacing:-3.2px!important;
+  line-height:1.02!important;
+  color:#f4f2ef;
+}
+.songs-intro h1>span{color:#f4f2ef!important}
+.songs-intro h1 em,
+#yearHighlightsSection .year-highlights-heading h2 span{color:#ff6b00!important;font-style:normal}
+#monthlyPicksSection .songs-editorial-heading h2,
+.full-catalogue-section .catalogue-heading-row h2{max-width:100%;color:#f4f2ef}
+@media(max-width:600px){
+  .songs-intro h1,
+  #monthlyPicksSection .songs-editorial-heading h2,
+  #yearHighlightsSection .year-highlights-heading h2,
+  .full-catalogue-section .catalogue-heading-row h2{
+    font-size:clamp(43px,11vw,56px)!important;
+    letter-spacing:-2.8px!important;
+    line-height:1.03!important;
+  }
+}
+/* Keep the No. 1 orange feature heading bold, as in the supplied reference. */
+.weekly-five-banner h2{font-weight:950!important}
+
 </style>
     <div class="public-song-main">
       <div class="public-song-artwork">${cover}</div>
