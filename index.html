@@ -2286,6 +2286,40 @@ footer{
   #newReleasesContainer .new-release-download{min-width:112px;min-height:40px;padding:7px 9px}
 }
  
+/* Extra-compact New Releases cards */
+#newReleasesContainer.song-grid{gap:9px}
+#newReleasesContainer .new-release-card{
+  grid-template-columns:60px minmax(0,1fr);gap:9px;
+  padding:9px 11px;border-radius:15px;
+}
+#newReleasesContainer .new-release-art{width:56px;height:56px;border-width:2px}
+#newReleasesContainer .new-release-title{font-size:14px;line-height:1.2;margin-bottom:5px}
+#newReleasesContainer .new-release-artist{font-size:11px;line-height:1.2;margin-bottom:6px}
+#newReleasesContainer .new-release-genre{font-size:10px;margin-bottom:7px}
+#newReleasesContainer .new-release-actions{gap:6px}
+#newReleasesContainer .new-release-play{
+  min-width:75px;min-height:34px;padding:5px 9px;font-size:11px
+}
+#newReleasesContainer .new-release-download{
+  min-width:100px;min-height:34px;padding:5px 8px;font-size:10px
+}
+@media(max-width:600px){
+  #newReleasesContainer .new-release-card{grid-template-columns:60px minmax(0,1fr);gap:9px;padding:9px 10px}
+  #newReleasesContainer .new-release-art{width:56px;height:56px}
+  #newReleasesContainer .new-release-title{font-size:14px;margin-bottom:5px}
+  #newReleasesContainer .new-release-artist{font-size:11px;margin-bottom:6px}
+  #newReleasesContainer .new-release-genre{font-size:10px;margin-bottom:7px}
+  #newReleasesContainer .new-release-play{min-width:75px;min-height:34px;padding:5px 9px}
+  #newReleasesContainer .new-release-download{min-width:100px;min-height:34px;padding:5px 8px}
+}
+@media(max-width:390px){
+  #newReleasesContainer .new-release-card{grid-template-columns:52px minmax(0,1fr);gap:8px;padding:8px}
+  #newReleasesContainer .new-release-art{width:48px;height:48px}
+  #newReleasesContainer .new-release-title{font-size:13px}
+  #newReleasesContainer .new-release-play{min-width:68px;min-height:32px;font-size:10px}
+  #newReleasesContainer .new-release-download{min-width:90px;min-height:32px;font-size:9px}
+}
+
 /* NILESONIQ SONGS TAB: trending ticker + paid-artist featured songs */
 .songs-feature-section{margin:8px 0 30px;padding:20px;background:linear-gradient(145deg,#171717,#0c0c0c);border:1px solid #292929;border-radius:20px;overflow:hidden}
 .songs-feature-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
