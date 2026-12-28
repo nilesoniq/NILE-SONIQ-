@@ -6895,7 +6895,7 @@ async function renderHomepageAds(){
       const root=document.querySelector(`[data-ad-space="${space}"]`);if(!root)continue;
       if(homepageAdTimers[space]){clearInterval(homepageAdTimers[space]);delete homepageAdTimers[space];}
       const list=ads.filter(a=>Number(a.space_id)===space&&Number(a.active)===1).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).slice(0,3);
-      const includeAdsterra=space===1;
+      const includeAdsterra=(space===1||space===2);
       root.replaceChildren();
       if(!list.length&&!includeAdsterra){root.hidden=true;root.style.display="none";continue;}
       root.hidden=false;root.style.display="";
@@ -14655,7 +14655,7 @@ async function startPremiumSubscription(){
         if(timerBySpace[space]){clearInterval(timerBySpace[space]);delete timerBySpace[space];}
         const banners=ads.filter(function(ad){return Number(ad.space_id)===space && Number(ad.active)===1;})
           .sort(function(a,b){return Number(a.sort_order||0)-Number(b.sort_order||0);}).slice(0,3);
-        const includeAdsterra=space===1;
+        const includeAdsterra=(space===1||space===2);
         root.replaceChildren();
         if(!banners.length && !includeAdsterra){
           root.setAttribute('aria-hidden','true');
