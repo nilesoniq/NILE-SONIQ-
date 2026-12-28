@@ -3395,6 +3395,14 @@ class="song-grid">
 class="artist-grid"></div>
 <div id="artistsSeeMoreControls" style="display:flex;justify-content:center;margin:18px 0 0;"></div>
 
+<section id="artistsNativeAdSection" aria-label="Sponsored content" style="margin:28px auto 34px;padding:18px 16px;max-width:100%;border:1px solid rgba(255,255,255,.10);border-radius:14px;background:rgba(255,255,255,.025);">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+    <span style="font-size:11px;font-weight:700;letter-spacing:1.2px;color:#f4b942;text-transform:uppercase;">Sponsored</span>
+    <span style="height:1px;flex:1;background:rgba(255,255,255,.12);"></span>
+  </div>
+  <div id="container-e0d6eee84da7e4500490a43a191e82b2"></div>
+</section>
+
 <section id="discoverArtistsSection" aria-label="Discover featured artists">
   <div class="discover-heading">
     <div>
@@ -15670,6 +15678,32 @@ async function assignAdminReferralOwner(){try{await adminReferralPost('/api/admi
 
   // Browser Back and Forward navigation does not call pushState/replaceState.
   window.addEventListener('popstate',function(){ recordPageView('popstate'); });
+})();
+</script>
+
+
+<script>
+(function(){
+  var loaded = false;
+  function loadArtistsNativeAd(){
+    if(loaded) return;
+    var page = document.getElementById("artistsPage");
+    var container = document.getElementById("container-e0d6eee84da7e4500490a43a191e82b2");
+    if(!page || !container || !page.classList.contains("active")) return;
+    loaded = true;
+    var script = document.createElement("script");
+    script.async = true;
+    script.fetchPriority = "high";
+    script.setAttribute("data-cfasync", "false");
+    script.src = "https://bauval.org/21/e0d6eee84da7e4500490a43a191e82b2";
+    container.parentNode.insertBefore(script, container);
+  }
+  var page = document.getElementById("artistsPage");
+  if(page){
+    var observer = new MutationObserver(loadArtistsNativeAd);
+    observer.observe(page, {attributes:true, attributeFilter:["class"]});
+    loadArtistsNativeAd();
+  }
 })();
 </script>
 
