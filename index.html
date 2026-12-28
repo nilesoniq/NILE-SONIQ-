@@ -378,7 +378,8 @@ html.route-pending .page{
 .ad-space .ad-slide{display:none;width:100%;min-height:120px;align-items:center;justify-content:center;overflow:hidden;background:#080808;border-radius:8px;}
 .ad-space .ad-slide.is-active{display:flex;}
 .ad-space .ad-slide.adsterra-slide{min-height:74px;background:transparent;padding:10px 0;}
-.adsterra-banner-wrap{width:320px;height:50px;max-width:100%;margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.adsterra-banner-wrap{width:100%;max-width:468px;height:60px;margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.adsterra-banner-wrap iframe{max-width:100%;}
 .ad-space .ad-slide img{width:100%;height:120px;object-fit:contain;display:block;}
 .ad-space .ad-slide a{display:block;width:100%;height:100%;}
 .ad-size-note{background:#171717;border:1px solid #333;border-radius:10px;padding:12px;color:#ddd;font-size:12px;line-height:1.55;margin:12px 0;}
@@ -14643,6 +14644,9 @@ async function startPremiumSubscription(){
 /* Isolated public homepage banner loader. */
 (function(){
   const timerBySpace={};
+  // Adsterra's standard snippets share the global atOptions name. Queue the
+  // two different units so each script reads its own options before the next.
+  let adsterraLoadQueue=Promise.resolve();
   async function loadPublicBanners(){
     try{
       const response=await fetch('/api/ads?homepage_refresh='+Date.now(),{cache:'no-store'});
@@ -14667,20 +14671,33 @@ async function startPremiumSubscription(){
         const frame=document.createElement('div');frame.className='ad-rotator';root.appendChild(frame);
         let current=0;
         if(includeAdsterra){
+          const isUpper=space===1;
+          const unit=isUpper
+            ?{key:'d282045cd44f7fe308b808c9d3f13276',height:60,width:468}
+            :{key:'90621d6845561daf12fc8acef5884319',height:50,width:320};
           const slide=document.createElement('div');
           slide.className='ad-slide adsterra-slide is-active';
           const wrap=document.createElement('div');
           wrap.className='adsterra-banner-wrap';
+          wrap.style.maxWidth=unit.width+'px';
+          wrap.style.height=unit.height+'px';
+          wrap.style.width='100%';
           slide.appendChild(wrap);
           frame.appendChild(slide);
-          const options=document.createElement('script');
-          options.text="atOptions = {'key':'90621d6845561daf12fc8acef5884319','format':'iframe','height':50,'width':320,'params':{}};";
-          wrap.appendChild(options);
-          const loader=document.createElement('script');
-          loader.async=true;
-          loader.setAttribute('data-cfasync','false');
-          loader.src='https://bauval.org/22/90621d6845561daf12fc8acef5884319';
-          wrap.appendChild(loader);
+          adsterraLoadQueue=adsterraLoadQueue.then(function(){
+            return new Promise(function(resolve){
+              const options=document.createElement('script');
+              options.text="atOptions = "+JSON.stringify({key:unit.key,format:'iframe',height:unit.height,width:unit.width,params:{}})+";";
+              wrap.appendChild(options);
+              const loader=document.createElement('script');
+              loader.async=true;
+              loader.setAttribute('data-cfasync','false');
+              loader.onload=resolve;
+              loader.onerror=resolve;
+              loader.src='https://bauval.org/22/'+unit.key;
+              wrap.appendChild(loader);
+            });
+          });
         }
         banners.forEach(function(ad,index){
           const slide=document.createElement('div');slide.className='ad-slide'+(!includeAdsterra&&index===0?' is-active':'');
