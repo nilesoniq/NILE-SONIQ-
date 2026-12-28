@@ -4353,6 +4353,8 @@ Copyright Removal
 Banner Ads
 </button>
 
+<button id="adminTabAdRevenue" class="hidden" onclick="showAdminTab('adRevenue')">Advertising Revenue</button>
+
 <button id="adminTabReferrals" onclick="showAdminTab('referrals')">Referrals & Admin Earnings</button>
 <button id="adminTabFounder" class="hidden" onclick="showAdminTab('founder')">CEO / Founder Dashboard</button>
 <button id="adminTabSupport" onclick="showAdminTab('support')">Support Centre</button>
@@ -5077,6 +5079,26 @@ class="table-wrap">
   </div>
   <h3 style="margin:18px 0 8px;">Banner Space 1</h3><div id="adminAdList1">Loading…</div>
   <h3 style="margin:18px 0 8px;">Banner Space 2</h3><div id="adminAdList2">Loading…</div>
+</div>
+
+<div id="adminAdRevenuePanel" class="dashboard-card hidden">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div><h2>Advertising Revenue Reports</h2><p style="color:#aaa;font-size:12px;margin:5px 0 0">Official Adsterra publisher statistics imported into NileSoniq.</p></div>
+    <button type="button" class="btn btn-orange" onclick="loadAdminAdRevenue()">Refresh reports</button>
+  </div>
+  <div id="adminAdRevenueMessage" class="message" role="status" style="margin-top:12px"></div>
+  <div class="analytics-grid" style="margin-top:16px">
+    <div class="analytics-card"><span>Impressions</span><strong id="adRevenueImpressions">—</strong></div>
+    <div class="analytics-card"><span>Clicks</span><strong id="adRevenueClicks">—</strong></div>
+    <div class="analytics-card"><span>CTR</span><strong id="adRevenueCtr">—</strong></div>
+    <div class="analytics-card"><span>Average CPM</span><strong id="adRevenueCpm">—</strong></div>
+    <div class="analytics-card"><span>Reported revenue</span><strong id="adRevenueTotal">—</strong></div>
+  </div>
+  <p style="color:#aaa;font-size:12px;line-height:1.5;margin:12px 0">Revenue and CPM are shown exactly as supplied by the ad network; no currency symbol is assumed. These are reporting figures only and do not change artist wallets, withdrawals or existing play/download earnings.</p>
+  <h3 style="margin-top:24px">Daily Adsterra reports</h3>
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>Impressions</th><th>Clicks</th><th>CTR</th><th>CPM</th><th>Revenue</th></tr></thead><tbody id="adminAdRevenueDaily"><tr><td colspan="6">No reports loaded yet.</td></tr></tbody></table></div>
+  <h3 style="margin-top:24px">Synchronization history</h3>
+  <div class="table-wrap"><table><thead><tr><th>Started</th><th>Date range</th><th>Status</th><th>Rows</th><th>Details</th></tr></thead><tbody id="adminAdRevenueSync"><tr><td colspan="5">No synchronization history yet.</td></tr></tbody></table></div>
 </div>
 
 <div id="adminCopyrightPanel" class="dashboard-card hidden">
@@ -6542,6 +6564,7 @@ function updateAdminTabs(){
   show("adminTabKyc","super_admin");
   show("adminTabCopyright","senior_admin");
   show("adminTabAds","admin_manager");
+  show("adminTabAdRevenue","super_admin");
   show("adminTabReferrals","junior_admin");
   const founderTab=document.getElementById("adminTabFounder");
   if(founderTab)founderTab.classList.toggle("hidden",!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1));
@@ -6560,6 +6583,7 @@ async function showAdminTab(tab){
   const newsPanel = document.getElementById("adminNewsPanel");
   const copyrightPanel = document.getElementById("adminCopyrightPanel");
   const adsPanel = document.getElementById("adminAdsPanel");
+  const adRevenuePanel = document.getElementById("adminAdRevenuePanel");
   const referralsPanel = document.getElementById("adminReferralsPanel");
   const founderPanel = document.getElementById("adminFounderPanel");
   const supportPanel = document.getElementById("adminSupportPanel");
@@ -6573,14 +6597,15 @@ async function showAdminTab(tab){
   const newsTab = document.getElementById("adminTabNews");
   const copyrightTab = document.getElementById("adminTabCopyright");
   const adsTab = document.getElementById("adminTabAds");
+  const adRevenueTab = document.getElementById("adminTabAdRevenue");
   const referralsTab = document.getElementById("adminTabReferrals");
   const founderTab = document.getElementById("adminTabFounder");
   const supportTab = document.getElementById("adminTabSupport");
   const kycTab = document.getElementById("adminTabKyc");
 
-  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
-  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,referralsTab,founderTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
-  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,adRevenueTab,referralsTab,founderTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
+  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
 
   if(tab === "analytics"){
     if(!currentAdminHasRank("admin_manager")){
@@ -6664,6 +6689,13 @@ async function showAdminTab(tab){
     await loadHomepageAds();
   }
 
+  if(tab === "adRevenue") {
+    if(!currentAdminHasRank("super_admin")){alert("Only the Founder / Super Admin can view advertising revenue reports.");return;}
+    if(adRevenuePanel)adRevenuePanel.classList.remove("hidden");
+    if(adRevenueTab)adRevenueTab.classList.add("active");
+    await loadAdminAdRevenue();
+  }
+
   if(tab === "copyright"){
     if(!currentAdminHasRank("senior_admin")){
       alert("Senior Admin rank or higher is required for Copyright Removal.");
@@ -6722,6 +6754,61 @@ async function showAdminTab(tab){
 
 }
 
+
+/* =========================================================
+   NETWORK ADVERTISING REVENUE REPORTS (READ ONLY)
+========================================================= */
+function adReportNumber(value, digits=2){
+  const n=Number(value||0);
+  return Number.isFinite(n)?n.toLocaleString(undefined,{maximumFractionDigits:digits}):"0";
+}
+async function loadAdminAdRevenue(){
+  const message=document.getElementById("adminAdRevenueMessage");
+  if(!currentAdminHasRank("super_admin")){
+    if(message)message.textContent="Founder / Super Admin access required.";
+    return;
+  }
+  if(message)message.textContent="Loading official network reports…";
+  try{
+    const res=await fetch("/api/admin/ad-revenue",{method:"GET",credentials:"include",cache:"no-store"});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.success)throw new Error(data.error||`Could not load reports (HTTP ${res.status})`);
+    const summary=data.summary||{};
+    const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
+    set("adRevenueImpressions",adReportNumber(summary.impressions,0));
+    set("adRevenueClicks",adReportNumber(summary.clicks,0));
+    set("adRevenueCtr",adReportNumber(summary.ctr,3)+"%");
+    set("adRevenueCpm",adReportNumber(summary.cpm,6));
+    set("adRevenueTotal",adReportNumber(summary.revenue,6));
+    const dailyBody=document.getElementById("adminAdRevenueDaily");
+    if(dailyBody){
+      dailyBody.replaceChildren();
+      const rows=Array.isArray(data.daily)?data.daily:[];
+      if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No daily reports have been imported yet.";tr.appendChild(td);dailyBody.appendChild(tr);}
+      rows.forEach(item=>{
+        const tr=document.createElement("tr");
+        [item.report_date,adReportNumber(item.impressions,0),adReportNumber(item.clicks,0),adReportNumber(item.ctr,3)+"%",adReportNumber(item.cpm,6),adReportNumber(item.revenue,6)].forEach(value=>{const td=document.createElement("td");td.textContent=String(value??"—");tr.appendChild(td);});
+        dailyBody.appendChild(tr);
+      });
+    }
+    const syncBody=document.getElementById("adminAdRevenueSync");
+    if(syncBody){
+      syncBody.replaceChildren();
+      const runs=Array.isArray(data.sync_runs)?data.sync_runs:[];
+      if(!runs.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No sync attempts recorded yet. The first scheduled import is still pending.";tr.appendChild(td);syncBody.appendChild(tr);}
+      runs.forEach(item=>{
+        const tr=document.createElement("tr");
+        const values=[item.started_at||"—",item.date_from&&item.date_to?item.date_from+" to "+item.date_to:"—",item.status||"—",adReportNumber(item.rows_received,0),item.error_message||item.finished_at||"—"];
+        values.forEach(value=>{const td=document.createElement("td");td.textContent=String(value);tr.appendChild(td);});
+        syncBody.appendChild(tr);
+      });
+    }
+    const latest=(Array.isArray(data.sync_runs)?data.sync_runs:[])[0];
+    if(message)message.textContent=latest?"Last sync: "+(latest.status||"unknown")+" · "+(latest.finished_at||latest.started_at||"time unavailable")+" · "+adReportNumber(summary.report_rows,0)+" saved daily report rows.":"Reports loaded. No sync has run yet.";
+  }catch(e){
+    if(message)message.textContent=e.message||"Could not load advertising reports.";
+  }
+}
 
 /* =========================================================
    SUPER ADMIN HOMEPAGE BANNER ADS
