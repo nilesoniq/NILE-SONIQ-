@@ -5727,7 +5727,7 @@ async () => {
   // route first appears. Apply the final top position only after those renders
   // have completed, so mobile browser scroll anchoring cannot leave /songs
   // positioned halfway down the page.
-  if((window.location.pathname.replace(/\\/+$/,"")||"/")==="/songs"){
+  if((window.location.pathname.replace(/\/+$/,"")||"/")==="/songs"){
     document.documentElement.style.overflowAnchor="none";
     document.body.style.overflowAnchor="none";
     window.scrollTo(0,0);
