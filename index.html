@@ -5084,7 +5084,7 @@ class="table-wrap">
 <div id="adminAdRevenuePanel" class="dashboard-card hidden">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <div><h2>Advertising Revenue Reports</h2><p style="color:#aaa;font-size:12px;margin:5px 0 0">Official Adsterra publisher statistics imported into NileSoniq.</p></div>
-    <button type="button" class="btn btn-orange" onclick="loadAdminAdRevenue()">Refresh reports</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-orange" onclick="syncAdminAdRevenue()">Sync now</button><button type="button" class="btn" onclick="loadAdminAdRevenue()">Refresh reports</button></div>
   </div>
   <div id="adminAdRevenueMessage" class="message" role="status" style="margin-top:12px"></div>
   <div class="analytics-grid" style="margin-top:16px">
@@ -6761,6 +6761,23 @@ async function showAdminTab(tab){
 function adReportNumber(value, digits=2){
   const n=Number(value||0);
   return Number.isFinite(n)?n.toLocaleString(undefined,{maximumFractionDigits:digits}):"0";
+}
+async function syncAdminAdRevenue(){
+  const message=document.getElementById("adminAdRevenueMessage");
+  if(!currentAdminHasRank("super_admin")){
+    if(message)message.textContent="Founder / Super Admin access required.";
+    return;
+  }
+  if(message)message.textContent="Requesting the latest official Adsterra report…";
+  try{
+    const res=await fetch("/api/admin/ad-revenue-sync",{method:"POST",credentials:"include",cache:"no-store"});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.success)throw new Error(data.error||`Ad report sync failed (HTTP ${res.status})`);
+    if(message)message.textContent="Sync completed. "+adReportNumber(data.rows_received,0)+" daily report rows received.";
+    await loadAdminAdRevenue();
+  }catch(e){
+    if(message)message.textContent=e.message||"Could not synchronize advertising reports.";
+  }
 }
 async function loadAdminAdRevenue(){
   const message=document.getElementById("adminAdRevenueMessage");
