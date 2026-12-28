@@ -5711,16 +5711,26 @@ async () => {
 
   // Load shared page data only after the requested destination is active.
   // Independent reads run together instead of serially delaying navigation.
-  const homepageDataResults=await Promise.allSettled([
+  const homepageDataPromise=Promise.allSettled([
     loadSongs(),
     loadNewReleases(),
     loadTopCharts(),
     loadArtists(),
     loadNews()
   ]);
-  homepageDataResults.forEach((result,index)=>{
-    if(result.status==="rejected") console.warn("Initial page data request failed:",index,result.reason);
-  });
+  // Never keep the public homepage behind its data gate indefinitely. Slow
+  // sections continue loading and render when ready; the rest of the page stays usable.
+  const homepageDataResults=await Promise.race([
+    homepageDataPromise,
+    new Promise(resolve=>setTimeout(()=>resolve(null),12000))
+  ]);
+  const logHomepageDataResults=results=>{
+    results.forEach((result,index)=>{
+      if(result.status==="rejected") console.warn("Initial page data request failed:",index,result.reason);
+    });
+  };
+  if(homepageDataResults) logHomepageDataResults(homepageDataResults);
+  else homepageDataPromise.then(logHomepageDataResults);
   // Song cards and editorial chart rows can change document height after the
   // route first appears. Apply the final top position only after those renders
   // have completed, so mobile browser scroll anchoring cannot leave /songs
@@ -8451,8 +8461,9 @@ function restartFeaturedSongsRotation(){
 }
 async function loadSongsTabFeatures(){
   renderTrendingSongTicker();startTrendingSongsRotation();
-  const track=document.getElementById('featuredSongsTrack');
-  if(!track)return;
+  const tracks=['featuredSongsTrack','homeFeaturedSongsTrack']
+    .map(id=>document.getElementById(id)).filter(Boolean);
+  if(!tracks.length)return;
   try{
     // Load a separate carousel pool. Do not derive featured songs from the
     // currently visible/paginated songs page, which may contain only 8 songs.
@@ -8652,8 +8663,10 @@ async function loadSongs(){
       );
 
     renderSongs(currentSongs);
-    await loadSongsTabFeatures();
-    await loadSongTabDesignSections();
+    // These supplementary sections have their own error handling. Do not make
+    // the main song loader wait for their extra payment/chart requests.
+    void loadSongsTabFeatures();
+    void loadSongTabDesignSections();
 
     const searchInput = document.getElementById("searchInput");
     if (searchInput && searchInput.value.trim()) {
@@ -11294,7 +11307,9 @@ async function loadArtists(){
       renderHomeArtistsToKnow(profileVisitRanked);
     } catch (visitRankingError) {
       console.warn("Homepage artist profile ranking unavailable:", visitRankingError);
-      renderHomeArtistsToKnow([]);
+      // Keep the homepage populated with the regular artist ranking if visit
+      // analytics is temporarily unavailable.
+      renderHomeArtistsToKnow(rankedArtists);
     }
 
     const totalPages = Math.max(1, Math.ceil(rankedArtists.length / ARTISTS_PER_PAGE));
