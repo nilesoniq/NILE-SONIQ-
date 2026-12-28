@@ -14683,7 +14683,7 @@ async function startPremiumSubscription(){
           wrap.appendChild(loader);
         }
         banners.forEach(function(ad,index){
-          const slide=document.createElement('div');slide.className='ad-slide'+(index===0?' is-active':'');
+          const slide=document.createElement('div');slide.className='ad-slide'+(!includeAdsterra&&index===0?' is-active':'');
           const img=document.createElement('img');img.src=ad.image_url;img.alt=ad.title||'Advertisement';
           img.style.objectFit=ad.fit_mode==='cover'?'cover':'contain';
           img.onerror=function(){slide.classList.add('ad-image-error');slide.textContent='Advertisement image unavailable';};
@@ -14691,7 +14691,7 @@ async function startPremiumSubscription(){
           else slide.appendChild(img);
           frame.appendChild(slide);
         });
-        if(banners.length>1){timerBySpace[space]=window.setInterval(function(){
+        if(banners.length+(includeAdsterra?1:0)>1){timerBySpace[space]=window.setInterval(function(){
           const slides=frame.querySelectorAll('.ad-slide');if(!slides.length)return;
           slides[current].classList.remove('is-active');current=(current+1)%slides.length;slides[current].classList.add('is-active');
         },5000);}
