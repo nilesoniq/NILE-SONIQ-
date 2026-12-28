@@ -6926,8 +6926,7 @@ async function renderHomepageAds(){
     }
   }catch(e){console.warn("Homepage ads could not be loaded:",e);}
 }
-/* Public banners are initialized by the isolated loader at the end of this file. */
-renderHomepageAds();
+/* Public homepage banners are rendered only by the isolated public loader below. */
 
 /* =========================================================
    AUTH MODAL
@@ -14656,8 +14655,9 @@ async function startPremiumSubscription(){
         if(timerBySpace[space]){clearInterval(timerBySpace[space]);delete timerBySpace[space];}
         const banners=ads.filter(function(ad){return Number(ad.space_id)===space && Number(ad.active)===1;})
           .sort(function(a,b){return Number(a.sort_order||0)-Number(b.sort_order||0);}).slice(0,3);
+        const includeAdsterra=space===1;
         root.replaceChildren();
-        if(!banners.length){
+        if(!banners.length && !includeAdsterra){
           root.setAttribute('aria-hidden','true');
           root.style.display='none';
           return;
@@ -14666,6 +14666,22 @@ async function startPremiumSubscription(){
         root.removeAttribute('aria-hidden');
         const frame=document.createElement('div');frame.className='ad-rotator';root.appendChild(frame);
         let current=0;
+        if(includeAdsterra){
+          const slide=document.createElement('div');
+          slide.className='ad-slide adsterra-slide is-active';
+          const wrap=document.createElement('div');
+          wrap.className='adsterra-banner-wrap';
+          slide.appendChild(wrap);
+          frame.appendChild(slide);
+          const options=document.createElement('script');
+          options.text="atOptions = {'key':'90621d6845561daf12fc8acef5884319','format':'iframe','height':50,'width':320,'params':{}};";
+          wrap.appendChild(options);
+          const loader=document.createElement('script');
+          loader.async=true;
+          loader.setAttribute('data-cfasync','false');
+          loader.src='https://bauval.org/22/90621d6845561daf12fc8acef5884319';
+          wrap.appendChild(loader);
+        }
         banners.forEach(function(ad,index){
           const slide=document.createElement('div');slide.className='ad-slide'+(index===0?' is-active':'');
           const img=document.createElement('img');img.src=ad.image_url;img.alt=ad.title||'Advertisement';
