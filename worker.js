@@ -9273,7 +9273,7 @@ async function partnerApiRoute(request, env, path) {
     } catch(e) { console.error("Partner API audit failure",e?.message||e); }
   };
 
-  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials)$/.test(path)) {
+  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants)$/.test(path)) {
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
     const admin = await getAdmin(env,user);
@@ -9289,12 +9289,63 @@ async function partnerApiRoute(request, env, path) {
       await audit(null,null,"partner_account_created",path,null,"pending","admin",{partner_id:id});
       return json({success:true,partner_id:id,status:"pending"},201);
     }
-    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials)$/);
+    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials|agreements|schedules|grants)$/);
     if (!match) return error("Partner admin endpoint not found",404);
     const partnerId=match[1], action=match[2];
     const partner=await db.prepare("SELECT id,status FROM partner_accounts WHERE id=?").bind(partnerId).first();
     if (!partner) return error("Partner account not found",404);
     if (method!=="POST") return error("Method not allowed",405);
+    if (action==="agreements") {
+      if (method!=="POST") return error("Method not allowed",405);
+      const b=await readBody();
+      const hash=String(b?.document_hash||"").toLowerCase();
+      if (!b || !b.agreement_version || !b.document_reference || !/^[a-f0-9]{64}$/.test(hash) ||
+          !b.signed_at || !b.effective_at || !b.signed_by_partner || !b.accepted_by_nilesoniq) {
+        return error("Agreement version, document reference, SHA-256 hash, signed/effective dates and both signatories are required",400);
+      }
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO partner_agreements (id,partner_id,agreement_version,agreement_type,document_reference,document_hash,signed_at,effective_at,expires_at,status,signed_by_partner,accepted_by_nilesoniq) VALUES (?,?,?,?,?,?,?,?,?,'executed',?,?)")
+        .bind(id,partnerId,String(b.agreement_version),String(b.agreement_type||"master_partner"),String(b.document_reference),hash,
+          String(b.signed_at),String(b.effective_at),b.expires_at||null,String(b.signed_by_partner),String(b.accepted_by_nilesoniq)).run();
+      await audit(partnerId,null,"partner_agreement_recorded",path,null,"executed","admin",{agreement_id:id});
+      return json({success:true,agreement_id:id,status:"executed"},201);
+    }
+    if (action==="schedules") {
+      if (method!=="POST") return error("Method not allowed",405);
+      const b=await readBody();
+      if (!b || !b.agreement_id || !b.schedule_version || !b.currency || !b.effective_at ||
+          !b.pricing_model || !["per_event","revenue_share","fixed_fee","minimum_guarantee","hybrid"].includes(b.pricing_model)) {
+        return error("Agreement, version, currency, effective date and valid pricing_model are required",400);
+      }
+      const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE id=? AND partner_id=? AND status='executed'").bind(b.agreement_id,partnerId).first();
+      if (!agreement) return error("Executed partner agreement not found",409);
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,gross_basis_definition,deduction_rules_json,fx_rule_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,datetime('now'))")
+        .bind(id,partnerId,String(b.agreement_id),String(b.schedule_version),String(b.pricing_model),String(b.currency).toUpperCase(),
+          String(b.effective_at),b.gross_basis_definition||null,JSON.stringify(b.deduction_rules||{}),b.fx_rule?JSON.stringify(b.fx_rule):null,
+          String(b.rounding_rule||"minor_unit_half_up"),String(b.reporting_frequency||"monthly"),user.id).run();
+      await audit(partnerId,null,"partner_commercial_schedule_created",path,null,"active","admin",{schedule_id:id});
+      return json({success:true,schedule_id:id,status:"active"},201);
+    }
+    if (action==="grants") {
+      if (method!=="POST") return error("Method not allowed",405);
+      const b=await readBody();
+      const scopeType=String(b?.scope_type||"song"), useType=String(b?.use_type||"ai_playback");
+      if (!b || !b.agreement_id || !["song","artist","all_eligible","approved_collection"].includes(scopeType) ||
+          !["ai_playback","ai_training"].includes(useType) || !b.territory || !b.starts_at ||
+          (scopeType==="song"&&!b.song_id) || (scopeType==="artist"&&!b.artist_id) ||
+          (scopeType==="approved_collection"&&!b.collection_reference)) {
+        return error("Valid agreement, scope, use type, territory and start date are required",400);
+      }
+      const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE id=? AND partner_id=? AND status='executed'").bind(b.agreement_id,partnerId).first();
+      if (!agreement) return error("Executed partner agreement not found",409);
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO partner_catalogue_grants (id,partner_id,agreement_id,scope_type,song_id,artist_id,collection_reference,use_type,territory,starts_at,expires_at,status,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'active',?,datetime('now'))")
+        .bind(id,partnerId,b.agreement_id,scopeType,b.song_id||null,b.artist_id||null,b.collection_reference||null,useType,
+          String(b.territory).toUpperCase(),String(b.starts_at),b.expires_at||null,user.id).run();
+      await audit(partnerId,null,"partner_catalogue_grant_created",path,b.song_id||null,"active","admin",{grant_id:id,use_type:useType});
+      return json({success:true,grant_id:id,status:"active"},201);
+    }
     if (action==="approve") {
       const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(partnerId).first();
       if (!agreement) return error("An executed, effective partner agreement is required before activation",409);
