@@ -6785,15 +6785,15 @@ async function syncAdminAdRevenue(){
     if(message)message.textContent="Founder / Super Admin access required.";
     return;
   }
-  if(message)message.textContent="Requesting the latest official Adsterra report…";
+  if(message)message.textContent="Refreshing saved Adsterra reports…";
   try{
     const res=await fetch("/api/admin/ad-revenue-sync",{method:"POST",credentials:"include",cache:"no-store"});
     const data=await res.json().catch(()=>({}));
-    if(!res.ok||!data.success)throw new Error(data.error||`Ad report sync failed (HTTP ${res.status})`);
-    if(message)message.textContent="Sync completed. "+adReportNumber(data.rows_received,0)+" daily report rows received.";
+    if(!res.ok||!data.success)throw new Error(data.error||`Ad report refresh failed (HTTP ${res.status})`);
+    if(message)message.textContent="Saved Adsterra reports refreshed. "+adReportNumber(data.rows_received,0)+" daily report rows available.";
     await loadAdminAdRevenue();
   }catch(e){
-    if(message)message.textContent=e.message||"Could not synchronize advertising reports.";
+    if(message)message.textContent=e.message||"Could not refresh advertising reports.";
   }
 }
 async function loadAdminAdRevenue(){
