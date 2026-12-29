@@ -80,3 +80,24 @@ test("usage reports validate rights and playback at event time for delayed month
   assert.match(worker, /datetime\(expires_at\)>=datetime\(\?\)/);
   assert.doesNotMatch(worker, /valid_until IS NULL OR datetime\(valid_until\)>datetime\('now'\)/);
 });
+
+
+test("partner royalty dry-run is super-admin protected and remains separate from artist wallets", () => {
+  assert.match(worker, /royalties\/dry-run/);
+  assert.match(worker, /Founder or super-admin access required/);
+  assert.match(worker, /run_type='dry_run'/);
+  assert.match(worker, /royalty_calculation:"dry_run_only"/);
+  assert.match(worker, /artist_wallet_credits:"not_created"/);
+  assert.match(worker, /settlements:"disabled"/);
+  const start=worker.indexOf("async function partnerApiRoute");
+  const end=worker.indexOf("async function rightsRoute",start);
+  const api=worker.slice(start,end);
+  assert.doesNotMatch(api,/UPDATE\s+artist_wallets|INSERT\s+INTO\s+artist_wallets|UPDATE\s+artists\s+SET\s+earnings/i);
+});
+
+test("commercial schedule rules require explicit master/composition allocation splits", () => {
+  assert.match(worker, /master_share_bps/);
+  assert.match(worker, /composition_share_bps/);
+  assert.match(worker, /must total 10000 basis points/);
+  assert.match(worker, /RIGHTSHOLDER_SPLITS_NOT_VERIFIED_OR_NOT_100_PERCENT/);
+});
