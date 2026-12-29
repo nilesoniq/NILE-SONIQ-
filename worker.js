@@ -9481,14 +9481,13 @@ async function partnerApiRoute(request, env, path) {
       if(!eventId||seen.has(eventId)||!songId||!["ai_playback","ai_training"].includes(use)||!["playback_started","playback_completed","playback_interrupted","training_use","inference_use"].includes(type)||!Number.isFinite(time)||time<Date.parse(start)||time>=Date.parse(end)||time>now+300000||time<now-34560000000||!/^[A-Z]{2,3}$/.test(area)||!Number.isInteger(qty)||qty<0||qty>100000||(duration!==null&&(!Number.isInteger(duration)||duration<0||duration>86400)))return error("A usage event contains invalid IDs, event type, time, territory or measurement",422);
       seen.add(eventId);
       const decisionId=String(e.rights_decision_id||"");
-      const validDecision=await db.prepare("SELECT id FROM partner_rights_decisions WHERE id=? AND partner_id=? AND song_id=? AND use_type=? AND territory=? AND eligible=1 AND (valid_until IS NULL OR datetime(valid_until)>datetime('now')) LIMIT 1").bind(decisionId,credential.partner_id,songId,use,area).first();
-      if(!validDecision)return error("Each event must reference a current eligible NileSoniq rights decision for the same partner, song, use and territory",422);
-      const current=await checkRights(songId,use);if(!current.eligible)return error("A reported song is no longer rights-cleared: "+current.code,422);
+      const validDecision=await db.prepare("SELECT id FROM partner_rights_decisions WHERE id=? AND partner_id=? AND song_id=? AND use_type=? AND territory=? AND eligible=1 AND datetime(checked_at)<=datetime(?) AND (valid_until IS NULL OR datetime(valid_until)>=datetime(?)) LIMIT 1").bind(decisionId,credential.partner_id,songId,use,area,at,at).first();
+      if(!validDecision)return error("Each event must reference an eligible NileSoniq rights decision that was valid at the reported event time",422);
       let sessionId=null;
       if(use==="ai_playback"){
         sessionId=String(e.playback_session_id||"");
-        const session=await db.prepare("SELECT id FROM partner_playback_sessions WHERE id=? AND partner_id=? AND song_id=? AND permission_type='ai_playback' AND status='authorised' AND datetime(expires_at)>datetime('now') LIMIT 1").bind(sessionId,credential.partner_id,songId).first();
-        if(!session)return error("AI playback usage must reference an active NileSoniq playback session for that song",422);
+        const session=await db.prepare("SELECT id FROM partner_playback_sessions WHERE id=? AND partner_id=? AND song_id=? AND permission_type='ai_playback' AND status!='denied' AND datetime(issued_at)<=datetime(?) AND datetime(expires_at)>=datetime(?) AND (revoked_at IS NULL OR datetime(revoked_at)>datetime(?)) LIMIT 1").bind(sessionId,credential.partner_id,songId,at,at,at).first();
+        if(!session)return error("AI playback usage must reference a NileSoniq session valid at the reported event time",422);
       }else if(e.playback_session_id)return error("AI training usage must not reference a playback session",422);
       clean.push({eventId,songId,decisionId,use,type,at,area,qty,duration,sessionId,measurement:e.measurement&&typeof e.measurement==="object"?JSON.stringify(e.measurement).slice(0,4000):null});
     }
