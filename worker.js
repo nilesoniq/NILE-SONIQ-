@@ -9354,6 +9354,8 @@ async function partnerApiRoute(request, env, path) {
         if(!event.decision_eligible||!event.rights_snapshot_hash)holdReason="RIGHTS_DECISION_NOT_ELIGIBLE";
         if(!rule)holdReason=holdReason||"NO_MATCHING_SCHEDULE_RULE";
         if(rule){
+          if(schedule.pricing_model==="per_event"&&(rule.revenue_share_bps!==null&&rule.revenue_share_bps!==undefined))holdReason=holdReason||"SCHEDULE_RULE_PRICING_MODEL_MISMATCH";
+          if(schedule.pricing_model==="revenue_share"&&(rule.revenue_share_bps===null||rule.revenue_share_bps===undefined))holdReason=holdReason||"SCHEDULE_RULE_PRICING_MODEL_MISMATCH";
           try{allocation=JSON.parse(rule.allocation_rule_json||"{}")}catch{holdReason=holdReason||"INVALID_ALLOCATION_RULE"}
           if(!Number.isInteger(Number(allocation.master_share_bps))||!Number.isInteger(Number(allocation.composition_share_bps))||
              Number(allocation.master_share_bps)<0||Number(allocation.composition_share_bps)<0||
@@ -9403,9 +9405,13 @@ async function partnerApiRoute(request, env, path) {
       }
       const allocationCount=planned.reduce((n,item)=>n+item.allocations.length,0);
       const inputSnapshot={partner_id:partnerId,schedule_id:scheduleId,period_start:periodStart,period_end:periodEnd,
-        schedule_version:schedule.schedule_version,rounding_rule:schedule.rounding_rule,deduction_bps:deductionBps,
+        schedule_version:schedule.schedule_version,pricing_model:schedule.pricing_model,currency:schedule.currency,
+        rounding_rule:schedule.rounding_rule,deduction_bps:deductionBps,
         events:events.map(e=>({id:e.id,rights_decision_id:e.rights_decision_id,quantity:e.quantity,duration_seconds:e.duration_seconds,measurement_json:e.measurement_json})),
-        rules:rules.map(r=>({id:r.id,use_type:r.use_type,event_type:r.event_type,rate_amount_minor:r.rate_amount_minor,rate_basis:r.rate_basis,revenue_share_bps:r.revenue_share_bps,allocation_rule_json:r.allocation_rule_json}))};
+        rules:rules.map(r=>({id:r.id,use_type:r.use_type,event_type:r.event_type,rate_amount_minor:r.rate_amount_minor,rate_basis:r.rate_basis,revenue_share_bps:r.revenue_share_bps,allocation_rule_json:r.allocation_rule_json})),
+        allocation_preview:planned.map(item=>({event_id:item.event.id,hold_reason:item.holdReason,
+          allocations:item.allocations.map(x=>({song_id:x.song_id,rights_category:x.rights_category,rightsholder_record_id:x.rightsholder_record_id,
+            ownership_bps:x.ownership_bps,gross_allocation_minor:x.gross_allocation_minor,deductions_minor:x.deductions_minor}))}))};
       const inputHash=await sha256(JSON.stringify(inputSnapshot));
       const existing=await db.prepare("SELECT id,status,gross_amount_minor,deductions_amount_minor,net_amount_minor,currency FROM partner_royalty_calculation_runs WHERE partner_id=? AND schedule_id=? AND period_start=? AND period_end=? AND calculation_version=? AND run_type='dry_run' AND calculation_inputs_hash=? LIMIT 1")
         .bind(partnerId,scheduleId,periodStart,periodEnd,calculationVersion,inputHash).first();
@@ -9470,8 +9476,12 @@ async function partnerApiRoute(request, env, path) {
             Number(allocation.master_share_bps)+Number(allocation.composition_share_bps)!==10000) {
           return error("Each schedule rule needs a valid use_type, pricing basis/rate and master/composition allocation totalling 10000 basis points",400);
         }
-        if (rule.revenue_share_bps===undefined&&rule.rate_amount_minor===undefined) return error("Each schedule rule needs rate_amount_minor or revenue_share_bps",400);
-        if (rule.rate_amount_minor!==undefined&&!rule.rate_basis) return error("rate_basis is required when rate_amount_minor is supplied",400);
+        const hasRate=rule.rate_amount_minor!==undefined&&rule.rate_amount_minor!==null;
+        const hasShare=rule.revenue_share_bps!==undefined&&rule.revenue_share_bps!==null;
+        if (hasRate===hasShare) return error("Each schedule rule must define exactly one of rate_amount_minor or revenue_share_bps",400);
+        if (b.pricing_model==="per_event"&&!hasRate) return error("per_event schedules require rate_amount_minor rules",400);
+        if (b.pricing_model==="revenue_share"&&!hasShare) return error("revenue_share schedules require revenue_share_bps rules",400);
+        if (hasRate&&!rule.rate_basis) return error("rate_basis is required when rate_amount_minor is supplied",400);
       }
       await db.prepare("INSERT INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,gross_basis_definition,deduction_rules_json,fx_rule_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,datetime('now'))")
         .bind(id,partnerId,String(b.agreement_id),String(b.schedule_version),String(b.pricing_model),String(b.currency).toUpperCase(),
