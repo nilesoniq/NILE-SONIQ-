@@ -9322,6 +9322,53 @@ async function rightsRoute(request, env, path) {
       return json({success:true,claim_id:id,status:"pending"},201,{"Cache-Control":"no-store"});
     }
 
+    if (path === "/api/rights/evidence/upload" && request.method === "POST") {
+      if(!isArtist) return error("Artist account required",403);
+      if(!env.MEDIA_BUCKET) return error("Private evidence storage is not configured.",503);
+      let form;
+      try { form=await request.formData(); } catch { return error("Upload form could not be read.",400); }
+      const file=form.get("file");
+      const types=new Set(["application/pdf","image/jpeg","image/png"]);
+      if(!file||typeof file.arrayBuffer!=="function") return error("Choose a PDF, JPG or PNG evidence file.",422);
+      if(!types.has(String(file.type||"").toLowerCase())) return error("Only PDF, JPG and PNG evidence files are accepted.",415);
+      if(!file.size||file.size>10*1024*1024) return error("Evidence file must be between 1 byte and 10 MB.",413);
+      const evidenceType=String(form.get("evidence_type")||"");
+      const allowed=["distribution_agreement","song_ownership","master_ownership","composition_ownership","artist_declaration","verbal_permission_note","permission_consent","other"];
+      if(!allowed.includes(evidenceType)) return error("Choose a valid evidence type.",422);
+      const songId=String(form.get("song_id")||"").trim()||null;
+      if(songId){
+        const song=await env.DB.prepare("SELECT id,artist_id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+        if(!song) return error("Song not found.",404);
+        if(![String(user.id),artistId].includes(String(song.artist_id||""))) return error("This song is not linked to your artist account.",403);
+      }
+      const bytes=await file.arrayBuffer();
+      const digest=await crypto.subtle.digest("SHA-256",bytes);
+      const fileHash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
+      const id=crypto.randomUUID(),key="rights-evidence/"+artistId+"/"+id;
+      try {
+        await env.MEDIA_BUCKET.put(key,bytes,{httpMetadata:{contentType:String(file.type).toLowerCase()},customMetadata:{artistId,evidenceId:id,private:"true",fileHash}});
+        await env.DB.prepare("INSERT INTO rights_evidence (id,song_id,artist_id,evidence_type,storage_reference,file_hash,submitted_by,verification_status,notes) VALUES (?,?,?,?,?,?,?,'pending',?)").bind(id,songId,artistId,evidenceType,key,fileHash,user.id,String(form.get("notes")||"").trim().slice(0,2000)||null).run();
+        await rightsAuditEvent(env,{songId,artistId,entityType:"rights_evidence",entityId:id,eventType:"rights_evidence_uploaded",newStatus:"pending",performedBy:user.id,evidenceId:id,details:{content_type:String(file.type).toLowerCase(),size_bytes:file.size,file_hash:fileHash}});
+        return json({success:true,evidence_id:id,verification_status:"pending"},201,{"Cache-Control":"no-store"});
+      } catch(e) {
+        await env.MEDIA_BUCKET.delete(key).catch(()=>{});
+        throw e;
+      }
+    }
+
+    const evidenceFile=path.match(/^\/api\/rights\/evidence\/([^/]+)\/file$/);
+    if(evidenceFile&&request.method==="GET"){
+      const row=await env.DB.prepare("SELECT id,artist_id,storage_reference FROM rights_evidence WHERE id=? LIMIT 1").bind(evidenceFile[1]).first();
+      if(!row) return error("Evidence not found.",404);
+      const owner=Boolean(isArtist&&String(row.artist_id)===artistId);
+      if(!owner&&!canReview) return error("You are not allowed to view this evidence.",403);
+      if(!String(row.storage_reference||"").startsWith("rights-evidence/")) return error("Evidence file is not available in private storage.",404);
+      const object=await env.MEDIA_BUCKET.get(row.storage_reference);
+      if(!object) return error("Evidence file not found.",404);
+      const headers=new Headers({"Content-Type":object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":'inline; filename="rights-evidence"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});
+      return new Response(object.body,{status:200,headers});
+    }
+
     if (path === "/api/rights/evidence" && request.method === "POST") {
       if(!isArtist) return error("Artist account required",403);
       const body=await readBody(request);
