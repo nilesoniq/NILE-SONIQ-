@@ -9256,6 +9256,136 @@ async function rightsAuditEvent(env, event) {
   ).run();
 }
 
+
+async function partnerApiRoute(request, env, path) {
+  const db = env.PARTNER_DB;
+  if (!db) return error("Partner API database binding is not configured", 503);
+  const method = request.method;
+  const readBody = async () => { try { return await request.json(); } catch { return null; } };
+  const sha256 = async (value) => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+    return [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2,"0")).join("");
+  };
+  const audit = async (partnerId, credentialId, eventType, endpoint, songId, decision, actorType, details) => {
+    try {
+      await db.prepare("INSERT INTO partner_api_audit_events (id,partner_id,credential_id,event_type,endpoint,song_id,decision,actor_type,event_details_json) VALUES (?,?,?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),partnerId||null,credentialId||null,eventType,endpoint,songId||null,decision||null,actorType,details?JSON.stringify(details):null).run();
+    } catch(e) { console.error("Partner API audit failure",e?.message||e); }
+  };
+
+  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials)$/.test(path)) {
+    const user = await currentUser(request,env);
+    if (!user) return error("Authentication required",401);
+    const admin = await getAdmin(env,user);
+    if (!admin || !((isFounderUser(user)&&isFounderAdmin(admin)) || admin.role==="super_admin" || admin.rank==="super_admin")) {
+      return error("Founder or super-admin access required",403);
+    }
+    if (path === "/api/partner/admin/accounts" && method === "POST") {
+      const b=await readBody();
+      if (!b || !String(b.legal_name||"").trim() || !String(b.display_name||"").trim()) return error("legal_name and display_name are required",400);
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO partner_accounts (id,legal_name,display_name,registration_country,registration_number,website_url,primary_contact_name,primary_contact_email,status) VALUES (?,?,?,?,?,?,?,?, 'pending')")
+        .bind(id,String(b.legal_name).trim(),String(b.display_name).trim(),b.registration_country||null,b.registration_number||null,b.website_url||null,b.primary_contact_name||null,b.primary_contact_email||null).run();
+      await audit(null,null,"partner_account_created",path,null,"pending","admin",{partner_id:id});
+      return json({success:true,partner_id:id,status:"pending"},201);
+    }
+    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials)$/);
+    if (!match) return error("Partner admin endpoint not found",404);
+    const partnerId=match[1], action=match[2];
+    const partner=await db.prepare("SELECT id,status FROM partner_accounts WHERE id=?").bind(partnerId).first();
+    if (!partner) return error("Partner account not found",404);
+    if (method!=="POST") return error("Method not allowed",405);
+    if (action==="approve") {
+      const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(partnerId).first();
+      if (!agreement) return error("An executed, effective partner agreement is required before activation",409);
+      await db.prepare("UPDATE partner_accounts SET status='active',approved_by=?,approved_at=datetime('now'),suspension_reason=NULL,updated_at=datetime('now') WHERE id=?").bind(user.id,partnerId).run();
+      await audit(partnerId,null,"partner_account_approved",path,null,"active","admin",null);
+      return json({success:true,partner_id:partnerId,status:"active"});
+    }
+    if (action==="credentials") {
+      if (partner.status!=="active") return error("Partner must be active before credentials can be issued",409);
+      const b=await readBody(), label=String(b?.credential_label||"").trim(), environment=String(b?.environment||"sandbox");
+      const scopes=Array.isArray(b?.scopes)?b.scopes:[];
+      const allowed=["catalogue:search","rights:check"];
+      if (!label || !["sandbox","production"].includes(environment) || !scopes.length || scopes.some(x=>!allowed.includes(x))) return error("Provide a label, valid environment and supported scopes",400);
+      if (environment==="production") {
+        const schedule=await db.prepare("SELECT id FROM partner_commercial_schedules WHERE partner_id=? AND status='active' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) LIMIT 1").bind(partnerId).first();
+        if (!schedule) return error("An active commercial schedule is required for production credentials",409);
+      }
+      const token="nsp_"+environment+"_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
+      const id=crypto.randomUUID(), hash=await sha256(token);
+      await db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version) VALUES (?,?,?,?,?,?, '1')")
+        .bind(id,partnerId,label,hash,environment,JSON.stringify(scopes)).run();
+      await audit(partnerId,id,"partner_credential_issued",path,null,"active","admin",{environment,scopes});
+      return json({success:true,credential_id:id,environment,scopes,api_key:token,warning:"Copy this API key now. It will not be shown again."},201);
+    }
+  }
+
+  if (!path.startsWith("/api/partner/v1/")) return error("Partner endpoint not found",404);
+  if (method!=="GET" && method!=="POST") return error("Method not allowed",405);
+  const auth=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_(sandbox|production)_[A-Za-z0-9]+)$/);
+  if (!auth) return error("Valid partner bearer credential required",401);
+  const tokenHash=await sha256(auth[1]);
+  const credential=await db.prepare("SELECT c.id,c.partner_id,c.environment,c.scopes_json,p.status AS partner_status FROM partner_credentials c JOIN partner_accounts p ON p.id=c.partner_id WHERE c.credential_hash=? AND c.status='active' AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')) LIMIT 1").bind(tokenHash).first();
+  if (!credential || credential.partner_status!=="active" || credential.environment!==auth[2]) return error("Partner credential is invalid, expired or inactive",401);
+  const scopes=(()=>{try{return JSON.parse(credential.scopes_json)}catch{return []}})();
+  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":null;
+  if (!scope) return error("Partner endpoint not found",404);
+  if (!scopes.includes(scope)) return error("Credential lacks required scope",403);
+  await db.prepare("UPDATE partner_credentials SET last_used_at=datetime('now') WHERE id=?").bind(credential.id).run();
+
+  const body=method==="POST"?(await readBody()):null;
+  const params=new URL(request.url).searchParams;
+  const territory=String(body?.territory||params.get("territory")||"UG").toUpperCase();
+  if (!/^[A-Z]{2,3}$/.test(territory)) return error("Invalid territory",400);
+
+  const checkRights=async(songId,useType)=>{
+    if (!["ai_playback","ai_training"].includes(useType)) return {eligible:false,code:"UNSUPPORTED_USE"};
+    const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(credential.partner_id).first();
+    if (!agreement) return {eligible:false,code:"NO_ACTIVE_PARTNER_AGREEMENT"};
+    const grant=await db.prepare("SELECT id FROM partner_catalogue_grants WHERE partner_id=? AND use_type=? AND status='active' AND territory IN (?, 'WORLDWIDE', '*') AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=(SELECT artist_id FROM songs WHERE id=?))) LIMIT 1").bind(credential.partner_id,useType,territory,songId,songId).first();
+    if (!grant) return {eligible:false,code:"NO_PARTNER_CATALOGUE_GRANT"};
+    const perm=await env.DB.prepare("SELECT id,master_rights_verified,composition_rights_verified FROM song_permissions WHERE song_id=? AND permission_type=? AND permission_status='granted' AND (starts_at IS NULL OR datetime(starts_at)<=datetime('now')) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (territory IS NULL OR territory='' OR territory='WORLDWIDE' OR territory=?) ORDER BY datetime(updated_at) DESC LIMIT 1").bind(songId,useType,territory).first();
+    if (!perm || !perm.master_rights_verified || !perm.composition_rights_verified) return {eligible:false,code:"SONG_PERMISSION_NOT_VERIFIED"};
+    const rights=await env.DB.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(songId).all();
+    const rows=rights.results||[];
+    if (!["master","composition"].every(c=>rows.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))) return {eligible:false,code:"MASTER_OR_COMPOSITION_RIGHTS_UNVERIFIED"};
+    const holders=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN verification_status='verified' AND evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders WHERE song_right_id IN (SELECT id FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition'))").bind(songId).first();
+    if (!holders || !holders.total || Number(holders.verified)!==Number(holders.total)) return {eligible:false,code:"RIGHTSHOLDER_EVIDENCE_INCOMPLETE"};
+    return {eligible:true,code:"ELIGIBLE"};
+  };
+
+  if (path==="/api/partner/v1/catalogue/search" && method==="GET") {
+    const term=String(params.get("q")||"").trim().slice(0,100), limit=Math.min(50,Math.max(1,Number(params.get("limit")||20)));
+    const rows=await env.DB.prepare("SELECT id,title,artist,genre,cover_url FROM songs WHERE approved=1 AND (review_status IS NULL OR review_status IN ('approved','published')) AND (?='' OR title LIKE ? OR artist LIKE ?) ORDER BY created_at DESC LIMIT ?")
+      .bind(term,"%"+term+"%","%"+term+"%",limit*4).all();
+    const results=[];
+    for (const song of rows.results||[]) {
+      const decision=await checkRights(song.id,"ai_playback");
+      await db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'))")
+        .bind(crypto.randomUUID(),credential.partner_id,song.id,"ai_playback",territory,decision.eligible?1:0,decision.code,await sha256(JSON.stringify(decision))).run();
+      if (decision.eligible) results.push({id:song.id,title:song.title,artist:song.artist,genre:song.genre,cover_url:song.cover_url});
+      if (results.length>=limit) break;
+    }
+    await audit(credential.partner_id,credential.id,"catalogue_search",path,null,"completed","partner",{query:term,result_count:results.length});
+    return json({success:true,territory,count:results.length,results});
+  }
+
+  if (path==="/api/partner/v1/rights/check" && method==="POST") {
+    const songId=String(body?.song_id||"").trim(), useType=String(body?.use_type||"ai_playback");
+    if (!songId) return error("song_id is required",400);
+    const song=await env.DB.prepare("SELECT id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+    if (!song) return error("Song not found",404);
+    const decision=await checkRights(songId,useType), decisionId=crypto.randomUUID();
+    const snapshot=await sha256(JSON.stringify({partner:credential.partner_id,songId,useType,territory,decision,at:new Date().toISOString()}));
+    await db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)")
+      .bind(decisionId,credential.partner_id,songId,useType,territory,decision.eligible?1:0,decision.code,snapshot,request.headers.get("X-Request-ID")||null).run();
+    await audit(credential.partner_id,credential.id,"rights_check",path,songId,decision.code,"partner",null);
+    return json({success:true,song_id:songId,use_type:useType,territory,eligible:decision.eligible,decision_code:decision.code,decision_id:decisionId});
+  }
+  return error("Partner API endpoint not implemented",501);
+}
+
 async function rightsRoute(request, env, path) {
   const user = await currentUser(request, env);
   if (!user) return error("Authentication required", 401);
@@ -10643,6 +10773,8 @@ export default {
         response = await recordPublicVisitorEvent(request, env);
       } else if (path === "/api/uploads/check") {
         response = await uploadPreflightRoute(request, env);
+      } else if (path === "/api/partner" || path.startsWith("/api/partner/")) {
+        response = await partnerApiRoute(request, env, path);
       } else if (path === "/api/rights" || path.startsWith("/api/rights/")) {
         response = await rightsRoute(request, env, path);
       } else if (path === "/api/artist/notifications") {
