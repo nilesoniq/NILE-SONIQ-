@@ -9345,15 +9345,23 @@ async function rightsRoute(request, env, path) {
       const digest=await crypto.subtle.digest("SHA-256",bytes);
       const fileHash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
       const id=crypto.randomUUID(),key="rights-evidence/"+artistId+"/"+id;
+      const head=new Uint8Array(bytes.slice(0,8));
+      const mime=String(file.type).toLowerCase();
+      const signatureOk=mime==="application/pdf"
+        ? String.fromCharCode(...head.slice(0,5))==="%PDF-"
+        : mime==="image/jpeg"
+          ? head[0]===0xff&&head[1]===0xd8&&head[2]===0xff
+          : head[0]===0x89&&head[1]===0x50&&head[2]===0x4e&&head[3]===0x47&&head[4]===0x0d&&head[5]===0x0a&&head[6]===0x1a&&head[7]===0x0a;
+      if(!signatureOk) return error("The file contents do not match the selected PDF, JPG or PNG type.",415);
       try {
-        await env.MEDIA_BUCKET.put(key,bytes,{httpMetadata:{contentType:String(file.type).toLowerCase()},customMetadata:{artistId,evidenceId:id,private:"true",fileHash}});
+        await env.MEDIA_BUCKET.put(key,bytes,{httpMetadata:{contentType:mime},customMetadata:{artistId,evidenceId:id,private:"true",fileHash}});
         await env.DB.prepare("INSERT INTO rights_evidence (id,song_id,artist_id,evidence_type,storage_reference,file_hash,submitted_by,verification_status,notes) VALUES (?,?,?,?,?,?,?,'pending',?)").bind(id,songId,artistId,evidenceType,key,fileHash,user.id,String(form.get("notes")||"").trim().slice(0,2000)||null).run();
-        await rightsAuditEvent(env,{songId,artistId,entityType:"rights_evidence",entityId:id,eventType:"rights_evidence_uploaded",newStatus:"pending",performedBy:user.id,evidenceId:id,details:{content_type:String(file.type).toLowerCase(),size_bytes:file.size,file_hash:fileHash}});
-        return json({success:true,evidence_id:id,verification_status:"pending"},201,{"Cache-Control":"no-store"});
       } catch(e) {
         await env.MEDIA_BUCKET.delete(key).catch(()=>{});
         throw e;
       }
+      await rightsAuditEvent(env,{songId,artistId,entityType:"rights_evidence",entityId:id,eventType:"rights_evidence_uploaded",newStatus:"pending",performedBy:user.id,evidenceId:id,details:{content_type:mime,size_bytes:file.size,file_hash:fileHash}});
+      return json({success:true,evidence_id:id,verification_status:"pending"},201,{"Cache-Control":"no-store"});
     }
 
     const evidenceFile=path.match(/^\/api\/rights\/evidence\/([^/]+)\/file$/);
@@ -9362,6 +9370,7 @@ async function rightsRoute(request, env, path) {
       if(!row) return error("Evidence not found.",404);
       const owner=Boolean(isArtist&&String(row.artist_id)===artistId);
       if(!owner&&!canReview) return error("You are not allowed to view this evidence.",403);
+      if(!env.MEDIA_BUCKET) return error("Private evidence storage is not configured.",503);
       if(!String(row.storage_reference||"").startsWith("rights-evidence/")) return error("Evidence file is not available in private storage.",404);
       const object=await env.MEDIA_BUCKET.get(row.storage_reference);
       if(!object) return error("Evidence file not found.",404);
@@ -9478,8 +9487,8 @@ async function rightsRoute(request, env, path) {
       const evidenceId=String(body.evidence_id||"").trim()||null;
       if(status==="verified"){
         if(!evidenceId) return error("Verified rights require supporting evidence.",422);
-        const ev=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' LIMIT 1").bind(evidenceId).first();
-        if(!ev) return error("Supporting evidence must be verified first.",409);
+        const ev=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' AND (song_id=? OR song_id IS NULL) LIMIT 1").bind(evidenceId,songId).first();
+        if(!ev) return error("Supporting evidence must be verified and linked to this song (or be artist-level evidence).",409);
       }
       const holders=Array.isArray(body.holders)?body.holders.slice(0,30):[];
       for(const h of holders){
