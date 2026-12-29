@@ -6,6 +6,8 @@ on:
     paths:
       - "worker.js"
       - "index.html"
+      - "migrations/20261230_partner_platform_v1.sql"
+      - "tests/**"
       - ".github/workflows/rights-code-check.yml"
   pull_request:
     paths:
