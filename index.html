@@ -10271,6 +10271,10 @@ async function showPublicSongPage(song){
       <button type="button" class="btn btn-dark" onclick="closePublicSongPage()">← Back to Home</button>
     </div>
     <style>
+      .public-song-ad-slot{width:100%;max-width:340px;margin:24px auto 28px;padding:12px 8px;text-align:center;box-sizing:border-box;border:1px solid #292929;border-radius:12px;background:#101010}
+      .public-song-ad-label{font-size:9px;letter-spacing:1.5px;color:#777;margin:0 0 8px}
+      .public-song-ad-frame{width:300px;max-width:100%;height:250px;min-height:250px;margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden}
+      .public-song-ad-frame iframe{max-width:100%;border:0}
       .public-song-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
       .public-song-meta span{padding:7px 10px;background:#202020;border:1px solid #333;border-radius:9px;color:#ccc;font-size:13px}
       .public-song-lyrics{margin-top:22px;padding:16px;background:#151515;border:1px solid #303030;border-radius:12px}
@@ -10298,6 +10302,10 @@ async function showPublicSongPage(song){
         <p class="public-song-url">${escapeHtml(window.location.origin + url)}</p>
       </div>
     </div>
+    <section id="publicSongAdSlot" class="public-song-ad-slot" aria-label="Advertisement">
+      <div class="public-song-ad-label">ADVERTISEMENT</div>
+      <div class="public-song-ad-frame"></div>
+    </section>
     <section class="public-song-more">
       <div class="public-song-more-heading">
         <div><h2>More music from ${escapeHtml(safeArtistName)}</h2><p>Keep listening to this artist.</p></div>
@@ -10306,6 +10314,22 @@ async function showPublicSongPage(song){
       <div class="public-song-related-list">${relatedHtml}</div>
     </section>
   `;
+
+  // Load the dedicated 300x250 Adsterra unit on individual shared-song pages.
+  const songAdSlot = document.getElementById("publicSongAdSlot");
+  const songAdFrame = songAdSlot?.querySelector(".public-song-ad-frame");
+  if(songAdFrame){
+    songAdFrame.replaceChildren();
+    const options = document.createElement("script");
+    options.text = "atOptions = "+JSON.stringify({key:"b19f1e54ec0caa540968178d52ea8f9d",format:"iframe",height:250,width:300,params:{} })+";";
+    songAdFrame.appendChild(options);
+    const adLoader = document.createElement("script");
+    adLoader.async = true;
+    adLoader.setAttribute("data-cfasync","false");
+    adLoader.src = "https://bauval.org/22/b19f1e54ec0caa540968178d52ea8f9d";
+    adLoader.onerror = function(){ songAdFrame.textContent = "Advertisement is temporarily unavailable."; };
+    songAdFrame.appendChild(adLoader);
+  }
 
   document.title = `${title} — ${safeArtistName} | NileSoniq`;
   let canonical = document.querySelector('link[rel="canonical"]');
