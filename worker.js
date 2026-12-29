@@ -9434,11 +9434,19 @@ async function rightsRoute(request, env, path) {
         const ev=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' LIMIT 1").bind(evidenceId).first();
         if(!ev) return error("Supporting evidence must be verified first.",409);
       }
+      const holders=Array.isArray(body.holders)?body.holders.slice(0,30):[];
+      for(const h of holders){
+        const holderType=String(h?.holder_type||"").toLowerCase(),holderName=String(h?.holder_name||"").trim().slice(0,200);
+        const holderArtistId=String(h?.holder_artist_id||"").trim()||null;
+        const pct=h?.ownership_percentage===null||h?.ownership_percentage===undefined||h?.ownership_percentage===""?null:Number(h.ownership_percentage);
+        if(!["artist","label","producer","songwriter","publisher","other"].includes(holderType)||!holderName) return error("Each rights holder needs a valid type and name.",422);
+        if(pct!==null&&(!Number.isFinite(pct)||pct<0||pct>100)) return error("Ownership percentages must be between 0 and 100.",422);
+        if(holderArtistId&&!await env.DB.prepare("SELECT id FROM artists WHERE id=? LIMIT 1").bind(holderArtistId).first()) return error("Invalid rights-holder artist ID.",422);
+      }
       await env.DB.prepare("INSERT INTO song_rights (id,song_id,rights_category,verification_status,verification_notes,verified_by,verified_at,evidence_id) VALUES (?,?,?,?,?,?,CASE WHEN ?='verified' THEN datetime('now') ELSE NULL END,?) ON CONFLICT(song_id,rights_category) DO UPDATE SET verification_status=excluded.verification_status,verification_notes=excluded.verification_notes,verified_by=excluded.verified_by,verified_at=excluded.verified_at,evidence_id=excluded.evidence_id,updated_at=datetime('now')").bind(
         crypto.randomUUID(),songId,category,status,String(body.verification_notes||"").trim().slice(0,2000)||null,admin.id,status,evidenceId
       ).run();
       const right=await env.DB.prepare("SELECT id FROM song_rights WHERE song_id=? AND rights_category=? LIMIT 1").bind(songId,category).first();
-      const holders=Array.isArray(body.holders)?body.holders.slice(0,30):[];
       for(const h of holders){
         const holderType=String(h?.holder_type||"").toLowerCase(),holderName=String(h?.holder_name||"").trim().slice(0,200);
         const holderArtistId=String(h?.holder_artist_id||"").trim()||null;
