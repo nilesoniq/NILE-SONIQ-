@@ -8,6 +8,7 @@ on:
       - "index.html"
       - "migrations/20261230_partner_platform_v1.sql"
       - "tests/**"
+      - "wrangler.toml"
       - ".github/workflows/rights-code-check.yml"
   pull_request:
     paths:
@@ -68,5 +69,9 @@ jobs:
             node --check "$file"
           done
 
+      - name: Install Worker runtime dependencies for integration tests
+        run: npm install --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Run partner API contract tests
         run: node --test tests/partner-api-contract.test.mjs
+      - name: Run partner API runtime integration tests
+        run: node --experimental-sqlite --test tests/partner-api-integration.test.mjs
