@@ -9357,7 +9357,7 @@ async function partnerApiRoute(request, env, path) {
       if (partner.status!=="active") return error("Partner must be active before credentials can be issued",409);
       const b=await readBody(), label=String(b?.credential_label||"").trim(), environment=String(b?.environment||"sandbox");
       const scopes=Array.isArray(b?.scopes)?b.scopes:[];
-      const allowed=["catalogue:search","rights:check"];
+      const allowed=["catalogue:search","rights:check","playback:authorize","usage:report"];
       if (!label || !["sandbox","production"].includes(environment) || !scopes.length || scopes.some(x=>!allowed.includes(x))) return error("Provide a label, valid environment and supported scopes",400);
       if (environment==="production") {
         const schedule=await db.prepare("SELECT id FROM partner_commercial_schedules WHERE partner_id=? AND status='active' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) LIMIT 1").bind(partnerId).first();
@@ -9372,6 +9372,48 @@ async function partnerApiRoute(request, env, path) {
     }
   }
 
+
+  // Media delivery uses a separate opaque, short-lived token, not a partner API key.
+  const mediaMatch=path.match(/^\/api\/partner\/v1\/playback\/([A-Za-z0-9-]+)$/);
+  if(mediaMatch&&request.method==="GET"){
+    const mediaToken=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_play_[A-Za-z0-9]+)$/)?.[1];
+    if(!mediaToken)return error("A valid playback authorisation token is required",401);
+    const session=await db.prepare(`SELECT s.id,s.partner_id,s.song_id,s.territory,s.status,s.expires_at,s.media_token_hash,p.status AS partner_status,a.audio_url,a.file_url FROM partner_playback_sessions s JOIN partner_accounts p ON p.id=s.partner_id JOIN songs a ON a.id=s.song_id WHERE s.id=? LIMIT 1`).bind(mediaMatch[1]).first();
+    if(!session||session.partner_status!=="active"||session.status!=="authorised"||!session.expires_at||Date.parse(session.expires_at)<=Date.now()||await sha256(mediaToken)!==String(session.media_token_hash||""))return error("Playback authorisation is invalid, expired or revoked",403);
+    const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(session.partner_id).first();
+    const grant=await db.prepare("SELECT id FROM partner_catalogue_grants WHERE partner_id=? AND use_type='ai_playback' AND status='active' AND territory IN (?, 'WORLDWIDE', '*') AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=(SELECT artist_id FROM songs WHERE id=?))) LIMIT 1").bind(session.partner_id,session.territory,session.song_id,session.song_id).first();
+    const permission=await env.DB.prepare("SELECT id FROM song_permissions WHERE song_id=? AND permission_type='ai_playback' AND permission_status='granted' AND master_rights_verified=1 AND composition_rights_verified=1 AND (starts_at IS NULL OR datetime(starts_at)<=datetime('now')) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (territory IS NULL OR territory='' OR territory='WORLDWIDE' OR territory=?) LIMIT 1").bind(session.song_id,session.territory).first();
+    const rights=await env.DB.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(session.song_id).all();
+    const holders=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN verification_status='verified' AND evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders WHERE song_right_id IN (SELECT id FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition'))").bind(session.song_id).first();
+    const rr=rights.results||[];
+    if(!agreement||!grant||!permission||!["master","composition"].every(c=>rr.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))||!holders||!holders.total||Number(holders.total)!==Number(holders.verified)){
+      await db.prepare("UPDATE partner_playback_sessions SET status='revoked',revoked_at=datetime('now') WHERE id=? AND status='authorised'").bind(session.id).run();
+      return error("Song rights are no longer eligible for licensed playback",403);
+    }
+    if(!env.MEDIA_BUCKET)return error("Licensed media storage is not configured",503);
+    const ref=String(session.audio_url||session.file_url||"").trim();
+    let audioUrl;try{audioUrl=new URL(ref,new URL(request.url).origin)}catch{return error("Song audio reference is invalid",404)}
+    if(audioUrl.origin!==new URL(request.url).origin||!audioUrl.pathname.startsWith("/api/storage/audio/"))return error("Song audio is not in NileSoniq managed audio storage",404);
+    let objectPath;try{objectPath=audioUrl.pathname.slice("/api/storage/audio/".length).split("/").map(decodeURIComponent).join("/")}catch{return error("Song audio reference is invalid",404)}
+    if(!objectPath||objectPath.split("/").some(p=>!p||p==="."||p===".."))return error("Song audio reference is invalid",404);
+    const key="audio/"+objectPath,meta=await env.MEDIA_BUCKET.head(key);
+    if(!meta)return error("Song audio file was not found",404);
+    const headers=new Headers({"Content-Type":meta.httpMetadata?.contentType||"application/octet-stream","Cache-Control":"private, no-store","Accept-Ranges":"bytes","X-Content-Type-Options":"nosniff"});
+    const range=request.headers.get("Range");
+    if(range){
+      const m=/^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if(!m||(!m[1]&&!m[2])||!meta.size){headers.set("Content-Range",`bytes */${meta.size}`);return new Response(null,{status:416,headers})}
+      let start,end;
+      if(!m[1]){const suffix=Number(m[2]);if(!Number.isSafeInteger(suffix)||suffix<=0)return new Response(null,{status:416,headers});start=Math.max(0,meta.size-suffix);end=meta.size-1}
+      else{start=Number(m[1]);end=m[2]?Number(m[2]):meta.size-1;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=meta.size||end<start)return new Response(null,{status:416,headers});end=Math.min(end,meta.size-1)}
+      const length=end-start+1,obj=await env.MEDIA_BUCKET.get(key,{range:{offset:start,length}});
+      if(!obj)return error("Song audio file was not found",404);
+      headers.set("Content-Length",String(length));headers.set("Content-Range",`bytes ${start}-${end}/${meta.size}`);
+      return new Response(obj.body,{status:206,headers});
+    }
+    const obj=await env.MEDIA_BUCKET.get(key);if(!obj)return error("Song audio file was not found",404);
+    headers.set("Content-Length",String(meta.size));return new Response(obj.body,{status:200,headers});
+  }
   if (!path.startsWith("/api/partner/v1/")) return error("Partner endpoint not found",404);
   if (method!=="GET" && method!=="POST") return error("Method not allowed",405);
   const auth=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_(sandbox|production)_[A-Za-z0-9]+)$/);
@@ -9380,7 +9422,7 @@ async function partnerApiRoute(request, env, path) {
   const credential=await db.prepare("SELECT c.id,c.partner_id,c.environment,c.scopes_json,p.status AS partner_status FROM partner_credentials c JOIN partner_accounts p ON p.id=c.partner_id WHERE c.credential_hash=? AND c.status='active' AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')) LIMIT 1").bind(tokenHash).first();
   if (!credential || credential.partner_status!=="active" || credential.environment!==auth[2]) return error("Partner credential is invalid, expired or inactive",401);
   const scopes=(()=>{try{return JSON.parse(credential.scopes_json)}catch{return []}})();
-  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":null;
+  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":path.endsWith("/playback/authorize")?"playback:authorize":path.endsWith("/usage/report")?"usage:report":null;
   if (!scope) return error("Partner endpoint not found",404);
   if (!scopes.includes(scope)) return error("Credential lacks required scope",403);
   await db.prepare("UPDATE partner_credentials SET last_used_at=datetime('now') WHERE id=?").bind(credential.id).run();
@@ -9405,6 +9447,67 @@ async function partnerApiRoute(request, env, path) {
     if (!holders || !holders.total || Number(holders.verified)!==Number(holders.total)) return {eligible:false,code:"RIGHTSHOLDER_EVIDENCE_INCOMPLETE"};
     return {eligible:true,code:"ELIGIBLE"};
   };
+
+
+  if(path==="/api/partner/v1/playback/authorize"&&method==="POST"){
+    const songId=String(body?.song_id||"").trim(),clientId=String(body?.client_request_id||"").trim().slice(0,160);
+    if(!songId||clientId.length<8)return error("song_id and client_request_id (at least 8 characters) are required",400);
+    const prior=await db.prepare("SELECT id FROM partner_playback_sessions WHERE partner_id=? AND client_request_id=? LIMIT 1").bind(credential.partner_id,clientId).first();
+    if(prior)return error("client_request_id has already been used; submit a new identifier",409);
+    const song=await env.DB.prepare("SELECT id FROM songs WHERE id=? AND approved=1 AND (review_status IS NULL OR review_status IN ('approved','published')) LIMIT 1").bind(songId).first();
+    if(!song)return error("Approved song not found",404);
+    const decision=await checkRights(songId,"ai_playback");
+    if(!decision.eligible){await audit(credential.partner_id,credential.id,"playback_authorisation_denied",path,songId,decision.code,"partner",null);return error("Song is not cleared for licensed AI playback: "+decision.code,403)}
+    const decisionId=crypto.randomUUID(),snapshot=await sha256(JSON.stringify({partner:credential.partner_id,songId,useType:"ai_playback",territory,decision,at:new Date().toISOString()}));
+    await db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)").bind(decisionId,credential.partner_id,songId,"ai_playback",territory,1,"ELIGIBLE",snapshot,clientId).run();
+    const sessionId=crypto.randomUUID(),token="nsp_play_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,""),tokenHash=await sha256(token);
+    const issued=new Date(),expires=new Date(issued.getTime()+300000);
+    await db.prepare("INSERT INTO partner_playback_sessions (id,partner_id,song_id,permission_type,rights_decision_id,territory,client_request_id,status,issued_at,expires_at,media_token_hash) VALUES (?,?,?,'ai_playback',?,?,?,'authorised',?,?,?)").bind(sessionId,credential.partner_id,songId,decisionId,territory,clientId,issued.toISOString(),expires.toISOString(),tokenHash).run();
+    await audit(credential.partner_id,credential.id,"playback_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,expires_at:expires.toISOString()});
+    return json({success:true,song_id:songId,session_id:sessionId,permission:"ai_playback",territory,playback_url:new URL("/api/partner/v1/playback/"+sessionId,request.url).toString(),playback_token:token,token_type:"Bearer",expires_at:expires.toISOString(),instruction:"Send playback_token as the Authorization Bearer token. This token is shown once and expires in five minutes."},201,{"Cache-Control":"no-store"});
+  }
+
+  if(path==="/api/partner/v1/usage/report"&&method==="POST"){
+    const idem=String(request.headers.get("Idempotency-Key")||"").trim();
+    if(idem.length<8||idem.length>160)return error("Idempotency-Key header (8-160 characters) is required",400);
+    const reportId=String(body?.report_id||"").trim().slice(0,160),version=Number(body?.report_version||1),start=String(body?.period_start||""),end=String(body?.period_end||""),events=Array.isArray(body?.events)?body.events:[];
+    if(!reportId||!Number.isInteger(version)||version<1||!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end))||Date.parse(end)<=Date.parse(start)||!events.length||events.length>500)return error("Valid report ID/version, reporting period and 1-500 events are required",400);
+    const payload=JSON.stringify({report_id:reportId,report_version:version,period_start:start,period_end:end,events}),hash=await sha256(payload);
+    const old=await db.prepare("SELECT request_hash,status,response_reference,response_status FROM partner_idempotency_keys WHERE partner_id=? AND operation_scope='usage:report' AND idempotency_key=? LIMIT 1").bind(credential.partner_id,idem).first();
+    if(old){if(old.request_hash!==hash)return error("Idempotency key was reused with a different payload",409);if(old.status==="completed")return json({success:true,duplicate:true,batch_id:old.response_reference,status:"already_received"},Number(old.response_status||200));return error("Submission is already processing or failed; check the report before retrying",409)}
+    const now=Date.now(),seen=new Set(),clean=[];
+    for(const raw of events){
+      const e=raw&&typeof raw==="object"?raw:{},eventId=String(e.partner_event_id||"").trim().slice(0,160),songId=String(e.song_id||"").trim(),use=String(e.use_type||"ai_playback"),type=String(e.event_type||""),at=String(e.occurred_at||""),time=Date.parse(at),area=String(e.territory||territory).toUpperCase(),qty=Number(e.quantity??1),duration=e.duration_seconds==null?null:Number(e.duration_seconds);
+      if(!eventId||seen.has(eventId)||!songId||!["ai_playback","ai_training"].includes(use)||!["playback_started","playback_completed","playback_interrupted","training_use","inference_use"].includes(type)||!Number.isFinite(time)||time<Date.parse(start)||time>=Date.parse(end)||time>now+300000||time<now-34560000000||!/^[A-Z]{2,3}$/.test(area)||!Number.isInteger(qty)||qty<0||qty>100000||(duration!==null&&(!Number.isInteger(duration)||duration<0||duration>86400)))return error("A usage event contains invalid IDs, event type, time, territory or measurement",422);
+      seen.add(eventId);
+      const decisionId=String(e.rights_decision_id||"");
+      const validDecision=await db.prepare("SELECT id FROM partner_rights_decisions WHERE id=? AND partner_id=? AND song_id=? AND use_type=? AND territory=? AND eligible=1 AND (valid_until IS NULL OR datetime(valid_until)>datetime('now')) LIMIT 1").bind(decisionId,credential.partner_id,songId,use,area).first();
+      if(!validDecision)return error("Each event must reference a current eligible NileSoniq rights decision for the same partner, song, use and territory",422);
+      const current=await checkRights(songId,use);if(!current.eligible)return error("A reported song is no longer rights-cleared: "+current.code,422);
+      let sessionId=null;
+      if(use==="ai_playback"){
+        sessionId=String(e.playback_session_id||"");
+        const session=await db.prepare("SELECT id FROM partner_playback_sessions WHERE id=? AND partner_id=? AND song_id=? AND permission_type='ai_playback' AND status='authorised' AND datetime(expires_at)>datetime('now') LIMIT 1").bind(sessionId,credential.partner_id,songId).first();
+        if(!session)return error("AI playback usage must reference an active NileSoniq playback session for that song",422);
+      }else if(e.playback_session_id)return error("AI training usage must not reference a playback session",422);
+      clean.push({eventId,songId,decisionId,use,type,at,area,qty,duration,sessionId,measurement:e.measurement&&typeof e.measurement==="object"?JSON.stringify(e.measurement).slice(0,4000):null});
+    }
+    const idemId=crypto.randomUUID();
+    try{await db.prepare("INSERT INTO partner_idempotency_keys (id,partner_id,operation_scope,idempotency_key,request_hash,status,expires_at) VALUES (?,?,'usage:report',?,?,'processing',datetime('now','+30 days'))").bind(idemId,credential.partner_id,idem,hash).run()}catch{return error("This idempotency key has already been submitted",409)}
+    const batchId=crypto.randomUUID();
+    try{
+      await db.prepare("INSERT INTO partner_usage_report_batches (id,partner_id,report_id,report_version,period_start,period_end,payload_reference,payload_hash,status,event_count) VALUES (?,?,?,?,?,?,?,?,'processing',?)").bind(batchId,credential.partner_id,reportId,version,start,end,"inline-sha256:"+hash,hash,clean.length).run();
+      for(const e of clean)await db.prepare("INSERT INTO partner_usage_events (id,partner_id,report_batch_id,partner_event_id,song_id,playback_session_id,rights_decision_id,use_type,event_type,occurred_at,territory,quantity,duration_seconds,measurement_json,validation_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'accepted')").bind(crypto.randomUUID(),credential.partner_id,batchId,e.eventId,e.songId,e.sessionId,e.decisionId,e.use,e.type,e.at,e.area,e.qty,e.duration,e.measurement).run();
+      await db.prepare("UPDATE partner_usage_report_batches SET status='accepted',accepted_count=?,processing_summary=? WHERE id=?").bind(clean.length,JSON.stringify({accepted:clean.length,rejected:0,royalty_calculation:"disabled"}),batchId).run();
+      await db.prepare("UPDATE partner_idempotency_keys SET status='completed',response_status=201,response_reference=? WHERE id=?").bind(batchId,idemId).run();
+      await audit(credential.partner_id,credential.id,"usage_report_received",path,null,"accepted","partner",{batch_id:batchId,event_count:clean.length});
+      return json({success:true,batch_id:batchId,status:"accepted",events_received:clean.length,royalty_calculation:"not_run",artist_credits:"not_created"},201,{"Cache-Control":"no-store"});
+    }catch(e){
+      await db.prepare("UPDATE partner_idempotency_keys SET status='failed' WHERE id=?").bind(idemId).run();
+      await db.prepare("UPDATE partner_usage_report_batches SET status='reconciliation_required',processing_summary=? WHERE id=?").bind(JSON.stringify({error:"event_insert_failed"}),batchId).run().catch(()=>{});
+      console.error("Partner usage report persistence failed",e?.message||e);return error("Usage report could not be fully stored; contact NileSoniq with the report ID before retrying",503);
+    }
+  }
 
   if (path==="/api/partner/v1/catalogue/search" && method==="GET") {
     const term=String(params.get("q")||"").trim().slice(0,100), limit=Math.min(50,Math.max(1,Number(params.get("limit")||20)));
