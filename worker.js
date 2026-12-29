@@ -9273,7 +9273,7 @@ async function partnerApiRoute(request, env, path) {
     } catch(e) { console.error("Partner API audit failure",e?.message||e); }
   };
 
-  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants)$/.test(path)) {
+  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/.test(path)) {
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
     const admin = await getAdmin(env,user);
@@ -9289,12 +9289,145 @@ async function partnerApiRoute(request, env, path) {
       await audit(null,null,"partner_account_created",path,null,"pending","admin",{partner_id:id});
       return json({success:true,partner_id:id,status:"pending"},201);
     }
-    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials|agreements|schedules|grants)$/);
+    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/);
     if (!match) return error("Partner admin endpoint not found",404);
     const partnerId=match[1], action=match[2];
     const partner=await db.prepare("SELECT id,status FROM partner_accounts WHERE id=?").bind(partnerId).first();
     if (!partner) return error("Partner account not found",404);
     if (method!=="POST") return error("Method not allowed",405);
+    if (action==="royalties/dry-run") {
+      const b=await readBody();
+      const scheduleId=String(b?.schedule_id||"").trim();
+      const periodStart=String(b?.period_start||"");
+      const periodEnd=String(b?.period_end||"");
+      const calculationVersion=String(b?.calculation_version||"partner-dry-run-v1").slice(0,80);
+      if (!scheduleId||!Number.isFinite(Date.parse(periodStart))||!Number.isFinite(Date.parse(periodEnd))||
+          Date.parse(periodEnd)<=Date.parse(periodStart)||Date.parse(periodEnd)-Date.parse(periodStart)>366*24*60*60*1000) {
+        return error("schedule_id and a valid reporting period of no more than 366 days are required",400);
+      }
+      const schedule=await db.prepare("SELECT s.*,a.status AS agreement_status,a.effective_at AS agreement_effective_at,a.expires_at AS agreement_expires_at,a.terminated_at AS agreement_terminated_at FROM partner_commercial_schedules s JOIN partner_agreements a ON a.id=s.agreement_id WHERE s.id=? AND s.partner_id=? LIMIT 1")
+        .bind(scheduleId,partnerId).first();
+      if (!schedule||schedule.status!=="active"||schedule.agreement_status!=="executed"||schedule.agreement_terminated_at||
+          Date.parse(schedule.effective_at)>Date.parse(periodStart)||
+          (schedule.expires_at&&Date.parse(schedule.expires_at)<Date.parse(periodEnd))||
+          Date.parse(schedule.agreement_effective_at)>Date.parse(periodStart)||
+          (schedule.agreement_expires_at&&Date.parse(schedule.agreement_expires_at)<Date.parse(periodEnd))) {
+        return error("An active schedule and executed agreement covering the full reporting period are required",409);
+      }
+      if (!["per_event","revenue_share"].includes(schedule.pricing_model)) {
+        return error("This dry-run version supports per_event and revenue_share schedules only; fixed, guarantee and hybrid formulas need separate approval",409);
+      }
+      let deductionRules={};
+      try{deductionRules=JSON.parse(schedule.deduction_rules_json||"{}")}catch{return error("Schedule deduction rules are invalid JSON",409)}
+      const deductionBps=Number(deductionRules.deduction_bps??0);
+      if(!Number.isInteger(deductionBps)||deductionBps<0||deductionBps>10000)return error("Schedule deduction_bps must be an integer from 0 to 10000",409);
+      const rulesResult=await db.prepare("SELECT * FROM partner_schedule_rules WHERE schedule_id=? AND datetime(effective_at)<=datetime(?) AND (expires_at IS NULL OR datetime(expires_at)>=datetime(?)) ORDER BY effective_at,id")
+        .bind(scheduleId,periodStart,periodEnd).all();
+      const rules=rulesResult.results||[];
+      if(!rules.length)return error("No commercial schedule rules cover this reporting period",409);
+      const eventsResult=await db.prepare("SELECT e.*,b.status AS batch_status,d.eligible AS decision_eligible,d.rights_snapshot_hash FROM partner_usage_events e JOIN partner_usage_report_batches b ON b.id=e.report_batch_id LEFT JOIN partner_rights_decisions d ON d.id=e.rights_decision_id WHERE e.partner_id=? AND b.status='accepted' AND e.validation_status='accepted' AND datetime(e.occurred_at)>=datetime(?) AND datetime(e.occurred_at)<datetime(?) ORDER BY e.occurred_at,e.id")
+        .bind(partnerId,periodStart,periodEnd).all();
+      const events=eventsResult.results||[];
+      if(!events.length)return error("No accepted usage events were found in the selected reporting period",409);
+      const roundMinor=(value)=>{
+        if(schedule.rounding_rule==="floor")return Math.floor(value);
+        if(schedule.rounding_rule==="ceil")return Math.ceil(value);
+        return Math.floor(value+0.5);
+      };
+      const allocate=(amount,holders)=>{
+        const parts=holders.map(h=>{const exact=amount*h.ownership_bps/10000;return {...h,amount:Math.floor(exact),remainder:exact-Math.floor(exact)}});
+        let left=amount-parts.reduce((sum,p)=>sum+p.amount,0);
+        parts.sort((x,y)=>y.remainder-x.remainder||String(x.id).localeCompare(String(y.id)));
+        for(let i=0;i<left;i++)parts[i%parts.length].amount++;
+        return parts;
+      };
+      const planned=[],sourceBatchIds=new Set();
+      let grossTotal=0,deductionsTotal=0,netTotal=0,heldEvents=0;
+      for(const event of events){
+        sourceBatchIds.add(event.report_batch_id);
+        const matching=rules.filter(rule=>rule.use_type===event.use_type&&(rule.event_type===null||rule.event_type===event.event_type));
+        matching.sort((x,y)=>(x.event_type===event.event_type?0:1)-(y.event_type===event.event_type?0:1));
+        const rule=matching[0];
+        let holdReason=null,gross=0,allocation={};
+        if(!event.decision_eligible||!event.rights_snapshot_hash)holdReason="RIGHTS_DECISION_NOT_ELIGIBLE";
+        if(!rule)holdReason=holdReason||"NO_MATCHING_SCHEDULE_RULE";
+        if(rule){
+          try{allocation=JSON.parse(rule.allocation_rule_json||"{}")}catch{holdReason=holdReason||"INVALID_ALLOCATION_RULE"}
+          if(!Number.isInteger(Number(allocation.master_share_bps))||!Number.isInteger(Number(allocation.composition_share_bps))||
+             Number(allocation.master_share_bps)<0||Number(allocation.composition_share_bps)<0||
+             Number(allocation.master_share_bps)+Number(allocation.composition_share_bps)!==10000)holdReason=holdReason||"INVALID_RIGHTS_SPLIT";
+          if(rule.revenue_share_bps!==null&&rule.revenue_share_bps!==undefined){
+            let measurement={};try{measurement=JSON.parse(event.measurement_json||"{}")}catch{}
+            const revenue=Number(measurement.gross_revenue_minor);
+            if(!Number.isSafeInteger(revenue)||revenue<0)holdReason=holdReason||"MISSING_GROSS_REVENUE_MEASUREMENT";
+            else gross=roundMinor(revenue*Number(rule.revenue_share_bps)/10000);
+          }else{
+            const rate=Number(rule.rate_amount_minor),basis=String(rule.rate_basis||"");
+            if(!Number.isSafeInteger(rate)||rate<0)holdReason=holdReason||"INVALID_RATE";
+            else if(basis==="per_event"||basis==="per_unit")gross=rate*Number(event.quantity||0);
+            else if(basis==="per_second"&&event.duration_seconds!==null)gross=rate*Number(event.duration_seconds);
+            else if(basis==="per_minute"&&event.duration_seconds!==null)gross=roundMinor(rate*Number(event.duration_seconds)/60);
+            else holdReason=holdReason||"MISSING_OR_UNSUPPORTED_USAGE_MEASUREMENT";
+          }
+        }
+        if(!Number.isSafeInteger(gross)||gross<0||gross>Number.MAX_SAFE_INTEGER)holdReason=holdReason||"CALCULATED_AMOUNT_OUT_OF_RANGE";
+        if(holdReason){heldEvents++;planned.push({event,holdReason,allocations:[]});continue}
+        const masterPool=roundMinor(gross*Number(allocation.master_share_bps)/10000);
+        const categoryPools={master:masterPool,composition:gross-masterPool};
+        const eventAllocations=[];
+        for(const category of ["master","composition"]){
+          const right=await db.prepare("SELECT id,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category=? LIMIT 1").bind(event.song_id,category).first();
+          if(!right||right.verification_status!=="verified"||!right.evidence_id){holdReason="RIGHTS_EVIDENCE_NOT_VERIFIED";break}
+          const holderResult=await db.prepare("SELECT id,holder_type,holder_name,holder_artist_id,ownership_percentage,verification_status,evidence_id FROM song_rightsholders WHERE song_right_id=? ORDER BY id").bind(right.id).all();
+          const holderRows=holderResult.results||[];
+          const valid=holderRows.length>0&&holderRows.every(h=>h.verification_status==="verified"&&h.evidence_id&&h.ownership_percentage!==null&&Number(h.ownership_percentage)>=0);
+          const holders=holderRows.map(h=>({...h,ownership_bps:Math.round(Number(h.ownership_percentage)*100)}));
+          if(!valid||holders.reduce((sum,h)=>sum+h.ownership_bps,0)!==10000){holdReason="RIGHTSHOLDER_SPLITS_NOT_VERIFIED_OR_NOT_100_PERCENT";break}
+          for(const holder of allocate(categoryPools[category],holders)){
+            const deduction=roundMinor(holder.amount*deductionBps/10000);
+            eventAllocations.push({
+              song_id:event.song_id,rights_category:category,rightsholder_record_id:holder.id,
+              payee_reference:holder.holder_artist_id||holder.holder_name,ownership_bps:holder.ownership_bps,
+              pool_amount_minor:categoryPools[category],gross_allocation_minor:holder.amount,
+              deductions_minor:deduction,net_allocation_minor:holder.amount-deduction,
+              currency:schedule.currency,allocation_status:"calculated",hold_reason_code:null,
+              rights_snapshot_reference:String(event.rights_decision_id)+":"+String(event.rights_snapshot_hash)
+            });
+          }
+        }
+        if(holdReason){heldEvents++;planned.push({event,holdReason,allocations:[]});continue}
+        for(const allocationRow of eventAllocations){grossTotal+=allocationRow.gross_allocation_minor;deductionsTotal+=allocationRow.deductions_minor;netTotal+=allocationRow.net_allocation_minor}
+        planned.push({event,holdReason:null,allocations:eventAllocations});
+      }
+      const allocationCount=planned.reduce((n,item)=>n+item.allocations.length,0);
+      const inputSnapshot={partner_id:partnerId,schedule_id:scheduleId,period_start:periodStart,period_end:periodEnd,
+        schedule_version:schedule.schedule_version,rounding_rule:schedule.rounding_rule,deduction_bps:deductionBps,
+        events:events.map(e=>({id:e.id,rights_decision_id:e.rights_decision_id,quantity:e.quantity,duration_seconds:e.duration_seconds,measurement_json:e.measurement_json})),
+        rules:rules.map(r=>({id:r.id,use_type:r.use_type,event_type:r.event_type,rate_amount_minor:r.rate_amount_minor,rate_basis:r.rate_basis,revenue_share_bps:r.revenue_share_bps,allocation_rule_json:r.allocation_rule_json}))};
+      const inputHash=await sha256(JSON.stringify(inputSnapshot));
+      const existing=await db.prepare("SELECT id,status,gross_amount_minor,deductions_amount_minor,net_amount_minor,currency FROM partner_royalty_calculation_runs WHERE partner_id=? AND schedule_id=? AND period_start=? AND period_end=? AND calculation_version=? AND run_type='dry_run' AND calculation_inputs_hash=? LIMIT 1")
+        .bind(partnerId,scheduleId,periodStart,periodEnd,calculationVersion,inputHash).first();
+      if(existing)return json({success:true,duplicate:true,run_id:existing.id,status:existing.status,gross_amount_minor:existing.gross_amount_minor,deductions_amount_minor:existing.deductions_amount_minor,net_amount_minor:existing.net_amount_minor,currency:existing.currency,held_events:heldEvents,royalty_calculation:"dry_run_only",artist_wallet_credits:"not_created"});
+      const runId=crypto.randomUUID(),runStatus=heldEvents?"review_required":"calculated";
+      await db.prepare("INSERT INTO partner_royalty_calculation_runs (id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES (?,?,?,?,?,?,'dry_run',?,?,?,?,?,?,?)")
+        .bind(runId,partnerId,scheduleId,periodStart,periodEnd,calculationVersion,runStatus,JSON.stringify([...sourceBatchIds]),schedule.currency,grossTotal,deductionsTotal,netTotal,inputHash).run();
+      for(const item of planned){
+        if(item.holdReason){
+          await db.prepare("INSERT INTO partner_royalty_allocations (id,calculation_run_id,usage_event_id,song_id,rights_category,pool_amount_minor,gross_allocation_minor,deductions_minor,net_allocation_minor,currency,allocation_status,hold_reason_code,rights_snapshot_reference) VALUES (?,?,?,?,'other_approved',0,0,0,0,?,'held',?,?)")
+            .bind(crypto.randomUUID(),runId,item.event.id,item.event.song_id,schedule.currency,item.holdReason,String(item.event.rights_decision_id||"no-rights-decision")).run();
+        }else{
+          for(const row of item.allocations){
+            await db.prepare("INSERT INTO partner_royalty_allocations (id,calculation_run_id,usage_event_id,song_id,rights_category,rightsholder_record_id,payee_reference,ownership_bps,pool_amount_minor,gross_allocation_minor,deductions_minor,net_allocation_minor,currency,allocation_status,hold_reason_code,rights_snapshot_reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'calculated',NULL,?)")
+              .bind(crypto.randomUUID(),runId,item.event.id,row.song_id,row.rights_category,row.rightsholder_record_id,row.payee_reference,row.ownership_bps,row.pool_amount_minor,row.gross_allocation_minor,row.deductions_minor,row.net_allocation_minor,row.currency,row.rights_snapshot_reference).run();
+          }
+        }
+      }
+      await audit(partnerId,null,"partner_royalty_dry_run_created",path,null,runStatus,"admin",{run_id:runId,schedule_id:scheduleId,events:events.length,held_events:heldEvents,allocation_count:allocationCount});
+      return json({success:true,run_id:runId,status:runStatus,period_start:periodStart,period_end:periodEnd,
+        events_processed:events.length,held_events:heldEvents,allocations_created:allocationCount,
+        gross_amount_minor:grossTotal,deductions_amount_minor:deductionsTotal,net_amount_minor:netTotal,currency:schedule.currency,
+        royalty_calculation:"dry_run_only",settlements:"disabled",artist_wallet_credits:"not_created",existing_artist_earnings_untouched:true},201,{"Cache-Control":"no-store"});
+    }
     if (action==="agreements") {
       if (method!=="POST") return error("Method not allowed",405);
       const b=await readBody();
@@ -9320,11 +9453,35 @@ async function partnerApiRoute(request, env, path) {
       const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE id=? AND partner_id=? AND status='executed'").bind(b.agreement_id,partnerId).first();
       if (!agreement) return error("Executed partner agreement not found",409);
       const id=crypto.randomUUID();
+      const rules=Array.isArray(b.rules)?b.rules:[];
+      if (b.rules!==undefined&&!Array.isArray(b.rules)) return error("rules must be an array",400);
+      for (const rule of rules) {
+        const allocation=rule?.allocation_rule||{};
+        if (!["ai_playback","ai_training"].includes(String(rule?.use_type||"")) ||
+            (rule.event_type!==undefined&&rule.event_type!==null&&typeof rule.event_type!=="string") ||
+            (rule.rate_basis!==undefined&&rule.rate_basis!==null&&!["per_event","per_second","per_minute","per_unit"].includes(rule.rate_basis)) ||
+            (rule.rate_amount_minor!==undefined&&(!Number.isSafeInteger(Number(rule.rate_amount_minor))||Number(rule.rate_amount_minor)<0)) ||
+            (rule.revenue_share_bps!==undefined&&(!Number.isInteger(Number(rule.revenue_share_bps))||Number(rule.revenue_share_bps)<0||Number(rule.revenue_share_bps)>10000)) ||
+            !Number.isInteger(Number(allocation.master_share_bps)) ||
+            !Number.isInteger(Number(allocation.composition_share_bps)) ||
+            Number(allocation.master_share_bps)<0 || Number(allocation.composition_share_bps)<0 ||
+            Number(allocation.master_share_bps)+Number(allocation.composition_share_bps)!==10000) {
+          return error("Each schedule rule needs a valid use_type, pricing basis/rate and master/composition allocation totalling 10000 basis points",400);
+        }
+        if (rule.revenue_share_bps===undefined&&rule.rate_amount_minor===undefined) return error("Each schedule rule needs rate_amount_minor or revenue_share_bps",400);
+        if (rule.rate_amount_minor!==undefined&&!rule.rate_basis) return error("rate_basis is required when rate_amount_minor is supplied",400);
+      }
       await db.prepare("INSERT INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,gross_basis_definition,deduction_rules_json,fx_rule_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,datetime('now'))")
         .bind(id,partnerId,String(b.agreement_id),String(b.schedule_version),String(b.pricing_model),String(b.currency).toUpperCase(),
           String(b.effective_at),b.gross_basis_definition||null,JSON.stringify(b.deduction_rules||{}),b.fx_rule?JSON.stringify(b.fx_rule):null,
           String(b.rounding_rule||"minor_unit_half_up"),String(b.reporting_frequency||"monthly"),user.id).run();
-      await audit(partnerId,null,"partner_commercial_schedule_created",path,null,"active","admin",{schedule_id:id});
+      for (const rule of rules) {
+        await db.prepare("INSERT INTO partner_schedule_rules (id,schedule_id,use_type,event_type,rate_amount_minor,rate_basis,revenue_share_bps,fixed_amount_minor,minimum_amount_minor,maximum_amount_minor,allocation_rule_json,effective_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),id,String(rule.use_type),rule.event_type||null,rule.rate_amount_minor??null,rule.rate_basis||null,
+            rule.revenue_share_bps??null,rule.fixed_amount_minor??null,rule.minimum_amount_minor??null,rule.maximum_amount_minor??null,
+            JSON.stringify(rule.allocation_rule),String(rule.effective_at||b.effective_at),rule.expires_at||null).run();
+      }
+      await audit(partnerId,null,"partner_commercial_schedule_created",path,null,"active","admin",{schedule_id:id,rule_count:rules.length});
       return json({success:true,schedule_id:id,status:"active"},201);
     }
     if (action==="grants") {
