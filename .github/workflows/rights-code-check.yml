@@ -1,0 +1,67 @@
+name: Rights workflow code checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "index.html"
+      - ".github/workflows/rights-code-check.yml"
+  pull_request:
+    paths:
+      - "worker.js"
+      - "index.html"
+      - ".github/workflows/rights-code-check.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Worker JavaScript syntax
+        run: node --check worker.js
+      - name: Check inline JavaScript in index.html
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=False)
+                  self.current = None
+                  self.parts = []
+                  self.scripts = []
+
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "script":
+                      attrs = dict(attrs)
+                      kind = (attrs.get("type") or "").lower()
+                      if kind in ("", "text/javascript", "application/javascript", "module"):
+                          self.current = []
+                      else:
+                          self.current = None
+
+              def handle_data(self, data):
+                  if self.current is not None:
+                      self.current.append(data)
+
+              def handle_endtag(self, tag):
+                  if tag.lower() == "script" and self.current is not None:
+                      self.scripts.append("".join(self.current))
+                      self.current = None
+
+          parser = Scripts()
+          parser.feed(Path("index.html").read_text(encoding="utf-8"))
+          if not parser.scripts:
+              raise SystemExit("No inline JavaScript blocks found")
+          for index, source in enumerate(parser.scripts, 1):
+              Path(f"/tmp/nilesoniq-inline-{index}.js").write_text(source, encoding="utf-8")
+          print(f"Extracted {len(parser.scripts)} inline JavaScript blocks")
+          PY
+          for file in /tmp/nilesoniq-inline-*.js; do
+            node --check "$file"
+          done
