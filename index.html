@@ -4308,6 +4308,7 @@ Uploaded songs are sent for admin approval before appearing publicly.
   <div style="border:1px solid #383838;border-radius:10px;padding:12px;margin:12px 0;">
     <h3>Submit rights evidence</h3><p style="font-size:12px;color:#aaa;">Private PDF, JPG or PNG upload, maximum 10 MB.</p>
     <div class="field"><label for="rightsEvidenceType">Evidence type</label><select id="rightsEvidenceType"><option value="song_ownership">Song ownership</option><option value="master_ownership">Master ownership</option><option value="composition_ownership">Composition ownership</option><option value="artist_declaration">Artist declaration</option><option value="distribution_agreement">Distribution agreement</option><option value="verbal_permission_note">Verbal permission note</option><option value="permission_consent">Permission consent</option><option value="other">Other</option></select></div>
+    <div class="field"><label for="rightsEvidenceSongPicker">Link evidence to a song (optional)</label><select id="rightsEvidenceSongPicker" style="width:100%;padding:10px;background:#171717;color:#fff;border:1px solid #444;border-radius:8px;"><option value="">General artist evidence</option></select></div>
     <div class="field"><label for="rightsEvidenceFile">Evidence file</label><input id="rightsEvidenceFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
     <div class="field"><label for="rightsEvidenceNotes">Notes (optional)</label><textarea id="rightsEvidenceNotes" rows="2" maxlength="2000"></textarea></div>
     <button class="btn btn-orange" type="button" onclick="uploadRightsEvidence()">Upload evidence</button>
@@ -6687,13 +6688,16 @@ async function loadArtistRights(){
     if(controls)controls.classList.toggle("hidden",!accepted);
     const songs=Array.isArray(window.nileSoniqArtistSongs)?window.nileSoniqArtistSongs:[];
     if(picker)picker.innerHTML=songs.length?songs.map(song=>'<option value="'+rightsEscape(song.id)+'">'+rightsEscape(song.title||"Untitled song")+'</option>').join(""):'<option value="">No songs loaded</option>';
+    const evidencePicker=document.getElementById("rightsEvidenceSongPicker");
+    if(evidencePicker)evidencePicker.innerHTML='<option value="">General artist evidence</option>'+songs.map(song=>'<option value="'+rightsEscape(song.id)+'">'+rightsEscape(song.title||"Untitled song")+'</option>').join("");
+
     const claims=Array.isArray(data.claims)?data.claims:[];
     const permissions=Array.isArray(data.permissions)?data.permissions:[];
     const evidence=Array.isArray(data.evidence)?data.evidence:[];
     const section=(heading,items,render)=>'<h3 style="margin:14px 0 6px;">'+heading+'</h3>'+(items.length?items.map(render).join(""):'<p style="color:#888;">No records yet.</p>');
     status.innerHTML=section("Song claims",claims,c=>'<p>'+rightsEscape(c.song_title)+' — <strong>'+rightsEscape(c.claim_status)+'</strong></p>')+
       section("Permission requests",permissions,p=>'<p>'+rightsEscape(p.song_title)+' · '+rightsEscape(p.permission_type)+' — <strong>'+rightsEscape(p.permission_status)+'</strong> '+(p.permission_status==="granted"?'<button class="btn" type="button" data-revoke-permission="'+rightsEscape(p.id)+'">Revoke</button>':"")+'</p>')+
-      section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong> '+(e.storage_reference?'<a href="/api/rights/evidence/'+encodeURIComponent(e.id)+'/file" target="_blank" rel="noopener">View file</a>':"")+'</p>');
+      section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong> '+(e.has_file?'<a href="/api/rights/evidence/'+encodeURIComponent(e.id)+'/file" target="_blank" rel="noopener">View file</a>':"")+'</p>');
     status.querySelectorAll("[data-revoke-permission]").forEach(button=>button.addEventListener("click",()=>revokeSongPermission(button.dataset.revokePermission)));
   }catch(e){if(notice)notice.textContent=e.message;if(status)status.textContent="Rights records could not be loaded.";}
 }
