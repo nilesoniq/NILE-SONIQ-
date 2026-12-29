@@ -3895,12 +3895,20 @@ Save Profile
 <div class="stat-card balance-card"><span>Available Balance</span><strong id="availableBalance">UGX 0</strong><p id="availableBalanceMinimumText" style="color:#777;font-size:12px;margin-top:8px;">Amount currently available for withdrawal. Minimum withdrawal: UGX 10,000</p></div>
 <div class="stat-card balance-card"><span>Amount Withdrawn</span><strong id="amountWithdrawn">UGX 0</strong><p style="color:#777;font-size:12px;margin-top:8px;">Total amount from completed withdrawals.</p></div>
 </div>
-<div class="dashboard-card" id="artistAdvertisingEarningsCard" style="margin:16px 0;border:1px solid rgba(255,165,0,.28);padding:16px;border-radius:12px;">
-  <h3 style="margin:0 0 8px;">Advertising earnings</h3>
-  <p style="margin:0 0 12px;color:#999;font-size:12px;">Separate from your music earnings. Advertising revenue is not added to your wallet until the network confirms it and the amount can be attributed to eligible artist activity.</p>
+<div class="dashboard-card" id="artistAdvertisingEarningsCard" style="margin:16px 0;border:1px solid rgba(255,165,0,.22);padding:16px;border-radius:14px;background:rgba(255,255,255,.015);">
+  <h3 style="margin:0 0 8px;">Advertising contribution &amp; earnings</h3>
+  <p style="margin:0 0 14px;color:#999;font-size:12px;">Your share is calculated from eligible song-page advertising activity. Only confirmed net advertising revenue is added to your total earnings.</p>
   <div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;">
-    <div class="stat-card" style="margin:0;"><span>Pending advertising revenue</span><strong style="font-size:17px;">Awaiting verification</strong><small style="display:block;color:#888;font-size:11px;margin-top:5px;">No confirmed payable amount is currently available.</small></div>
-    <div class="stat-card" style="margin:0;"><span>Confirmed artist ad share</span><strong style="font-size:17px;">UGX 0</strong><small style="display:block;color:#888;font-size:11px;margin-top:5px;">Only verified, attributable revenue will be shared.</small></div>
+    <div class="stat-card" style="margin:0;border:1px solid rgba(255,255,255,.08);">
+      <span>Your advertising contribution</span>
+      <strong id="artistAdContribution" style="font-size:22px;">—</strong>
+      <small style="display:block;color:#888;font-size:11px;margin-top:5px;">Percentage of eligible artist song-page views</small>
+    </div>
+    <div class="stat-card" style="margin:0;border:1px solid rgba(255,255,255,.08);">
+      <span>Confirmed advertising earnings</span>
+      <strong id="artistAdConfirmedEarnings" style="font-size:22px;">UGX 0</strong>
+      <small style="display:block;color:#888;font-size:11px;margin-top:5px;">Your verified share of the artist pool</small>
+    </div>
   </div>
 </div>
 
@@ -11556,7 +11564,14 @@ async function loadMySongs(){
     const amountWithdrawnEl = document.getElementById("amountWithdrawn");
     if(totalPlaysEl) totalPlaysEl.textContent = formatNumber(stats.totalPlays || 0);
     if(totalSongsEl) totalSongsEl.textContent = formatNumber(stats.totalSongs ?? songs.length);
-    if(totalEarningsEl) totalEarningsEl.textContent = "UGX " + formatNumber(Math.floor(Number(stats.earnings || 0)));
+    const confirmedAdEarnings = Math.max(0, Number(stats.confirmedAdvertisingEarnings || 0));
+    const totalArtistEarnings = Math.max(0, Number(stats.earnings || 0)) + confirmedAdEarnings;
+    const adContribution = Number(stats.advertisingContributionPercent);
+    const adContributionEl = document.getElementById("artistAdContribution");
+    const adConfirmedEl = document.getElementById("artistAdConfirmedEarnings");
+    if(totalEarningsEl) totalEarningsEl.textContent = "UGX " + formatNumber(Math.floor(totalArtistEarnings));
+    if(adContributionEl) adContributionEl.textContent = Number.isFinite(adContribution) ? formatNumber(adContribution) + "%" : "—";
+    if(adConfirmedEl) adConfirmedEl.textContent = "UGX " + formatNumber(Math.floor(confirmedAdEarnings));
     if(availableBalanceEl) availableBalanceEl.textContent = "UGX " + formatNumber(Math.floor(Number(stats.availableBalance || 0)));
     if(amountWithdrawnEl) amountWithdrawnEl.textContent = "UGX " + formatNumber(Math.floor(Number(stats.amountWithdrawn || 0)));
   }catch(error){
