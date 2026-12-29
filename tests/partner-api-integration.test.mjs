@@ -54,6 +54,16 @@ function makeEnvironment({ cleared = true } = {}) {
     credentialId,partnerId,"Integration test credential",sha(token),"sandbox",
     JSON.stringify(["rights:check","playback:authorize","usage:report"])
   );
+  const adminUserId="staging-super-admin";
+  const adminSession="staging-super-admin-session";
+  sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run(adminUserId,"staging-admin@example.test");
+  sqlite.prepare("INSERT INTO auth_sessions(token,user_id,expires_at) VALUES(?,?,?)").run(
+    adminSession,adminUserId,new Date(now.getTime()+60*60*1000).toISOString()
+  );
+  sqlite.prepare("INSERT INTO admins(id,user_id,email,role,rank,active) VALUES(?,?,?,'super_admin','super_admin',1)").run(
+    "staging-admin-record",adminUserId,"staging-admin@example.test"
+  );
+  sqlite.prepare("INSERT INTO artist_wallets(artist_id,balance) VALUES(?,0)").run(artistId);
 
   if (cleared) {
     const evidence = [
@@ -93,7 +103,7 @@ function makeEnvironment({ cleared = true } = {}) {
     }
   };
   return {
-    sqlite, db, token, songId, partnerId, audio,
+    sqlite, db, token, songId, partnerId, audio, adminSession,
     env: { DB: db, PARTNER_DB: db, MEDIA_BUCKET: media }
   };
 }
@@ -210,6 +220,104 @@ test("protected media delivery rejects missing and incorrect playback tokens", a
     assert.equal(missing.status,401);
     const invalid=await call(fx.env,new URL(auth.playback_url).pathname,{token:"nsp_play_wrongtoken123456"});
     assert.equal(invalid.status,403);
+  } finally {
+    fx.sqlite.close();
+  }
+});
+
+
+test("super-admin royalty dry-run allocates a sample commercial schedule without touching artist wallets", async () => {
+  const fx=makeEnvironment();
+  try {
+    const rightsResponse=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
+    });
+    assert.equal(rightsResponse.status,200);
+    const rights=await rightsResponse.json();
+    assert.equal(rights.eligible,true);
+
+    const authResponse=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"dryrun-playback-0001",territory:"UG"}
+    });
+    assert.equal(authResponse.status,201);
+    const auth=await authResponse.json();
+
+    const periodStart=new Date(Date.now()-10_000).toISOString();
+    const periodEnd=new Date(Date.now()+10_000).toISOString();
+    const occurred=new Date(Date.now()+500).toISOString();
+    const report={
+      report_id:"dryrun-monthly-report-01",report_version:1,period_start:periodStart,period_end:periodEnd,
+      events:[{
+        partner_event_id:"dryrun-event-0001",song_id:fx.songId,
+        playback_session_id:auth.session_id,rights_decision_id:rights.decision_id,
+        use_type:"ai_playback",event_type:"playback_completed",occurred_at:occurred,
+        territory:"UG",quantity:1,duration_seconds:25
+      }]
+    };
+    const usageResponse=await call(fx.env,"/api/partner/v1/usage/report",{
+      method:"POST",token:fx.token,body:report,headers:{"Idempotency-Key":"dryrun-idempotency-0001"}
+    });
+    assert.equal(usageResponse.status,201);
+
+    const adminHeaders={Cookie:`nile_session=${fx.adminSession}`};
+    const scheduleResponse=await call(fx.env,`/api/partner/admin/accounts/${fx.partnerId}/schedules`,{
+      method:"POST",headers:adminHeaders,body:{
+        agreement_id:"partner-agreement-fixture",schedule_version:"staging-test-schedule-v1",
+        pricing_model:"per_event",currency:"UGX",effective_at:new Date(Date.now()-60_000).toISOString(),
+        gross_basis_definition:"TEST ONLY: UGX 100 per completed AI playback event",
+        deduction_rules:{deduction_bps:0},rounding_rule:"minor_unit_half_up",reporting_frequency:"monthly",
+        rules:[{
+          use_type:"ai_playback",event_type:"playback_completed",rate_amount_minor:100,rate_basis:"per_event",
+          allocation_rule:{master_share_bps:5000,composition_share_bps:5000}
+        }]
+      }
+    });
+    assert.equal(scheduleResponse.status,201);
+    const schedule=await scheduleResponse.json();
+
+    const dryRunBody={schedule_id:schedule.schedule_id,period_start:periodStart,period_end:periodEnd,calculation_version:"staging-dry-run-v1"};
+    const dryRunResponse=await call(fx.env,`/api/partner/admin/accounts/${fx.partnerId}/royalties/dry-run`,{
+      method:"POST",headers:adminHeaders,body:dryRunBody
+    });
+    assert.equal(dryRunResponse.status,201);
+    const dryRun=await dryRunResponse.json();
+    assert.equal(dryRun.status,"calculated");
+    assert.equal(dryRun.events_processed,1);
+    assert.equal(dryRun.held_events,0);
+    assert.equal(dryRun.allocations_created,2);
+    assert.equal(dryRun.gross_amount_minor,100);
+    assert.equal(dryRun.deductions_amount_minor,0);
+    assert.equal(dryRun.net_amount_minor,100);
+    assert.equal(dryRun.currency,"UGX");
+    assert.equal(dryRun.royalty_calculation,"dry_run_only");
+    assert.equal(dryRun.settlements,"disabled");
+    assert.equal(dryRun.artist_wallet_credits,"not_created");
+
+    const allocations=fx.sqlite.prepare("SELECT rights_category,gross_allocation_minor,net_allocation_minor FROM partner_royalty_allocations WHERE calculation_run_id=? ORDER BY rights_category").all(dryRun.run_id);
+    assert.deepEqual(allocations.map(x=>[x.rights_category,x.gross_allocation_minor,x.net_allocation_minor]),[
+      ["composition",50,50],["master",50,50]
+    ]);
+    assert.equal(fx.sqlite.prepare("SELECT balance FROM artist_wallets WHERE artist_id=?").get("artist-staging-fixture").balance,0);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_settlements").get().n,0);
+
+    const replay=await call(fx.env,`/api/partner/admin/accounts/${fx.partnerId}/royalties/dry-run`,{
+      method:"POST",headers:adminHeaders,body:dryRunBody
+    });
+    assert.equal(replay.status,200);
+    assert.equal((await replay.json()).duplicate,true);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_royalty_calculation_runs").get().n,1);
+  } finally {
+    fx.sqlite.close();
+  }
+});
+
+test("royalty dry-run rejects non-admin access", async () => {
+  const fx=makeEnvironment();
+  try {
+    const response=await call(fx.env,`/api/partner/admin/accounts/${fx.partnerId}/royalties/dry-run`,{
+      method:"POST",body:{schedule_id:"missing",period_start:new Date(Date.now()-1000).toISOString(),period_end:new Date().toISOString()}
+    });
+    assert.equal(response.status,401);
   } finally {
     fx.sqlite.close();
   }
