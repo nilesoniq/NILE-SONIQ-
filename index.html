@@ -10315,20 +10315,21 @@ async function showPublicSongPage(song){
     </section>
   `;
 
-  // Load the dedicated 300x250 Adsterra unit on individual shared-song pages.
+  // Run Adsterra's original parser-dependent tag inside an isolated iframe.
+  // This keeps document.write() from affecting the already-rendered music page.
   const songAdSlot = document.getElementById("publicSongAdSlot");
   const songAdFrame = songAdSlot?.querySelector(".public-song-ad-frame");
   if(songAdFrame){
     songAdFrame.replaceChildren();
-    const options = document.createElement("script");
-    options.text = "atOptions = "+JSON.stringify({key:"b19f1e54ec0caa540968178d52ea8f9d",format:"iframe",height:250,width:300,params:{} })+";";
-    songAdFrame.appendChild(options);
-    const adLoader = document.createElement("script");
-    adLoader.async = true;
-    adLoader.setAttribute("data-cfasync","false");
-    adLoader.src = "https://bauval.org/22/b19f1e54ec0caa540968178d52ea8f9d";
-    adLoader.onerror = function(){ songAdFrame.textContent = "Advertisement is temporarily unavailable."; };
-    songAdFrame.appendChild(adLoader);
+    const adFrame = document.createElement("iframe");
+    adFrame.width = "300";
+    adFrame.height = "250";
+    adFrame.title = "Advertisement";
+    adFrame.setAttribute("scrolling","no");
+    adFrame.setAttribute("frameborder","0");
+    adFrame.style.cssText = "display:block;width:300px;height:250px;max-width:100%;border:0;margin:0 auto;overflow:hidden;";
+    adFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;width:300px;height:250px;overflow:hidden"><script>var atOptions={key:"b19f1e54ec0caa540968178d52ea8f9d",format:"iframe",height:250,width:300,params:{}};</script><script data-cfasync="false" src="https://bauval.org/22/b19f1e54ec0caa540968178d52ea8f9d"></script></body></html>`;
+    songAdFrame.appendChild(adFrame);
   }
 
   document.title = `${title} — ${safeArtistName} | NileSoniq`;
