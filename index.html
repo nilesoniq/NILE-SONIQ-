@@ -6686,28 +6686,18 @@ async function loadArtistRights(){
     if(notice)notice.textContent=accepted?"Distribution agreement accepted. Song claims and permission requests are available.":"Distribution agreement acceptance is not yet available. NileSoniq must publish and configure the actual distribution agreement before artists can accept it. No AI permission is implied.";
     if(controls)controls.classList.toggle("hidden",!accepted);
     const songs=Array.isArray(window.nileSoniqArtistSongs)?window.nileSoniqArtistSongs:[];
-    if(picker){
-      picker.innerHTML=songs.length?songs.map(song=>'<option value="'+rightsEscape(song.id)+'">'+rightsEscape(song.title||"Untitled song")+'</option>').join(""):'<option value="">No songs loaded</option>';
-    }
+    if(picker)picker.innerHTML=songs.length?songs.map(song=>'<option value="'+rightsEscape(song.id)+'">'+rightsEscape(song.title||"Untitled song")+'</option>').join(""):'<option value="">No songs loaded</option>';
     const claims=Array.isArray(data.claims)?data.claims:[];
     const permissions=Array.isArray(data.permissions)?data.permissions:[];
     const evidence=Array.isArray(data.evidence)?data.evidence:[];
     const section=(heading,items,render)=>'<h3 style="margin:14px 0 6px;">'+heading+'</h3>'+(items.length?items.map(render).join(""):'<p style="color:#888;">No records yet.</p>');
     status.innerHTML=section("Song claims",claims,c=>'<p>'+rightsEscape(c.song_title)+' — <strong>'+rightsEscape(c.claim_status)+'</strong></p>')+
-      section("Permission requests",permissions,p=>'<p>'+rightsEscape(p.song_title)+' · '+rightsEscape(p.permission_type)+' — <strong>'+rightsEscape(p.permission_status)+'</strong>'+(p.permission_status==="granted"?' <button class="btn" type="button" onclick="revokeSongPermission(\''+rightsEscape(p.id)+'\')">Revoke</button>':'')+'</p>')+
-      section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong></p>');
+      section("Permission requests",permissions,p=>'<p>'+rightsEscape(p.song_title)+' · '+rightsEscape(p.permission_type)+' — <strong>'+rightsEscape(p.permission_status)+'</strong> '+(p.permission_status==="granted"?'<button class="btn" type="button" data-revoke-permission="'+rightsEscape(p.id)+'">Revoke</button>':"")+'</p>')+
+      section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong> '+(e.storage_reference?'<a href="/api/rights/evidence/'+encodeURIComponent(e.id)+'/file" target="_blank" rel="noopener">View file</a>':"")+'</p>');
+    status.querySelectorAll("[data-revoke-permission]").forEach(button=>button.addEventListener("click",()=>revokeSongPermission(button.dataset.revokePermission)));
   }catch(e){if(notice)notice.textContent=e.message;if(status)status.textContent="Rights records could not be loaded.";}
 }
-async function uploadRightsEvidence(){
-  const file=document.getElementById("rightsEvidenceFile")?.files?.[0];
-  if(!file)return alert("Choose an evidence file first.");
-  if(file.size>10*1024*1024)return alert("Evidence files must not exceed 10 MB.");
-  const form=new FormData();form.append("file",file);
-  form.append("evidence_type",document.getElementById("rightsEvidenceType")?.value||"other");
-  form.append("song_id",document.getElementById("rightsSongPicker")?.value||"");
-  form.append("notes",document.getElementById("rightsEvidenceNotes")?.value||"");
-  try{const response=await fetch("/api/rights/evidence/upload",{method:"POST",credentials:"include",body:form,cache:"no-store"});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||data.message||"Evidence upload failed.");document.getElementById("rightsEvidenceFile").value="";document.getElementById("rightsEvidenceNotes").value="";alert("Evidence uploaded privately for review. Evidence ID: "+data.evidence_id);await loadArtistRights();}catch(e){alert(e.message);}
-}
+
 async function submitRightsSongClaim(){
   const songId=document.getElementById("rightsSongPicker")?.value;
   if(!songId)return alert("Select one of your songs first.");
@@ -6736,13 +6726,15 @@ async function loadAdminRightsQueue(){
   try{
     const data=await rightsApi("/api/rights/admin/queue");
     const render=(heading,items,kind)=>'<h3 style="margin:16px 0 8px;">'+heading+' ('+items.length+')</h3>'+(items.length?items.map(item=>{
-      const name=kind==="claim"?(item.artist_name+" · "+item.song_title):kind==="evidence"?(item.artist_name+" · "+(item.song_title||"General evidence")+" · "+item.evidence_type):(item.artist_name+" · "+item.song_title+" · "+item.permission_type);
-      const id=rightsEscape(item.id);
-      const buttons=kind==="claim"?[['approved','Approve'],['rejected','Reject'],['disputed','Dispute']]:kind==="evidence"?[['verified','Verify'],['rejected','Reject'],['disputed','Dispute']]:[['grant','Grant'],['reject','Reject'],['revoke','Revoke']];
-      const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
-      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong>'+(kind==="evidence"?' <small style="color:#aaa;">Evidence ID: '+id+' · Song ID: '+rightsEscape(item.song_id||"—")+'</small> <a href="/api/rights/evidence/'+encodeURIComponent(id)+'/file" target="_blank" rel="noopener">View private evidence</a> <button class="btn" type="button" onclick="prefillAdminRights(\\''+rightsEscape(item.song_id||"")+'\\',\\''+id+'\\')">Use for ownership review</button>':' <small style="color:#aaa;">Song ID: '+rightsEscape(item.song_id||"—")+'</small>')+'<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" onclick="reviewAdminRight(\\''+kind+'\\',\\''+id+'\\',\\''+b[0]+'\\')">'+b[1]+'</button>').join("")+'</div></div>';
+      const name=kind==="claim"?(item.artist_name||"Artist")+" · "+(item.song_title||"Song"):kind==="evidence"?(item.artist_name||"Artist")+" · "+(item.song_title||"General evidence")+" · "+item.evidence_type:(item.artist_name||"Artist")+" · "+(item.song_title||"Song")+" · "+item.permission_type;
+      const id=rightsEscape(item.id),songId=rightsEscape(item.song_id||"");
+      const buttons=kind==="claim"?[["approved","Approve"],["rejected","Reject"],["disputed","Dispute"]]:kind==="evidence"?[["verified","Verify"],["rejected","Reject"],["disputed","Dispute"]]:[["grant","Grant"],["reject","Reject"],["revoke","Revoke"]];
+      const evidenceActions=kind==="evidence"?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><a href="/api/rights/evidence/'+encodeURIComponent(id)+'/file" target="_blank" rel="noopener">View private evidence</a><button class="btn" type="button" data-prefill-song="'+songId+'" data-prefill-evidence="'+id+'">Use for ownership review</button></div>':"";
+      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong><div style="font-size:12px;color:#aaa;margin-top:4px;">'+(kind==="evidence"?"Evidence ID: "+id+" · ":"")+"Song ID: "+(songId||"—")+'</div>'+evidenceActions+'<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" data-review-kind="'+kind+'" data-review-id="'+id+'" data-review-decision="'+b[0]+'">'+b[1]+'</button>').join("")+'</div></div>';
     }).join(""):'<p style="color:#888;">No pending items.</p>');
     box.innerHTML=render("Artist song claims",data.claims||[],"claim")+render("Evidence",data.evidence||[],"evidence")+render("Permission requests",data.permissions||[],"permission");
+    box.querySelectorAll("[data-review-kind]").forEach(button=>button.addEventListener("click",()=>reviewAdminRight(button.dataset.reviewKind,button.dataset.reviewId,button.dataset.reviewDecision)));
+    box.querySelectorAll("[data-prefill-song]").forEach(button=>button.addEventListener("click",()=>prefillAdminRights(button.dataset.prefillSong,button.dataset.prefillEvidence)));
   }catch(e){box.textContent=e.message;}
 }
 function prefillAdminRights(songId,evidenceId){
@@ -6751,6 +6743,7 @@ function prefillAdminRights(songId,evidenceId){
   if(evidence)evidence.value=evidenceId||"";
   document.getElementById("adminRightsPanel")?.scrollIntoView({behavior:"smooth",block:"start"});
 }
+
 async function saveAdminSongRights(){
   const songId=document.getElementById("adminRightsSong")?.value.trim(),evidenceId=document.getElementById("adminRightsEvidence")?.value.trim(),holderName=document.getElementById("adminRightsHolderName")?.value.trim();
   const category=document.getElementById("adminRightsCategory")?.value,holderType=document.getElementById("adminRightsHolderType")?.value,raw=document.getElementById("adminRightsPercentage")?.value.trim(),percentage=raw===""?null:Number(raw);
