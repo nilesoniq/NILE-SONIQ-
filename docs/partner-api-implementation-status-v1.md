@@ -13,7 +13,8 @@ All routes below require an authenticated NileSoniq founder or super-admin sessi
 | POST | `/api/partner/admin/accounts` | Register a partner account in pending status |
 | POST | `/api/partner/admin/accounts/{id}/agreements` | Record an executed partner agreement with document reference and SHA-256 hash |
 | POST | `/api/partner/admin/accounts/{id}/approve` | Activate a partner only after an executed, effective agreement exists |
-| POST | `/api/partner/admin/accounts/{id}/schedules` | Record an active commercial schedule under an executed agreement |
+| POST | `/api/partner/admin/accounts/{id}/schedules` | Record an active commercial schedule and optional explicit usage/allocation rules |
+| POST | `/api/partner/admin/accounts/{id}/royalties/dry-run` | Calculate a non-payable partner royalty preview from accepted usage and an active schedule |
 | POST | `/api/partner/admin/accounts/{id}/grants` | Issue a scoped song, artist, collection or all-eligible catalogue grant |
 | POST | `/api/partner/admin/accounts/{id}/credentials` | Issue a sandbox or production credential with restricted scopes |
 
@@ -52,33 +53,31 @@ Every search decision and explicit rights check is recorded in `partner_rights_d
 - The playback endpoint streams audio from NileSoniq-managed R2 storage, supports byte ranges, and rechecks the partner agreement, catalogue grant, song permission, master/composition evidence and rightsholder verification before delivery. It does not return a permanent R2 URL.
 - Usage reports accept up to 500 events and require an idempotency key, report ID/version, reporting period, current eligible rights-decision references, and an active playback session for AI playback events. Event IDs are unique per partner.
 - Accepted usage reports are validated partner submissions, not independently audited proof of use.
-- Royalty calculation, statements, partner settlement and artist credits remain disabled. Usage reporting does not write to existing artist earnings, withdrawals or PesaJet ledgers.
-- Partner self-service portal, credential rotation UI and partner webhooks.
-- Independent playback measurement/anti-fraud verification and partner-side reporting reconciliation.
-- Automated end-to-end tests against a deployed Worker and real authentication sessions.
-
-The usage-report endpoint is not enabled. No partner credentials have been issued by this code change.
+- The super-admin-only dry-run endpoint reads accepted usage and explicit commercial schedule rules. Version 1 supports `per_event` and `revenue_share` schedules, per-event/per-second/per-minute/per-unit bases, explicit master/composition split basis points, verified rightsholder ownership splits and optional schedule-level deduction basis points.
+- Unsupported fixed-fee, minimum-guarantee and hybrid formulas are rejected rather than guessed. Events with missing rights decisions, incomplete ownership evidence or invalid splits are held for review.
+- Dry-run records use `run_type='dry_run'`; the endpoint does not create settlements, statements, payable allocations or artist wallet credits. It writes only to partner royalty preview tables and partner audit events.
+- Partner self-service portal, credential rotation UI and partner webhooks remain future work.
+- Independent playback measurement/anti-fraud verification and partner-side reporting reconciliation remain future work.
 
 ## Required Cloudflare configuration before any deployment
 
-- Add a D1 binding named `PARTNER_DB` to the partner tables database.
-- The partner tables, songs and rights records must be in the same D1 database for the declared foreign keys and rights queries to work. For production, configure `PARTNER_DB` to the same D1 database used by the Worker’s `DB` binding, after the approved production migration has been applied.
-- For staging runtime tests, use a full isolated copy of the application schema and test data. The current `nilesoniq-partner-api-staging` database contains the partner tables and minimal parent-table stubs only; it is not a complete application clone and cannot yet run catalogue rights checks end to end.
+- The `partner_staging` Wrangler environment is configured with `DB` and `PARTNER_DB` pointing to the same isolated D1 database, plus a separate R2 bucket binding. It has no production routes and is not deployed automatically.
+- The new `nilesoniq-partner-integration-staging` database contains the production-shaped songs, artists and rights parent tables plus the complete partner migration. It contains no copied production catalogue, users, rights or financial records.
+- The earlier `nilesoniq-partner-api-staging` database was left untouched; its historical minimal parent stubs and test records remain available for traceability.
+- The staging R2 bucket is separate from the production media bucket.
 - Do not expose production credentials or issue real partner keys during staging.
 
 ## Validation performed
 
-GitHub Actions run 7 completed successfully. It passed:
+A dedicated GitHub Actions workflow now runs Worker syntax checks, homepage inline JavaScript checks, static partner contract tests and runtime integration tests using the actual Worker handler with an isolated SQLite/D1-compatible test adapter and mock R2 media object.
 
-- `node --check worker.js`
-- Inline JavaScript syntax checks in `index.html`
-- Partner API contract tests covering route dispatch, founder/super-admin protection, credential hashing, fail-closed rights checks, schema guardrails and separation from artist/PesaJet financial ledgers.
+The runtime journey covers partner authentication, positive and negative rights checks, short-lived playback authorisation, protected full and range media delivery, usage ingestion, idempotent replay/conflict handling, super-admin schedule creation, a sample royalty dry-run, duplicate dry-run detection and confirmation that the test artist wallet remains unchanged.
 
-These are syntax and static contract checks. They are not a live Worker integration test.
+The remote Cloudflare staging D1 schema was applied successfully. Its structure includes the full partner migration and the songs/rights parent tables required for foreign keys. The test-only commercial schedule uses a synthetic UGX 100 per completed playback event solely to verify the calculation path; it is not a proposed partner price.
 
 ## Production safety
 
-No Cloudflare Worker deployment was performed. No production D1 migration was applied. Existing artist earnings, withdrawals, PesaJet transactions, song records and rights records were not changed by this GitHub code update.
+No Cloudflare Worker deployment was performed. No production D1 migration was applied. The new D1 database and R2 bucket are staging-only resources. Existing artist earnings, withdrawals, PesaJet transactions, song records and rights records were not changed.
 
 
 ## Playback and usage safeguards
