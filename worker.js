@@ -9304,9 +9304,12 @@ async function artistDashboardRoute(request, env) {
     const musicEarnings = Math.max(0, approvedPlays * ARTIST_FREE_NET_PER_PLAY + Number(ledgerResult?.adjustment || 0));
     const advertisingStats = await artistAdvertisingEarnings(env, user.id, artistId);
     const advertisingEarnings = Math.max(0, Number(advertisingStats.confirmedAdvertisingEarnings || 0));
-    const earnings = musicEarnings + advertisingEarnings;
+    // Keep music earnings separate in the API: the frontend adds the separately
+    // displayed advertising figure when rendering total earnings.
+    const earnings = musicEarnings;
+    const combinedEarnings = musicEarnings + advertisingEarnings;
     const reserved = Math.max(0, Number(withdrawalResult?.reserved || 0));
-    const availableBalance = Math.max(0, earnings - reserved);
+    const availableBalance = Math.max(0, combinedEarnings - reserved);
     return json({
       data: {
         songs,
