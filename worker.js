@@ -9289,8 +9289,10 @@ async function rightsRoute(request, env, path) {
       const email=String(body.artist_email||user.email||"").trim().toLowerCase().slice(0,254);
       const territory=String(body.territory||"").trim().slice(0,120);
       const term=String(body.term||"").trim().slice(0,120);
-      const exclusivity=String(body.exclusivity||"").trim().toLowerCase();
-      if(legalName.length<2||phone.length<5||!territory||!term||!["exclusive","non_exclusive"].includes(exclusivity)) return error("Legal name, phone, territory, term and exclusivity are required.",422);
+      const requestedExclusivity=String(body.exclusivity||"").trim().toLowerCase();
+      // Non-exclusive distribution is the default. Exclusivity is stored only when the artist explicitly selects it.
+      const exclusivity=requestedExclusivity||"non_exclusive";
+      if(legalName.length<2||phone.length<5||!territory||!term||!["exclusive","non_exclusive"].includes(exclusivity)) return error("Legal name, phone, territory and term are required; exclusivity must be non_exclusive by default or explicitly selected as exclusive.",422);
       if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("Enter a valid email address.",422);
       const prior=await env.DB.prepare("SELECT id FROM artist_agreements WHERE artist_id=? AND agreement_version=? LIMIT 1").bind(artistId,version).first();
       if(prior) return error("This agreement version has already been accepted.",409);
