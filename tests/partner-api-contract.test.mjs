@@ -67,8 +67,16 @@ test("usage reports enforce idempotency, rights decisions and session references
   assert.match(worker, /Idempotency-Key/);
   assert.match(worker, /partner_usage_report_batches/);
   assert.match(worker, /partner_usage_events/);
-  assert.match(worker, /current eligible NileSoniq rights decision/);
-  assert.match(worker, /active NileSoniq playback session/);
+  assert.match(worker, /eligible NileSoniq rights decision that was valid at the reported event time/);
+  assert.match(worker, /NileSoniq session valid at the reported event time/);
   assert.match(worker, /royalty_calculation:"not_run"/);
   assert.match(worker, /artist_credits:"not_created"/);
+});
+
+test("usage reports validate rights and playback at event time for delayed monthly reporting", () => {
+  assert.match(worker, /datetime\(checked_at\)<=datetime\(\?\)/);
+  assert.match(worker, /datetime\(valid_until\)>=datetime\(\?\)/);
+  assert.match(worker, /datetime\(issued_at\)<=datetime\(\?\)/);
+  assert.match(worker, /datetime\(expires_at\)>=datetime\(\?\)/);
+  assert.doesNotMatch(worker, /valid_until IS NULL OR datetime\(valid_until\)>datetime\('now'\)/);
 });
