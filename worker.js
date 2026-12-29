@@ -9321,14 +9321,15 @@ async function partnerApiRoute(request, env, path) {
       try{deductionRules=JSON.parse(schedule.deduction_rules_json||"{}")}catch{return error("Schedule deduction rules are invalid JSON",409)}
       const deductionBps=Number(deductionRules.deduction_bps??0);
       if(!Number.isInteger(deductionBps)||deductionBps<0||deductionBps>10000)return error("Schedule deduction_bps must be an integer from 0 to 10000",409);
-      const rulesResult=await db.prepare("SELECT * FROM partner_schedule_rules WHERE schedule_id=? AND datetime(effective_at)<=datetime(?) AND (expires_at IS NULL OR datetime(expires_at)>=datetime(?)) ORDER BY effective_at,id")
-        .bind(scheduleId,periodStart,periodEnd).all();
+      const rulesResult=await db.prepare("SELECT * FROM partner_schedule_rules WHERE schedule_id=? AND datetime(effective_at)<datetime(?) AND (expires_at IS NULL OR datetime(expires_at)>datetime(?)) ORDER BY effective_at,id")
+        .bind(scheduleId,periodEnd,periodStart).all();
       const rules=rulesResult.results||[];
       if(!rules.length)return error("No commercial schedule rules cover this reporting period",409);
       const eventsResult=await db.prepare("SELECT e.*,b.status AS batch_status,d.eligible AS decision_eligible,d.rights_snapshot_hash FROM partner_usage_events e JOIN partner_usage_report_batches b ON b.id=e.report_batch_id LEFT JOIN partner_rights_decisions d ON d.id=e.rights_decision_id WHERE e.partner_id=? AND b.status='accepted' AND e.validation_status='accepted' AND datetime(e.occurred_at)>=datetime(?) AND datetime(e.occurred_at)<datetime(?) ORDER BY e.occurred_at,e.id")
         .bind(partnerId,periodStart,periodEnd).all();
       const events=eventsResult.results||[];
       if(!events.length)return error("No accepted usage events were found in the selected reporting period",409);
+      if(events.length>5000)return error("This dry-run is limited to 5000 usage events per calculation; split the period before retrying",413);
       const roundMinor=(value)=>{
         if(schedule.rounding_rule==="floor")return Math.floor(value);
         if(schedule.rounding_rule==="ceil")return Math.ceil(value);
@@ -9345,7 +9346,8 @@ async function partnerApiRoute(request, env, path) {
       let grossTotal=0,deductionsTotal=0,netTotal=0,heldEvents=0;
       for(const event of events){
         sourceBatchIds.add(event.report_batch_id);
-        const matching=rules.filter(rule=>rule.use_type===event.use_type&&(rule.event_type===null||rule.event_type===event.event_type));
+        const eventTime=Date.parse(event.occurred_at);
+        const matching=rules.filter(rule=>rule.use_type===event.use_type&&(rule.event_type===null||rule.event_type===event.event_type)&&Date.parse(rule.effective_at)<=eventTime&&(!rule.expires_at||Date.parse(rule.expires_at)>eventTime));
         matching.sort((x,y)=>(x.event_type===event.event_type?0:1)-(y.event_type===event.event_type?0:1));
         const rule=matching[0];
         let holdReason=null,gross=0,allocation={};
