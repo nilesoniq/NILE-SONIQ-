@@ -4290,6 +4290,24 @@ Uploaded songs are sent for admin approval before appearing publicly.
 </div>
 </div>
 
+<div id="artistRightsPanel" class="dashboard-card" style="margin:16px 0;">
+  <h2>Music Rights &amp; AI Permissions</h2>
+  <p style="color:#aaa;font-size:13px;">Manage song ownership claims and separate permissions. Nothing is automatically approved.</p>
+  <div id="artistRightsAgreementNotice" role="status" style="padding:12px;border:1px solid #8a5a16;border-radius:10px;color:#ffd27a;margin:12px 0;">Checking distribution agreement status…</div>
+  <div id="artistRightsControls" class="hidden">
+    <div class="field"><label for="rightsSongPicker">Your song</label><select id="rightsSongPicker" style="width:100%;padding:12px;background:#171717;color:#fff;border:1px solid #444;border-radius:8px;"></select></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
+      <button class="btn btn-orange" type="button" onclick="submitRightsSongClaim()">Claim selected song</button>
+      <button class="btn" type="button" onclick="requestSongPermission('streaming')">Request streaming permission</button>
+      <button class="btn" type="button" onclick="requestSongPermission('paid_download')">Request paid-download permission</button>
+      <button class="btn" type="button" onclick="requestSongPermission('ai_playback')">Opt in to AI playback</button>
+      <button class="btn" type="button" onclick="requestSongPermission('ai_training')">Opt in to AI training</button>
+    </div>
+    <p style="font-size:12px;color:#999;">AI playback and AI training are separate choices. Requests remain pending until rights and evidence are reviewed. Do not opt in unless you control the relevant rights.</p>
+  </div>
+  <div id="artistRightsStatus" style="margin-top:14px;color:#ddd;">Loading rights records…</div>
+</div>
+
 <div class="dashboard-card">
 
 <h2>My Songs</h2>
@@ -4407,6 +4425,14 @@ Banner Ads
 <button id="adminTabKyc" class="hidden" onclick="showAdminTab('kyc')">KYC Approvals</button>
 <button id="adminApplyKycButton" type="button" onclick="toggleArtistKycForm('adminApplyKycButton')">Apply For KYC Verification</button>
 
+<button id="adminTabRights" class="hidden" type="button" onclick="showAdminTab('rights')">Rights &amp; AI Permissions</button>
+
+</div>
+
+<div id="adminRightsPanel" class="dashboard-card hidden" style="margin:16px 0;">
+  <h2>Rights Review Queue</h2>
+  <p style="color:#aaa;font-size:13px;">Review artist claims, supporting evidence and song permission requests. Granting a permission is blocked until master and composition rights are both verified.</p>
+  <div id="adminRightsQueue" style="margin-top:14px;">Open this tab to load the review queue.</div>
 </div>
 
 <div id="adminFounderPanel" class="dashboard-card hidden">
@@ -6390,6 +6416,7 @@ async function updateUI(){
       await loadArtistProfile();
       await refreshArtistUploadAllowance();
       await loadMySongs();
+      await loadArtistRights();
       await loadMyWithdrawals();
       await updateAmountWithdrawn();
     }
@@ -6397,6 +6424,8 @@ async function updateUI(){
     if(isAdmin){
 
       await loadAdminSongs();
+      const rightsTab=document.getElementById("adminTabRights");
+      if(rightsTab)rightsTab.classList.toggle("hidden",!currentAdminHasRank("senior_admin"));
 
     }
 
@@ -6618,7 +6647,84 @@ function updateAdminTabs(){
   if(platformWithdrawPanel)platformWithdrawPanel.classList.toggle("hidden",level<ADMIN_DASHBOARD_RANKS.super_admin);
 }
 
-async function showAdminTab(tab){
+async async function rightsApi(url,options={}){
+  const response=await fetch(url,{credentials:"include",cache:"no-store",headers:{"Accept":"application/json",...(options.body?{"Content-Type":"application/json"}:{})},...options});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||data.message||`Rights request failed (HTTP ${response.status}).`);
+  return data;
+}
+function rightsEscape(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function loadArtistRights(){
+  const notice=document.getElementById("artistRightsAgreementNotice");
+  const status=document.getElementById("artistRightsStatus");
+  const controls=document.getElementById("artistRightsControls");
+  const picker=document.getElementById("rightsSongPicker");
+  if(!currentUser||!status)return;
+  try{
+    const data=await rightsApi("/api/rights/artist");
+    const agreements=Array.isArray(data.agreements)?data.agreements:[];
+    const accepted=agreements.some(a=>a.agreement_type==="distribution");
+    if(notice)notice.textContent=accepted?"Distribution agreement accepted. Song claims and permission requests are available.":"Distribution agreement acceptance is not yet available. NileSoniq must publish and configure the actual distribution agreement before artists can accept it. No AI permission is implied.";
+    if(controls)controls.classList.toggle("hidden",!accepted);
+    const songs=Array.isArray(window.nileSoniqArtistSongs)?window.nileSoniqArtistSongs:[];
+    if(picker){
+      picker.innerHTML=songs.length?songs.map(song=>'<option value="'+rightsEscape(song.id)+'">'+rightsEscape(song.title||"Untitled song")+'</option>').join(""):'<option value="">No songs loaded</option>';
+    }
+    const claims=Array.isArray(data.claims)?data.claims:[];
+    const permissions=Array.isArray(data.permissions)?data.permissions:[];
+    const evidence=Array.isArray(data.evidence)?data.evidence:[];
+    const section=(heading,items,render)=>'<h3 style="margin:14px 0 6px;">'+heading+'</h3>'+(items.length?items.map(render).join(""):'<p style="color:#888;">No records yet.</p>');
+    status.innerHTML=section("Song claims",claims,c=>'<p>'+rightsEscape(c.song_title)+' — <strong>'+rightsEscape(c.claim_status)+'</strong></p>')+
+      section("Permission requests",permissions,p=>'<p>'+rightsEscape(p.song_title)+' · '+rightsEscape(p.permission_type)+' — <strong>'+rightsEscape(p.permission_status)+'</strong>'+(p.permission_status==="granted"?' <button class="btn" type="button" onclick="revokeSongPermission(\''+rightsEscape(p.id)+'\')">Revoke</button>':'')+'</p>')+
+      section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong></p>');
+  }catch(e){if(notice)notice.textContent=e.message;if(status)status.textContent="Rights records could not be loaded.";}
+}
+async function submitRightsSongClaim(){
+  const songId=document.getElementById("rightsSongPicker")?.value;
+  if(!songId)return alert("Select one of your songs first.");
+  if(!confirm("Confirm that you are the artist and are entitled to claim this song for a rights review?"))return;
+  try{await rightsApi("/api/rights/claims",{method:"POST",body:JSON.stringify({song_id:songId,artist_confirmation:true})});alert("Song claim submitted for review.");await loadArtistRights();}
+  catch(e){alert(e.message);}
+}
+async function requestSongPermission(type){
+  const songId=document.getElementById("rightsSongPicker")?.value;
+  if(!songId)return alert("Select one of your songs first.");
+  const label=type==="ai_playback"?"AI playback":type==="ai_training"?"AI training":type.replace("_"," ");
+  if(!confirm("You are separately opting in to "+label+" for this song. Confirm only if you control the relevant master and composition rights. This request will remain pending verification."))return;
+  try{await rightsApi("/api/rights/permissions",{method:"POST",body:JSON.stringify({song_id:songId,permission_type:type,consent:true,territory:"worldwide"})});alert("Permission request submitted. It is not yet granted.");await loadArtistRights();}
+  catch(e){alert(e.message);}
+}
+async function revokeSongPermission(id){
+  if(!confirm("Revoke this permission for future uses? Historical usage and payment records will remain."))return;
+  try{await rightsApi("/api/rights/permissions/"+encodeURIComponent(id)+"/revoke",{method:"POST",body:"{}"});await loadArtistRights();}
+  catch(e){alert(e.message);}
+}
+async function loadAdminRightsQueue(){
+  const box=document.getElementById("adminRightsQueue");
+  if(!box)return;
+  if(!currentAdminHasRank("senior_admin")){box.textContent="Senior Admin rank or higher is required.";return;}
+  box.textContent="Loading review queue…";
+  try{
+    const data=await rightsApi("/api/rights/admin/queue");
+    const render=(heading,items,kind)=>'<h3 style="margin:16px 0 8px;">'+heading+' ('+items.length+')</h3>'+(items.length?items.map(item=>{
+      const name=kind==="claim"?(item.artist_name+" · "+item.song_title):kind==="evidence"?(item.artist_name+" · "+(item.song_title||"General evidence")+" · "+item.evidence_type):(item.artist_name+" · "+item.song_title+" · "+item.permission_type);
+      const id=rightsEscape(item.id);
+      const buttons=kind==="claim"?[['approved','Approve'],['rejected','Reject'],['disputed','Dispute']]:kind==="evidence"?[['verified','Verify'],['rejected','Reject'],['disputed','Dispute']]:[['grant','Grant'],['reject','Reject'],['revoke','Revoke']];
+      const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
+      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong><div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" onclick="reviewAdminRight(\''+kind+'\',\''+id+'\',\''+b[0]+'\')">'+b[1]+'</button>').join("")+'</div></div>';
+    }).join(""):'<p style="color:#888;">No pending items.</p>');
+    box.innerHTML=render("Artist song claims",data.claims||[],"claim")+render("Evidence",data.evidence||[],"evidence")+render("Permission requests",data.permissions||[],"permission");
+  }catch(e){box.textContent=e.message;}
+}
+async function reviewAdminRight(kind,id,decision){
+  const note=prompt("Optional review note:")||"";
+  const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
+  const body=kind==="claim"?{status:decision,review_notes:note}:kind==="evidence"?{status:decision,notes:note}:{decision,review_note:note};
+  try{await rightsApi(url,{method:"POST",body:JSON.stringify(body)});await loadAdminRightsQueue();alert("Rights review saved.");}
+  catch(e){alert(e.message);}
+}
+
+function showAdminTab(tab){
   if(adminSupportPollTimer){clearInterval(adminSupportPollTimer);adminSupportPollTimer=null;}
 
   const analyticsPanel = document.getElementById("adminAnalyticsPanel");
@@ -6634,6 +6740,7 @@ async function showAdminTab(tab){
   const founderPanel = document.getElementById("adminFounderPanel");
   const supportPanel = document.getElementById("adminSupportPanel");
   const kycPanel = document.getElementById("adminKycPanel");
+  const rightsPanel = document.getElementById("adminRightsPanel");
 
   const analyticsTab = document.getElementById("adminTabAnalytics");
   const songTab = document.getElementById("adminTabSongs");
@@ -6648,10 +6755,11 @@ async function showAdminTab(tab){
   const founderTab = document.getElementById("adminTabFounder");
   const supportTab = document.getElementById("adminTabSupport");
   const kycTab = document.getElementById("adminTabKyc");
+  const rightsTab = document.getElementById("adminTabRights");
 
-  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel,rightsPanel].forEach(el=>{if(el)el.classList.add("hidden")});
   [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,adRevenueTab,referralsTab,founderTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
-  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel].forEach(el=>{if(el)el.classList.add("hidden")});
+  [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel,rightsPanel].forEach(el=>{if(el)el.classList.add("hidden")});
 
   if(tab === "analytics"){
     if(!currentAdminHasRank("admin_manager")){
@@ -6763,6 +6871,13 @@ async function showAdminTab(tab){
     adminSupportPollTimer=setInterval(()=>{
       if(supportPanel&&!supportPanel.classList.contains("hidden")&&document.getElementById("adminPage")?.classList.contains("active"))loadAdminSupportTickets();
     },15000);
+  }
+
+  if(tab === "rights"){
+    if(!currentAdminHasRank("senior_admin")){alert("Senior Admin rank or higher is required for rights reviews.");return;}
+    if(rightsPanel)rightsPanel.classList.remove("hidden");
+    if(rightsTab)rightsTab.classList.add("active");
+    await loadAdminRightsQueue();
   }
 
   if(tab === "kyc"){
