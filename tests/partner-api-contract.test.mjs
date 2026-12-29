@@ -50,3 +50,25 @@ test("partner API does not write to artist earnings or PesaJet ledgers", () => {
   assert.doesNotMatch(api, /UPDATE\s+artists\s+SET\s+earnings/i);
   assert.doesNotMatch(api, /INSERT\s+INTO\s+(?:artist_earnings|platform_pesajet_balance|withdrawal)/i);
 });
+
+
+test("licensed playback uses short-lived opaque tokens and protected R2 delivery", () => {
+  assert.match(worker, /playback:authorize/);
+  assert.match(worker, /nsp_play_/);
+  assert.match(worker, /media_token_hash/);
+  assert.match(worker, /Song rights are no longer eligible for licensed playback/);
+  assert.match(worker, /Cache-Control.*private, no-store/);
+  assert.match(worker, /api\/storage\/audio/);
+  assert.match(worker, /External audio sources are not enabled|Song audio is not in NileSoniq managed audio storage/);
+});
+
+test("usage reports enforce idempotency, rights decisions and session references", () => {
+  assert.match(worker, /usage:report/);
+  assert.match(worker, /Idempotency-Key/);
+  assert.match(worker, /partner_usage_report_batches/);
+  assert.match(worker, /partner_usage_events/);
+  assert.match(worker, /current eligible NileSoniq rights decision/);
+  assert.match(worker, /active NileSoniq playback session/);
+  assert.match(worker, /royalty_calculation:"not_run"/);
+  assert.match(worker, /artist_credits:"not_created"/);
+});
