@@ -9107,6 +9107,141 @@ async function artistSongAiDisputeRoute(request, env, path) {
   return json({ success: true, message: "Your AI classification review request has been sent to the admin team." });
 }
 
+
+/*
+ * Confirmed advertising reporting.
+ * Read-only: this code never credits wallets or writes artist earning-ledger rows.
+ * Artist share uses only the verified eligible Adsterra placement and saved reports.
+ */
+async function artistAdvertisingEarnings(env, userId, artistId) {
+  const empty = { confirmedAdvertisingEarnings: 0, advertisingContributionPercent: 0 };
+  try {
+    const [report, rate, songsResult, visitsResult] = await Promise.all([
+      env.DB.prepare(`
+        SELECT COALESCE(SUM(r.revenue), 0) AS revenue_usd, COUNT(*) AS report_rows
+        FROM ad_network_daily_reports r
+        INNER JOIN adsterra_placement_mapping m
+          ON m.placement_id = r.placement_id AND m.artist_revenue_share_eligible = 1
+        WHERE r.provider = 'Adsterra'
+          AND r.group_type = 'placement'
+          AND r.placement_id = '31354269'
+          AND UPPER(COALESCE(r.currency, 'USD')) = 'USD'
+      `).first(),
+      env.DB.prepare(`
+        SELECT rate, rate_date FROM exchange_rates
+        WHERE base_currency = 'USD' AND quote_currency = 'UGX'
+          AND verification_status = 'verified'
+          AND rate > 1000 AND rate < 10000
+          AND date(rate_date) >= date('now', '-7 days')
+        ORDER BY date(rate_date) DESC, datetime(retrieved_at) DESC LIMIT 1
+      `).first(),
+      env.DB.prepare("SELECT id, title, artist, artist_id FROM songs WHERE COALESCE(artist_id, '') <> ''").all(),
+      env.DB.prepare("SELECT path, COUNT(*) AS visits FROM site_visitor_events WHERE path LIKE '/song/%' GROUP BY path").all()
+    ]);
+    const revenueUsd = Math.max(0, Number(report?.revenue_usd || 0));
+    const usdUgx = Number(rate?.rate || 0);
+    if (!revenueUsd || !usdUgx) return empty;
+
+    const songRows = songsResult?.results || [];
+    const visitRows = visitsResult?.results || [];
+    const visitByPath = new Map(visitRows.map(row => [String(row.path || ''), Math.max(0, Number(row.visits || 0))]));
+    const songVisits = new Map();
+    const countedPaths = new Set();
+    let totalEligibleVisits = 0;
+    for (const song of songRows) {
+      const slug = songSlugForShare(song);
+      const path = '/song/' + slug;
+      if (countedPaths.has(path)) continue;
+      countedPaths.add(path);
+      const visits = visitByPath.get(path) || 0;
+      if (!visits) continue;
+      totalEligibleVisits += visits;
+      const owner = String(song.artist_id || '');
+      songVisits.set(owner, (songVisits.get(owner) || 0) + visits);
+    }
+    const ownKeys = new Set([String(userId), String(artistId)]);
+    const ownVisits = [...ownKeys].reduce((sum, key) => sum + (songVisits.get(key) || 0), 0);
+    const contribution = totalEligibleVisits > 0 ? (ownVisits / totalEligibleVisits) : 0;
+    // 50% of confirmed eligible placement revenue is the artist pool.
+    // The artist's allocated gross share then receives the existing 20% platform
+    // commission and 5% PesaJet allocation, leaving 75% net for the artist.
+    const artistGrossShareUgx = revenueUsd * usdUgx * 0.50 * contribution;
+    const artistNetShareUgx = artistGrossShareUgx * ARTIST_NET_RATE;
+    return {
+      confirmedAdvertisingEarnings: Math.max(0, artistNetShareUgx),
+      advertisingContributionPercent: contribution * 100
+    };
+  } catch (e) {
+    console.error('Artist advertising earnings read failed:', e?.message || e);
+    return empty;
+  }
+}
+
+async function adminAdRevenueRoute(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return error('Authentication required', 401);
+  const admin = await getAdmin(env, user);
+  if (!admin) return error('Admin access required', 403);
+  const founder = isFounderUser(user) && isFounderAdmin(admin);
+  const superAdmin = founder || admin.role === 'super_admin' || admin.rank === 'super_admin';
+  if (!superAdmin) return error('Founder / Super Admin access required.', 403);
+
+  try {
+    if (request.method === 'GET') {
+      const [summary, daily, syncRuns] = await Promise.all([
+        env.DB.prepare(`
+          SELECT COALESCE(SUM(impressions),0) AS impressions,
+            COALESCE(SUM(clicks),0) AS clicks,
+            COALESCE(SUM(revenue),0) AS revenue,
+            COUNT(*) AS report_rows
+          FROM ad_network_daily_reports
+          WHERE provider='Adsterra' AND group_type='date' AND group_key='all'
+        `).first(),
+        env.DB.prepare(`
+          SELECT report_date, SUM(impressions) AS impressions,
+            SUM(clicks) AS clicks, SUM(revenue) AS revenue,
+            CASE WHEN SUM(impressions)>0 THEN SUM(clicks)*100.0/SUM(impressions) ELSE 0 END AS ctr,
+            CASE WHEN SUM(impressions)>0 THEN SUM(revenue)*1000.0/SUM(impressions) ELSE 0 END AS cpm
+          FROM ad_network_daily_reports
+          WHERE provider='Adsterra' AND group_type='date' AND group_key='all'
+          GROUP BY report_date ORDER BY report_date DESC LIMIT 120
+        `).all(),
+        env.DB.prepare(`
+          SELECT started_at, finished_at, status, date_from, date_to, rows_received, error_message
+          FROM ad_network_sync_runs WHERE provider='Adsterra'
+          ORDER BY datetime(started_at) DESC LIMIT 20
+        `).all()
+      ]);
+      const impressions = Number(summary?.impressions || 0);
+      const clicks = Number(summary?.clicks || 0);
+      const revenue = Number(summary?.revenue || 0);
+      return json({
+        success: true,
+        summary: {
+          impressions, clicks, revenue,
+          ctr: impressions > 0 ? clicks * 100 / impressions : 0,
+          cpm: impressions > 0 ? revenue * 1000 / impressions : 0,
+          report_rows: Number(summary?.report_rows || 0)
+        },
+        daily: daily?.results || [],
+        sync_runs: syncRuns?.results || []
+      }, 200, { 'Cache-Control': 'no-store' });
+    }
+    if (request.method === 'POST') {
+      // This button refreshes the dashboard from reports already imported by the
+      // separate nilesoniq-ad-reports Worker. It does not trigger a second import.
+      const row = await env.DB.prepare(`
+        SELECT COUNT(*) AS rows_received FROM ad_network_daily_reports WHERE provider='Adsterra'
+      `).first();
+      return json({ success: true, rows_received: Number(row?.rows_received || 0) }, 200, { 'Cache-Control': 'no-store' });
+    }
+    return error('Method not allowed.', 405);
+  } catch (e) {
+    console.error('Admin advertising report failed:', e?.message || e);
+    return error('Could not load advertising reports.', 500);
+  }
+}
+
 async function artistDashboardRoute(request, env) {
   const user = await currentUser(request, env);
   if (!user) return error("Authentication required", 401);
@@ -9161,6 +9296,7 @@ async function artistDashboardRoute(request, env) {
     const totalPlays = songs.reduce((sum, song) => sum + Math.max(0, Number(song.plays || 0)), 0);
     const approvedPlays = songs.filter(song => Number(song.approved) === 1 || String(song.review_status || "").toLowerCase() === "approved").reduce((sum, song) => sum + Math.max(0, Number(song.plays || 0)), 0);
     const earnings = Math.max(0, approvedPlays * ARTIST_FREE_NET_PER_PLAY + Number(ledgerResult?.adjustment || 0));
+    const advertisingStats = await artistAdvertisingEarnings(env, user.id, artistId);
     const reserved = Math.max(0, Number(withdrawalResult?.reserved || 0));
     const availableBalance = Math.max(0, earnings - reserved);
     return json({
@@ -9171,6 +9307,8 @@ async function artistDashboardRoute(request, env) {
           totalSongs: songs.length,
           approvedPlays,
           earnings,
+          confirmedAdvertisingEarnings: advertisingStats.confirmedAdvertisingEarnings,
+          advertisingContributionPercent: advertisingStats.advertisingContributionPercent,
           availableBalance,
           amountWithdrawn: Math.max(0, Number(withdrawalResult?.withdrawn || 0))
         }
@@ -10218,6 +10356,8 @@ export default {
         response = await labelRoute(request, env, path, ctx);
       } else if (path === "/api/support/chat" || path === "/api/support/assistant-feedback") {
         response = await supportChatPublicRoute(request, env);
+      } else if (path === "/api/admin/ad-revenue" || path === "/api/admin/ad-revenue-sync") {
+        response = await adminAdRevenueRoute(request, env);
       } else if (path === "/api/admin/support/chats" || path.startsWith("/api/admin/support/chats/") ||
                  path === "/api/admin/support/assistant-learning" || path.startsWith("/api/admin/support/assistant-learning/")) {
         response = await adminSupportChatRoute(request, env, path);
