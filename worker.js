@@ -9247,6 +9247,245 @@ async function adminAdRevenueRoute(request, env) {
   }
 }
 
+async function rightsAuditEvent(env, event) {
+  await env.DB.prepare("INSERT INTO rights_audit_events (id,song_id,artist_id,entity_type,entity_id,event_type,previous_status,new_status,event_details,performed_by,evidence_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(
+    crypto.randomUUID(), event.songId || null, event.artistId || null, event.entityType,
+    String(event.entityId), String(event.eventType).slice(0,100), event.previousStatus || null,
+    event.newStatus || null, event.details ? JSON.stringify(event.details).slice(0,8000) : null,
+    String(event.performedBy).slice(0,160), event.evidenceId || null
+  ).run();
+}
+
+async function rightsRoute(request, env, path) {
+  const user = await currentUser(request, env);
+  if (!user) return error("Authentication required", 401);
+  try {
+    const artist = await env.DB.prepare("SELECT id,name FROM artists WHERE user_id=? LIMIT 1").bind(user.id).first();
+    const artistId = String(artist?.id || "");
+    const isArtist = Boolean(artistId);
+    const admin = await getAdmin(env, user);
+    const canReview = Boolean(admin && ((isFounderUser(user) && isFounderAdmin(admin)) || adminHasRank(admin, "senior_admin")));
+
+    if (path === "/api/rights/artist" && request.method === "GET") {
+      if (!isArtist) return error("Artist account required",403);
+      const [agreements,claims,permissions,evidence]=await Promise.all([
+        env.DB.prepare("SELECT id,agreement_type,agreement_version,accepted_at,territory,term,exclusivity,acceptance_method FROM artist_agreements WHERE artist_id=? ORDER BY datetime(accepted_at) DESC").bind(artistId).all(),
+        env.DB.prepare("SELECT c.*,s.title AS song_title FROM artist_song_claims c JOIN songs s ON s.id=c.song_id WHERE c.artist_id=? ORDER BY datetime(c.claim_submitted_at) DESC").bind(artistId).all(),
+        env.DB.prepare("SELECT p.*,s.title AS song_title FROM song_permissions p JOIN songs s ON s.id=p.song_id WHERE p.artist_id=? ORDER BY datetime(p.created_at) DESC").bind(artistId).all(),
+        env.DB.prepare("SELECT id,song_id,evidence_type,storage_reference,submitted_at,verification_status,verified_at,notes FROM rights_evidence WHERE artist_id=? ORDER BY datetime(submitted_at) DESC").bind(artistId).all()
+      ]);
+      return json({success:true,artist_id:artistId,agreements:agreements.results||[],claims:claims.results||[],permissions:permissions.results||[],evidence:evidence.results||[]},200,{"Cache-Control":"no-store"});
+    }
+
+    if (path === "/api/rights/agreement" && request.method === "POST") {
+      if (!isArtist) return error("Artist account required",403);
+      const version=String(env.RIGHTS_DISTRIBUTION_AGREEMENT_VERSION||"").trim();
+      const hash=String(env.RIGHTS_DISTRIBUTION_AGREEMENT_TEXT_HASH||"").trim().toLowerCase();
+      if (!version || !/^[a-f0-9]{64}$/.test(hash)) return error("The current distribution agreement has not been configured. Acceptance is unavailable.",503);
+      const body=await readBody(request);
+      if (body.accepted!==true) return error("Explicit agreement acceptance is required.",422);
+      const legalName=String(body.artist_legal_name||"").trim().slice(0,200);
+      const phone=String(body.artist_phone||"").trim().slice(0,40);
+      const email=String(body.artist_email||user.email||"").trim().toLowerCase().slice(0,254);
+      const territory=String(body.territory||"").trim().slice(0,120);
+      const term=String(body.term||"").trim().slice(0,120);
+      const exclusivity=String(body.exclusivity||"").trim().toLowerCase();
+      if(legalName.length<2||phone.length<5||!territory||!term||!["exclusive","non_exclusive"].includes(exclusivity)) return error("Legal name, phone, territory, term and exclusivity are required.",422);
+      if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("Enter a valid email address.",422);
+      const prior=await env.DB.prepare("SELECT id FROM artist_agreements WHERE artist_id=? AND agreement_version=? LIMIT 1").bind(artistId,version).first();
+      if(prior) return error("This agreement version has already been accepted.",409);
+      const id=crypto.randomUUID();
+      const acceptedAt=new Date().toISOString();
+      await env.DB.prepare("INSERT INTO artist_agreements (id,artist_id,artist_legal_name,artist_phone_at_acceptance,artist_email_at_acceptance,agreement_type,agreement_version,agreement_text_hash,accepted_at,ip_address,device_info,acceptance_method,territory,term,exclusivity) VALUES (?,?,?,?,?,'distribution',?,?,?,?,?,'web_checkbox',?,?,?)").bind(
+        id,artistId,legalName,phone,email||null,version,hash,acceptedAt,
+        String(request.headers.get("CF-Connecting-IP")||"").slice(0,64)||null,
+        String(request.headers.get("User-Agent")||"").slice(0,400)||null,territory,term,exclusivity
+      ).run();
+      await rightsAuditEvent(env,{artistId,entityType:"artist_agreement",entityId:id,eventType:"distribution_agreement_accepted",newStatus:"accepted",details:{agreement_version:version,territory,exclusivity},performedBy:user.id});
+      return json({success:true,agreement_id:id,agreement_version:version,accepted_at:acceptedAt},201,{"Cache-Control":"no-store"});
+    }
+
+    if (path === "/api/rights/claims" && request.method === "POST") {
+      if(!isArtist) return error("Artist account required",403);
+      const body=await readBody(request),songId=String(body.song_id||"").trim();
+      if(!songId||body.artist_confirmation!==true) return error("Song ID and explicit artist confirmation are required.",422);
+      const agreement=await env.DB.prepare("SELECT id FROM artist_agreements WHERE artist_id=? AND agreement_type='distribution' ORDER BY datetime(accepted_at) DESC LIMIT 1").bind(artistId).first();
+      if(!agreement) return error("Accept the distribution agreement before claiming a song.",409);
+      const song=await env.DB.prepare("SELECT id,artist_id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+      if(!song) return error("Song not found.",404);
+      if(![String(user.id),artistId].includes(String(song.artist_id||""))) return error("This song is not linked to your artist account. Contact support for an ownership review.",403);
+      const claim=await env.DB.prepare("SELECT id FROM artist_song_claims WHERE song_id=? AND artist_id=? AND claim_status IN ('pending','approved','disputed') LIMIT 1").bind(songId,artistId).first();
+      if(claim) return error("An active claim already exists for this song.",409);
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO artist_song_claims (id,song_id,artist_id,artist_confirmation,claim_status) VALUES (?,?,?,1,'pending')").bind(id,songId,artistId).run();
+      await rightsAuditEvent(env,{songId,artistId,entityType:"artist_song_claim",entityId:id,eventType:"artist_song_claim_submitted",newStatus:"pending",performedBy:user.id});
+      return json({success:true,claim_id:id,status:"pending"},201,{"Cache-Control":"no-store"});
+    }
+
+    if (path === "/api/rights/evidence" && request.method === "POST") {
+      if(!isArtist) return error("Artist account required",403);
+      const body=await readBody(request);
+      const types=["distribution_agreement","song_ownership","master_ownership","composition_ownership","artist_declaration","verbal_permission_note","permission_consent","other"];
+      const evidenceType=String(body.evidence_type||""),storage=String(body.storage_reference||"").trim().slice(0,2000);
+      const songId=String(body.song_id||"").trim()||null;
+      if(!types.includes(evidenceType)||!storage) return error("A valid evidence type and stored file reference are required.",422);
+      if(songId){
+        const song=await env.DB.prepare("SELECT artist_id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+        if(!song) return error("Song not found.",404);
+        if(![String(user.id),artistId].includes(String(song.artist_id||""))) return error("This song is not linked to your artist account.",403);
+      }
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO rights_evidence (id,song_id,artist_id,evidence_type,storage_reference,submitted_by,verification_status,notes) VALUES (?,?,?,?,?,?,'pending',?)").bind(id,songId,artistId,evidenceType,storage,user.id,String(body.notes||"").trim().slice(0,2000)||null).run();
+      await rightsAuditEvent(env,{songId,artistId,entityType:"rights_evidence",entityId:id,eventType:"rights_evidence_submitted",newStatus:"pending",performedBy:user.id,evidenceId:id});
+      return json({success:true,evidence_id:id,verification_status:"pending"},201,{"Cache-Control":"no-store"});
+    }
+
+    if (path === "/api/rights/permissions" && request.method === "POST") {
+      if(!isArtist) return error("Artist account required",403);
+      const body=await readBody(request),songId=String(body.song_id||"").trim(),type=String(body.permission_type||"");
+      if(!songId||!["streaming","paid_download","ai_playback","ai_training"].includes(type)||body.consent!==true) return error("Song, permission type and explicit consent are required.",422);
+      const agreement=await env.DB.prepare("SELECT id FROM artist_agreements WHERE artist_id=? AND agreement_type='distribution' ORDER BY datetime(accepted_at) DESC LIMIT 1").bind(artistId).first();
+      if(!agreement) return error("Accept the distribution agreement before setting permissions.",409);
+      const claim=await env.DB.prepare("SELECT id FROM artist_song_claims WHERE song_id=? AND artist_id=? AND claim_status='approved' AND artist_confirmation=1 LIMIT 1").bind(songId,artistId).first();
+      if(!claim) return error("An approved artist song claim is required before setting permissions.",409);
+      const song=await env.DB.prepare("SELECT id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+      if(!song) return error("Song not found.",404);
+      const evidenceId=String(body.evidence_id||"").trim()||null;
+      if(evidenceId){
+        const evidence=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND artist_id=? AND verification_status='verified' LIMIT 1").bind(evidenceId,artistId).first();
+        if(!evidence) return error("Selected evidence is not verified or does not belong to this artist.",409);
+      }
+      const startsAt=String(body.starts_at||new Date().toISOString()).slice(0,40);
+      const expiresAt=String(body.expires_at||"").trim().slice(0,40)||null;
+      if(expiresAt&&Number.isNaN(Date.parse(expiresAt))) return error("Invalid permission expiry date.",422);
+      if(expiresAt&&Date.parse(expiresAt)<=Date.parse(startsAt)) return error("Permission expiry must be after its start date.",422);
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO song_permissions (id,song_id,artist_id,permission_type,permission_status,master_rights_holder,composition_rights_holder,master_rights_verified,composition_rights_verified,evidence_notes,permission_version,consented_at,starts_at,expires_at,territory,evidence_id) VALUES (?,?,?,?, 'pending_verification', ?, ?, 0, 0, ?, ?, datetime('now'), ?, ?, ?, ?)").bind(
+        id,songId,artistId,type,String(body.master_rights_holder||"").trim().slice(0,200)||null,
+        String(body.composition_rights_holder||"").trim().slice(0,200)||null,
+        String(body.evidence_notes||"").trim().slice(0,2000)||null,
+        String(env.RIGHTS_PERMISSION_VERSION||"1.0").slice(0,40),startsAt,expiresAt,
+        String(body.territory||"worldwide").trim().slice(0,120),evidenceId
+      ).run();
+      await rightsAuditEvent(env,{songId,artistId,entityType:"song_permission",entityId:id,eventType:"song_permission_requested",newStatus:"pending_verification",details:{permission_type:type},performedBy:user.id,evidenceId});
+      return json({success:true,permission_id:id,status:"pending_verification"},201,{"Cache-Control":"no-store"});
+    }
+
+    const revoke=path.match(/^\/api\/rights\/permissions\/([^/]+)\/revoke$/);
+    if(revoke&&request.method==="POST"){
+      if(!isArtist) return error("Artist account required",403);
+      const old=await env.DB.prepare("SELECT id,song_id,permission_status FROM song_permissions WHERE id=? AND artist_id=? LIMIT 1").bind(revoke[1],artistId).first();
+      if(!old) return error("Permission not found.",404);
+      if(old.permission_status!=="revoked"){
+        await env.DB.prepare("UPDATE song_permissions SET permission_status='revoked',revoked_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(old.id).run();
+        await rightsAuditEvent(env,{songId:old.song_id,artistId,entityType:"song_permission",entityId:old.id,eventType:"song_permission_revoked_by_artist",previousStatus:old.permission_status,newStatus:"revoked",performedBy:user.id});
+      }
+      return json({success:true,status:"revoked"},200,{"Cache-Control":"no-store"});
+    }
+
+    if(path==="/api/rights/admin/queue"&&request.method==="GET"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const [claims,evidence,permissions]=await Promise.all([
+        env.DB.prepare("SELECT c.*,s.title AS song_title,a.name AS artist_name FROM artist_song_claims c JOIN songs s ON s.id=c.song_id JOIN artists a ON a.id=c.artist_id WHERE c.claim_status IN ('pending','disputed') ORDER BY datetime(c.claim_submitted_at)").all(),
+        env.DB.prepare("SELECT e.*,s.title AS song_title,a.name AS artist_name FROM rights_evidence e LEFT JOIN songs s ON s.id=e.song_id LEFT JOIN artists a ON a.id=e.artist_id WHERE e.verification_status='pending' ORDER BY datetime(e.submitted_at)").all(),
+        env.DB.prepare("SELECT p.*,s.title AS song_title,a.name AS artist_name FROM song_permissions p JOIN songs s ON s.id=p.song_id JOIN artists a ON a.id=p.artist_id WHERE p.permission_status='pending_verification' ORDER BY datetime(p.created_at)").all()
+      ]);
+      return json({success:true,claims:claims.results||[],evidence:evidence.results||[],permissions:permissions.results||[]},200,{"Cache-Control":"no-store"});
+    }
+
+    const claimReview=path.match(/^\/api\/rights\/admin\/claims\/([^/]+)\/review$/);
+    if(claimReview&&request.method==="POST"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const body=await readBody(request),status=String(body.status||"").toLowerCase();
+      if(!["approved","rejected","disputed"].includes(status)) return error("Choose approved, rejected or disputed.",422);
+      const claim=await env.DB.prepare("SELECT id,song_id,artist_id,claim_status,artist_confirmation FROM artist_song_claims WHERE id=? LIMIT 1").bind(claimReview[1]).first();
+      if(!claim) return error("Claim not found.",404);
+      if(status==="approved"&&Number(claim.artist_confirmation)!==1) return error("Artist confirmation is required before approval.",409);
+      await env.DB.prepare("UPDATE artist_song_claims SET claim_status=?,reviewed_by=?,reviewed_at=datetime('now'),review_notes=? WHERE id=?").bind(status,admin.id,String(body.review_notes||"").trim().slice(0,2000)||null,claim.id).run();
+      await rightsAuditEvent(env,{songId:claim.song_id,artistId:claim.artist_id,entityType:"artist_song_claim",entityId:claim.id,eventType:"artist_song_claim_reviewed",previousStatus:claim.claim_status,newStatus:status,performedBy:user.id});
+      await writeAdminAudit(env,admin.id,"rights_artist_song_claim_reviewed",{claim_id:claim.id,song_id:claim.song_id,status});
+      return json({success:true,claim_id:claim.id,status});
+    }
+
+    const evidenceReview=path.match(/^\/api\/rights\/admin\/evidence\/([^/]+)\/review$/);
+    if(evidenceReview&&request.method==="POST"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const body=await readBody(request),status=String(body.status||"").toLowerCase();
+      if(!["verified","rejected","disputed"].includes(status)) return error("Choose verified, rejected or disputed.",422);
+      const evidence=await env.DB.prepare("SELECT id,song_id,artist_id,verification_status FROM rights_evidence WHERE id=? LIMIT 1").bind(evidenceReview[1]).first();
+      if(!evidence) return error("Evidence not found.",404);
+      await env.DB.prepare("UPDATE rights_evidence SET verification_status=?,verified_by=?,verified_at=datetime('now'),notes=COALESCE(?,notes) WHERE id=?").bind(status,admin.id,String(body.notes||"").trim().slice(0,2000)||null,evidence.id).run();
+      await rightsAuditEvent(env,{songId:evidence.song_id,artistId:evidence.artist_id,entityType:"rights_evidence",entityId:evidence.id,eventType:"rights_evidence_reviewed",previousStatus:evidence.verification_status,newStatus:status,performedBy:user.id,evidenceId:evidence.id});
+      await writeAdminAudit(env,admin.id,"rights_evidence_reviewed",{evidence_id:evidence.id,status});
+      return json({success:true,evidence_id:evidence.id,status});
+    }
+
+    const rightReview=path.match(/^\/api\/rights\/admin\/songs\/([^/]+)\/rights$/);
+    if(rightReview&&request.method==="POST"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const body=await readBody(request),songId=rightReview[1];
+      const song=await env.DB.prepare("SELECT id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+      if(!song) return error("Song not found.",404);
+      const category=String(body.rights_category||"").toLowerCase(),status=String(body.verification_status||"").toLowerCase();
+      if(!["master","composition"].includes(category)||!["verified","unverified","disputed","not_cleared","unknown"].includes(status)) return error("Invalid rights category or verification status.",422);
+      const evidenceId=String(body.evidence_id||"").trim()||null;
+      if(status==="verified"){
+        if(!evidenceId) return error("Verified rights require supporting evidence.",422);
+        const ev=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' LIMIT 1").bind(evidenceId).first();
+        if(!ev) return error("Supporting evidence must be verified first.",409);
+      }
+      await env.DB.prepare("INSERT INTO song_rights (id,song_id,rights_category,verification_status,verification_notes,verified_by,verified_at,evidence_id) VALUES (?,?,?,?,?,?,CASE WHEN ?='verified' THEN datetime('now') ELSE NULL END,?) ON CONFLICT(song_id,rights_category) DO UPDATE SET verification_status=excluded.verification_status,verification_notes=excluded.verification_notes,verified_by=excluded.verified_by,verified_at=excluded.verified_at,evidence_id=excluded.evidence_id,updated_at=datetime('now')").bind(
+        crypto.randomUUID(),songId,category,status,String(body.verification_notes||"").trim().slice(0,2000)||null,admin.id,status,evidenceId
+      ).run();
+      const right=await env.DB.prepare("SELECT id FROM song_rights WHERE song_id=? AND rights_category=? LIMIT 1").bind(songId,category).first();
+      const holders=Array.isArray(body.holders)?body.holders.slice(0,30):[];
+      for(const h of holders){
+        const holderType=String(h?.holder_type||"").toLowerCase(),holderName=String(h?.holder_name||"").trim().slice(0,200);
+        const holderArtistId=String(h?.holder_artist_id||"").trim()||null;
+        const pct=h?.ownership_percentage===null||h?.ownership_percentage===undefined||h?.ownership_percentage===""?null:Number(h.ownership_percentage);
+        if(!["artist","label","producer","songwriter","publisher","other"].includes(holderType)||!holderName) return error("Each rights holder needs a valid type and name.",422);
+        if(pct!==null&&(!Number.isFinite(pct)||pct<0||pct>100)) return error("Ownership percentages must be between 0 and 100.",422);
+        if(holderArtistId&&!await env.DB.prepare("SELECT id FROM artists WHERE id=? LIMIT 1").bind(holderArtistId).first()) return error("Invalid rights-holder artist ID.",422);
+        const old=await env.DB.prepare("SELECT id FROM song_rightsholders WHERE song_right_id=? AND holder_type=? AND COALESCE(holder_artist_id,'')=? AND holder_name=? LIMIT 1").bind(right.id,holderType,holderArtistId||"",holderName).first();
+        if(old) await env.DB.prepare("UPDATE song_rightsholders SET ownership_percentage=?,verification_status=?,evidence_id=?,updated_at=datetime('now') WHERE id=?").bind(pct,status,evidenceId,old.id).run();
+        else await env.DB.prepare("INSERT INTO song_rightsholders (id,song_right_id,holder_type,holder_artist_id,holder_name,ownership_percentage,verification_status,evidence_id) VALUES (?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),right.id,holderType,holderArtistId,holderName,pct,status,evidenceId).run();
+      }
+      await rightsAuditEvent(env,{songId,entityType:"song_right",entityId:right.id,eventType:"song_right_verification_updated",newStatus:status,details:{rights_category:category,holder_count:holders.length},performedBy:user.id,evidenceId});
+      await writeAdminAudit(env,admin.id,"rights_song_ownership_verified",{song_id:songId,rights_category:category,status,holder_count:holders.length});
+      return json({success:true,song_right_id:right.id,rights_category:category,verification_status:status});
+    }
+
+    const permissionReview=path.match(/^\/api\/rights\/admin\/permissions\/([^/]+)\/review$/);
+    if(permissionReview&&request.method==="POST"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const body=await readBody(request),decision=String(body.decision||"").toLowerCase();
+      if(!["grant","reject","revoke"].includes(decision)) return error("Choose grant, reject or revoke.",422);
+      const p=await env.DB.prepare("SELECT * FROM song_permissions WHERE id=? LIMIT 1").bind(permissionReview[1]).first();
+      if(!p) return error("Permission not found.",404);
+      if(decision==="grant"){
+        const claim=await env.DB.prepare("SELECT id FROM artist_song_claims WHERE song_id=? AND artist_id=? AND claim_status='approved' AND artist_confirmation=1 LIMIT 1").bind(p.song_id,p.artist_id).first();
+        if(!claim) return error("An approved artist claim is required.",409);
+        const verified=await env.DB.prepare("SELECT COUNT(*) AS n FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition') AND verification_status='verified' AND evidence_id IS NOT NULL").bind(p.song_id).first();
+        if(Number(verified?.n||0)!==2) return error("Both master and composition rights must be verified with evidence.",409);
+        const holder=await env.DB.prepare("SELECT COUNT(*) AS n FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=?").bind(p.song_id).first();
+        const bad=await env.DB.prepare("SELECT COUNT(*) AS n FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=? AND h.verification_status<>'verified'").bind(p.song_id).first();
+        if(Number(holder?.n||0)<1||Number(bad?.n||0)>0) return error("All recorded rights holders must be verified before granting permission.",409);
+        if(p.evidence_id&&!await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' LIMIT 1").bind(p.evidence_id).first()) return error("Permission evidence is not verified.",409);
+      }
+      const next=decision==="grant"?"granted":decision==="revoke"?"revoked":"not_granted";
+      await env.DB.prepare("UPDATE song_permissions SET permission_status=?,revoked_at=CASE WHEN ?='revoked' THEN datetime('now') ELSE revoked_at END,updated_at=datetime('now') WHERE id=?").bind(next,next,p.id).run();
+      await rightsAuditEvent(env,{songId:p.song_id,artistId:p.artist_id,entityType:"song_permission",entityId:p.id,eventType:"song_permission_admin_reviewed",previousStatus:p.permission_status,newStatus:next,details:{review_note:String(body.review_note||"").trim().slice(0,1000)},performedBy:user.id,evidenceId:p.evidence_id});
+      await writeAdminAudit(env,admin.id,"rights_song_permission_reviewed",{permission_id:p.id,song_id:p.song_id,decision,status:next});
+      return json({success:true,permission_id:p.id,status:next});
+    }
+
+    return error("Rights route not found.",404);
+  } catch(e) {
+    console.error("NileSoniq rights workflow failed:",e?.message||e);
+    return error("Rights workflow temporarily unavailable.",500);
+  }
+}
+
 async function artistDashboardRoute(request, env) {
   const user = await currentUser(request, env);
   if (!user) return error("Authentication required", 401);
@@ -10338,6 +10577,8 @@ export default {
         response = await recordPublicVisitorEvent(request, env);
       } else if (path === "/api/uploads/check") {
         response = await uploadPreflightRoute(request, env);
+      } else if (path === "/api/rights" || path.startsWith("/api/rights/")) {
+        response = await rightsRoute(request, env, path);
       } else if (path === "/api/artist/notifications") {
         response = await artistNotificationsRoute(request, env);
       } else if (path === "/api/artist/dashboard") {
