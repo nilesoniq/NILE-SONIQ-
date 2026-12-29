@@ -1,6 +1,6 @@
 # NileSoniq Partner API — Implementation Status, Version 1.0
 
-**Status:** Initial guarded API implementation committed to GitHub main. Not deployed. Not yet connected to a public partner.
+**Status:** Partner API, protected playback, usage ingestion and admin-only royalty dry-run are implemented in GitHub main. Isolated Cloudflare D1/R2 staging resources are provisioned and automated runtime tests pass. The staging Worker is configured but not deployed. Production is unchanged; no public partner is connected.
 
 ## Implemented in `worker.js`
 
