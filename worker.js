@@ -4130,6 +4130,10 @@ async function dbRoute(request, env, path, ctx) {
             ARTIST_PACKAGE_WITHDRAWAL_MINIMUMS[packageCode] ?? DEFAULT_WITHDRAWAL_MINIMUM;
           const artistProfile = await env.DB.prepare("SELECT id FROM artists WHERE user_id = ? LIMIT 1").bind(user.id).first();
           const artistProfileId = String(artistProfile?.id || user.id);
+          // Only confirmed, eligible Adsterra song-page revenue is included.
+          // The helper already applies the 20% platform and 5% PesaJet deductions.
+          const advertisingStats = await artistAdvertisingEarnings(env, user.id, artistProfileId);
+          const advertisingNetEarnings = Math.max(0, Number(advertisingStats.confirmedAdvertisingEarnings || 0));
 
           const amount = Number(row.amount);
           const paymentMethod = String(
@@ -4201,6 +4205,7 @@ async function dbRoute(request, env, path, ctx) {
                     AND status = 'active'
                     AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
                 ), 0)
+                + ?
                 - COALESCE((
                   SELECT SUM(amount)
                   FROM withdrawal_requests
@@ -4229,6 +4234,7 @@ async function dbRoute(request, env, path, ctx) {
               artistProfileId,
               user.id,
               artistProfileId,
+              advertisingNetEarnings,
               user.id,
               artistProfileId
             ).run();
@@ -9183,7 +9189,7 @@ async function adminAdRevenueRoute(request, env) {
   const admin = await getAdmin(env, user);
   if (!admin) return error('Admin access required', 403);
   const founder = isFounderUser(user) && isFounderAdmin(admin);
-  const superAdmin = founder || admin.role === 'super_admin' || admin.rank === 'super_admin';
+  const superAdmin = founder || adminHasRank(admin, 'super_admin');
   if (!superAdmin) return error('Founder / Super Admin access required.', 403);
 
   try {
@@ -9295,8 +9301,10 @@ async function artistDashboardRoute(request, env) {
     const songs = songResult.results || [];
     const totalPlays = songs.reduce((sum, song) => sum + Math.max(0, Number(song.plays || 0)), 0);
     const approvedPlays = songs.filter(song => Number(song.approved) === 1 || String(song.review_status || "").toLowerCase() === "approved").reduce((sum, song) => sum + Math.max(0, Number(song.plays || 0)), 0);
-    const earnings = Math.max(0, approvedPlays * ARTIST_FREE_NET_PER_PLAY + Number(ledgerResult?.adjustment || 0));
+    const musicEarnings = Math.max(0, approvedPlays * ARTIST_FREE_NET_PER_PLAY + Number(ledgerResult?.adjustment || 0));
     const advertisingStats = await artistAdvertisingEarnings(env, user.id, artistId);
+    const advertisingEarnings = Math.max(0, Number(advertisingStats.confirmedAdvertisingEarnings || 0));
+    const earnings = musicEarnings + advertisingEarnings;
     const reserved = Math.max(0, Number(withdrawalResult?.reserved || 0));
     const availableBalance = Math.max(0, earnings - reserved);
     return json({
