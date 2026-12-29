@@ -54,3 +54,13 @@ Recover and inspect the exact version 629 source if possible, and separately ins
 - Keep nilesoniq-ad-reports separate; it is a different Worker responsible for scheduled Adsterra report imports and exchange-rate capture, not a replacement for nile-soniq-auth.
 - The next requirement is to recover the exact active 629 source from an authorized source (for example a trusted local Wrangler/Cloudflare export or a previously saved exact source artifact), then validate and synchronize that exact source into GitHub worker.js.
 - Do not use version 630 as a substitute, do not guess missing backend routes, and do not change artist credits or payout logic.
+## Exact-source recovery attempt — 2026-12-29
+
+- Queried Cloudflare's version-detail endpoint for active version 629 and prior version 628. It returns version metadata, runtime settings and bindings only; no source bundle or script text.
+- Queried the version content through the ordinary Worker content endpoint; that endpoint serves the latest uploaded source (version 630), not the active 629 source.
+- Queried GitHub code search in the NileSoniq organization for /api/admin/ad-revenue, ad-revenue-sync, confirmedAdvertisingEarnings and advertisingContributionPercent; no indexed source matches were returned.
+- Searched the user's Library for a saved exact version-629 Worker source artifact; no such source file was found in the returned results.
+- No source was guessed, synthesized or deployed. Production remains on version 629 at 100% traffic.
+
+### Blocker
+The connected Cloudflare API access available here does not expose the source code of an older specific Worker version. To synchronize GitHub safely, we need an exact export of active version 629 from an authorized Cloudflare CLI/dashboard environment or a previously saved copy. Version 630 and the current GitHub worker.js are not substitutes.
