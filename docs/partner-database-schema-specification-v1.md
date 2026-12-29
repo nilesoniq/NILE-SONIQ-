@@ -50,12 +50,12 @@ The proposed relationships are:
 - One schedule may have multiple rate rules and permitted use categories.
 - One report batch belongs to one partner and contains many usage events.
 - A usage event may reference a song and, where applicable, a playback session or rights decision.
-- One partner and song may have many short-lived playback sessions.
+- One partner and song may have many point-in-time rights decisions and short-lived playback sessions. Rights decisions are snapshots of an eligibility check, not grants of permission.
 - One calculation run belongs to a partner, schedule, and reporting period.
 - One calculation run has many royalty allocation lines and may have adjustment records.
 - Statements summarise approved calculation results.
 - Settlements record payment execution and reconciliation against approved statements.
-- Existing `songs`, `artists`, `song_permissions`, `song_rights`, `song_rightsholders`, `rights_evidence`, and `rights_audit_events` remain the sources of catalogue and rights truth.
+- Existing `songs`, `artists`, `song_permissions`, `song_rights`, `song_rightsholders`, `rights_evidence`, and `rights_audit_events` remain the sources of catalogue and rights truth. A separate partner rights-decision table records what the partner API decided at a point in time; it does not replace or mutate those rights records.
 
 ## 4. Table 1 — partner_accounts
 
@@ -278,7 +278,34 @@ Constraints and indexes:
 - Do not store a reusable public media URL.
 - Playback sessions are authorisations, not proof that playback completed or a billable event occurred.
 
-## 11. Table 8 — partner_usage_report_batches
+## 11. Table 8 — partner_rights_decisions
+
+**Purpose:** Preserve a point-in-time record of each partner eligibility decision. This is distinct from `rights_audit_events`, which records changes to rights state; a partner may need an auditable record of an eligibility check even when no underlying rights record changed.
+
+Proposed columns:
+
+| Column | SQLite type | Required | Rules / purpose |
+|---|---|---:|---|
+| id | TEXT | Yes | Primary key |
+| partner_id | TEXT | Yes | FK to partner_accounts.id |
+| song_id | TEXT | Yes | FK to songs.id, ON DELETE RESTRICT |
+| use_type | TEXT | Yes | Controlled partner use category |
+| territory | TEXT | Yes | Territory used in the decision |
+| eligible | INTEGER | Yes | CHECK: 0 or 1 |
+| decision_code | TEXT | Yes | Sanitised decision code |
+| rights_snapshot_hash | TEXT | Yes | Hash of the rights inputs evaluated |
+| checked_at | TEXT | Yes | UTC timestamp |
+| valid_until | TEXT | No | Optional short validity window |
+| request_id | TEXT | No | Opaque request correlation ID |
+
+Constraints and indexes:
+- FKs to partner and song.
+- Index on `partner_id, song_id, use_type, checked_at`.
+- The row is an audit snapshot only. It must never create, grant, or extend a `song_permissions` record.
+- Playback and usage records may reference the decision used at the time of authorisation.
+- A later revocation or rights change must still be checked at the time of playback/delivery.
+
+## 12. Table 9 — partner_usage_report_batches
 
 **Purpose:** Preserve each original partner usage report submission and its processing lifecycle.
 
@@ -311,7 +338,7 @@ Constraints and indexes:
 - Preserve original batches; corrections create a new version or linked batch.
 - Raw payload access must be private and retention-controlled.
 
-## 12. Table 9 — partner_usage_events
+## 13. Table 10 — partner_usage_events
 
 **Purpose:** Store validated or rejected event-level usage records received from partners.
 
@@ -347,7 +374,7 @@ Constraints and indexes:
 - Rejected or held events remain preserved for audit.
 - Do not treat report receipt as royalty acceptance.
 
-## 13. Table 10 — partner_royalty_calculation_runs
+## 14. Table 11 — partner_royalty_calculation_runs
 
 **Purpose:** Store each calculation run and the exact inputs/version used.
 
@@ -385,7 +412,7 @@ Constraints and indexes:
 - Approved calculation runs are immutable; corrections create a new run linked through a separately designed supersession/adjustment relationship.
 - Formula version and input hash are mandatory for reproducibility.
 
-## 14. Table 11 — partner_royalty_allocations
+## 15. Table 12 — partner_royalty_allocations
 
 **Purpose:** Store the calculated allocation of a partner royalty pool to a verified rights holder.
 
@@ -421,7 +448,7 @@ Constraints and indexes:
 - Do not cascade-delete allocation lines.
 - Exact uniqueness depends on whether a calculation can produce multiple lines per song/rightsholder/event; determine during detailed implementation design.
 
-## 15. Table 12 — partner_royalty_adjustments
+## 16. Table 13 — partner_royalty_adjustments
 
 **Purpose:** Record corrections, reversals, refunds, chargebacks, and approved manual adjustments without rewriting original calculation history.
 
@@ -451,7 +478,7 @@ Constraints and indexes:
 - Manual adjustments require reason and approval.
 - Append-only after posting.
 
-## 16. Table 13 — partner_statements
+## 17. Table 14 — partner_statements
 
 **Purpose:** Store issued partner and rights-holder statement versions.
 
@@ -483,7 +510,7 @@ Constraints and indexes:
 - Rightsholder statements must expose only that payee's approved information.
 - A revised statement creates a new version and preserves the old version.
 
-## 17. Table 14 — partner_settlements
+## 18. Table 15 — partner_settlements
 
 **Purpose:** Track approved partner payables and settlement reconciliation.
 
@@ -514,7 +541,7 @@ Constraints and indexes:
 - Store provider references, not payment secrets.
 - Partner settlement records must not be mixed with artist withdrawal or PesaJet payout tables.
 
-## 18. Table 15 — partner_api_audit_events
+## 19. Table 16 — partner_api_audit_events
 
 **Purpose:** Audit partner access and significant partner-domain actions.
 
@@ -543,7 +570,7 @@ Constraints and indexes:
 - Append-only; no update/delete for ordinary application roles.
 - Never store bearer tokens, raw API keys, passwords, or unnecessary end-user personal data.
 
-## 19. Table 16 — partner_idempotency_keys
+## 20. Table 17 — partner_idempotency_keys
 
 **Purpose:** Prevent duplicate processing of partner report submissions and other retryable operations.
 
