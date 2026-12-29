@@ -16,6 +16,12 @@ CREATE TABLE auth_sessions (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   expires_at TEXT NOT NULL
 );
+
+-- Test-only balance sentinel: the partner dry-run must never touch this table.
+CREATE TABLE artist_wallets (
+  artist_id TEXT PRIMARY KEY,
+  balance NUMERIC NOT NULL DEFAULT 0
+);
 CREATE TABLE admins (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE RESTRICT,
