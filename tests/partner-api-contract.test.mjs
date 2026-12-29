@@ -98,6 +98,6 @@ test("partner royalty dry-run is super-admin protected and remains separate from
 test("commercial schedule rules require explicit master/composition allocation splits", () => {
   assert.match(worker, /master_share_bps/);
   assert.match(worker, /composition_share_bps/);
-  assert.match(worker, /must total 10000 basis points/);
+  assert.match(worker, /totalling 10000 basis points/);
   assert.match(worker, /RIGHTSHOLDER_SPLITS_NOT_VERIFIED_OR_NOT_100_PERCENT/);
 });
