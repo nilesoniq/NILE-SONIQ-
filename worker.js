@@ -9393,8 +9393,9 @@ async function partnerApiRoute(request, env, path) {
     if(!env.MEDIA_BUCKET)return error("Licensed media storage is not configured",503);
     const ref=String(session.audio_url||session.file_url||"").trim();
     let audioUrl;try{audioUrl=new URL(ref,new URL(request.url).origin)}catch{return error("Song audio reference is invalid",404)}
-    if(audioUrl.origin!==new URL(request.url).origin||!audioUrl.pathname.startsWith("/api/storage/audio/"))return error("Song audio is not in NileSoniq managed audio storage",404);
-    let objectPath;try{objectPath=audioUrl.pathname.slice("/api/storage/audio/".length).split("/").map(decodeURIComponent).join("/")}catch{return error("Song audio reference is invalid",404)}
+    const audioPrefix=audioUrl.pathname.startsWith("/api/storage/audio/")?"/api/storage/audio/":audioUrl.pathname.startsWith("/api/storage/public/audio/")?"/api/storage/public/audio/":null;
+    if(audioUrl.origin!==new URL(request.url).origin||!audioPrefix)return error("Song audio is not in NileSoniq managed audio storage",404);
+    let objectPath;try{objectPath=audioUrl.pathname.slice(audioPrefix.length).split("/").map(decodeURIComponent).join("/")}catch{return error("Song audio reference is invalid",404)}
     if(!objectPath||objectPath.split("/").some(p=>!p||p==="."||p===".."))return error("Song audio reference is invalid",404);
     const key="audio/"+objectPath,meta=await env.MEDIA_BUCKET.head(key);
     if(!meta)return error("Song audio file was not found",404);
