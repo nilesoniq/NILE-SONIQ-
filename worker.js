@@ -9146,7 +9146,6 @@ async function artistAdvertisingEarnings(env, userId, artistId) {
     ]);
     const revenueUsd = Math.max(0, Number(report?.revenue_usd || 0));
     const usdUgx = Number(rate?.rate || 0);
-    if (!revenueUsd || !usdUgx) return empty;
 
     const songRows = songsResult?.results || [];
     const visitRows = visitsResult?.results || [];
