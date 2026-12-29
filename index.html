@@ -6758,7 +6758,7 @@ function showAdminTab(tab){
   const rightsTab = document.getElementById("adminTabRights");
 
   [analyticsPanel,songsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel,rightsPanel].forEach(el=>{if(el)el.classList.add("hidden")});
-  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,adRevenueTab,referralsTab,founderTab,supportTab,kycTab].forEach(el=>{if(el)el.classList.remove("active")});
+  [analyticsTab,songTab,newsTab,withdrawalTab,walletTab,adminTab,copyrightTab,adsTab,adRevenueTab,referralsTab,founderTab,supportTab,kycTab,rightsTab].forEach(el=>{if(el)el.classList.remove("active")});
   [analyticsPanel,songsPanel,newsPanel,withdrawalsPanel,walletPanel,managementPanel,copyrightPanel,adsPanel,adRevenuePanel,referralsPanel,founderPanel,supportPanel,kycPanel,rightsPanel].forEach(el=>{if(el)el.classList.add("hidden")});
 
   if(tab === "analytics"){
