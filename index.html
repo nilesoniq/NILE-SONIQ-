@@ -6667,7 +6667,7 @@ function updateAdminTabs(){
   if(platformWithdrawPanel)platformWithdrawPanel.classList.toggle("hidden",level<ADMIN_DASHBOARD_RANKS.super_admin);
 }
 
-async async function rightsApi(url,options={}){
+async function rightsApi(url,options={}){
   const response=await fetch(url,{credentials:"include",cache:"no-store",headers:{"Accept":"application/json",...(options.body?{"Content-Type":"application/json"}:{})},...options});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||data.message||`Rights request failed (HTTP ${response.status}).`);
@@ -6700,6 +6700,26 @@ async function loadArtistRights(){
       section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong> '+(e.has_file?'<a href="/api/rights/evidence/'+encodeURIComponent(e.id)+'/file" target="_blank" rel="noopener">View file</a>':"")+'</p>');
     status.querySelectorAll("[data-revoke-permission]").forEach(button=>button.addEventListener("click",()=>revokeSongPermission(button.dataset.revokePermission)));
   }catch(e){if(notice)notice.textContent=e.message;if(status)status.textContent="Rights records could not be loaded.";}
+}
+
+async function uploadRightsEvidence(){
+  const file=document.getElementById("rightsEvidenceFile")?.files?.[0];
+  if(!file)return alert("Choose an evidence file first.");
+  if(file.size>10*1024*1024)return alert("Evidence files must not exceed 10 MB.");
+  const form=new FormData();
+  form.append("file",file);
+  form.append("evidence_type",document.getElementById("rightsEvidenceType")?.value||"other");
+  form.append("song_id",document.getElementById("rightsEvidenceSongPicker")?.value||"");
+  form.append("notes",document.getElementById("rightsEvidenceNotes")?.value||"");
+  try{
+    const response=await fetch("/api/rights/evidence/upload",{method:"POST",credentials:"include",body:form,cache:"no-store"});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||data.message||"Evidence upload failed.");
+    document.getElementById("rightsEvidenceFile").value="";
+    document.getElementById("rightsEvidenceNotes").value="";
+    alert("Evidence uploaded privately for review. Evidence ID: "+data.evidence_id);
+    await loadArtistRights();
+  }catch(e){alert(e.message);}
 }
 
 async function submitRightsSongClaim(){
@@ -6764,7 +6784,7 @@ async function reviewAdminRight(kind,id,decision){
   catch(e){alert(e.message);}
 }
 
-function showAdminTab(tab){
+async function showAdminTab(tab){
   if(adminSupportPollTimer){clearInterval(adminSupportPollTimer);adminSupportPollTimer=null;}
 
   const analyticsPanel = document.getElementById("adminAnalyticsPanel");
