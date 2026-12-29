@@ -4,6 +4,24 @@
 -- Contains no production catalogue, user, rights, payment or earnings records.
 PRAGMA foreign_keys = ON;
 
+-- Minimal authentication/admin parents for staging-only founder/super-admin route tests.
+CREATE TABLE auth_users (
+  id TEXT PRIMARY KEY NOT NULL,
+  email TEXT, phone TEXT, raw_user_meta_data TEXT,
+  deleted_at TEXT, banned_until TEXT
+);
+CREATE TABLE auth_sessions (
+  token TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE RESTRICT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE admins (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE RESTRICT,
+  email TEXT, role TEXT, rank TEXT, active INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE TABLE artists (
   id TEXT DEFAULT (lower(hex(randomblob(16)))) NOT NULL,
   user_id TEXT, name TEXT, bio TEXT, avatar_url TEXT,
