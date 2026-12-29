@@ -64,3 +64,26 @@ Recover and inspect the exact version 629 source if possible, and separately ins
 
 ### Blocker
 The connected Cloudflare API access available here does not expose the source code of an older specific Worker version. To synchronize GitHub safely, we need an exact export of active version 629 from an authorized Cloudflare CLI/dashboard environment or a previously saved copy. Version 630 and the current GitHub worker.js are not substitutes.
+
+## Read-only advertising API restoration — 2026-12-29
+
+Updated `worker.js` on `worker-recovery` only (commit `fbe41b4276f00651061ccf748508d468ba8aa8a4`).
+
+Added:
+- `GET /api/admin/ad-revenue`: Founder/Super Admin protected report summary, daily rows, and latest sync-run history.
+- `POST /api/admin/ad-revenue-sync`: returns the count of saved Adsterra report rows for the existing frontend refresh button. It does not start a second import; the separate `nilesoniq-ad-reports` Worker remains responsible for importing network reports.
+- Artist dashboard fields `confirmedAdvertisingEarnings` and `advertisingContributionPercent`, calculated from confirmed Adsterra placement `31354269`, verified USD/UGX rates, and eligible song-page traffic.
+
+Safety:
+- No artist wallet or `artist_earning_ledger` writes were added.
+- No artist balances, withdrawals, payout calculations, database rows, or production Workers were changed.
+- Advertising earnings use the existing net rate (75%) after the 20% platform commission and 5% PesaJet allocation.
+- Missing/stale exchange rates or query errors safely return zero advertising earnings.
+- The dashboard's existing music earnings and available-balance calculation were left unchanged.
+
+Validation:
+- Entire recovery-branch Worker source passed a JavaScript syntax parse.
+- D1 read-only inspection confirmed the eligible placement mapping exists and saved Adsterra reports exist; the currently saved eligible-placement revenue is USD 0, so no positive artist ad earnings are currently calculated.
+- Read-only traffic attribution matched 151 song-page paths and 640 visits across 51 artists in the inspected data.
+- GitHub `main/worker.js` remains unchanged at blob SHA `e05c87cc42899d69f14e48c304c7fa4cbc47da5e`.
+- This is not yet deployed, and authenticated HTTP endpoint tests have not been run. Keep production on Cloudflare version 629 until a full test and review.
