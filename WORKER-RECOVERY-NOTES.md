@@ -25,3 +25,32 @@ This means the visible advertising dashboard work cannot be restored by copying 
 
 ## Next safe step
 Recover and inspect the exact version 629 source if possible, and separately inspect the relevant `index.html` history and the `nilesoniq-ad-reports` Worker. Do not merge this reference file into `main` or deploy it until those checks are complete.
+
+## Follow-up verification — 2026-12-29
+
+### Current frontend (main/index.html)
+- Current index.html (blob SHA: eefdc1c17520128d4bf900d84fe7a127639b2186) still contains the admin Advertising Revenue panel and its calls to:
+  - GET /api/admin/ad-revenue
+  - POST /api/admin/ad-revenue-sync
+- It also contains the artist advertising display fields artistAdContribution and artistAdConfirmedEarnings.
+- The artist dashboard reads stats.confirmedAdvertisingEarnings and stats.advertisingContributionPercent, and adds confirmed ad earnings to the displayed total.
+- Relevant frontend code is present; do not replace or rebuild it without evidence that it is damaged.
+
+### GitHub backend mismatch
+- Current main/worker.js blob SHA remains e05c87cc42899d69f14e48c304c7fa4cbc47da5e (674,805 characters).
+- Searches of this exact file found none of the API route or response-field identifiers above, including /api/admin/ad-revenue, ad-revenue-sync, confirmedAdvertisingEarnings, or advertisingContributionPercent.
+- Therefore the current GitHub worker.js is not a faithful source copy of the live version 629 advertising functionality. Do not deploy it over production.
+
+### Live Cloudflare state
+- Cloudflare deployment list confirms nile-soniq-auth deployment a061457c-2c10-4b85-9590-42ca9ccf4d339 has version 629 at 100% traffic.
+- Version 629 annotation says it includes net confirmed artist advertising earnings in combined balances and withdrawal checks, while preserving music earnings, payout fees, and no ledger credits.
+- Version 628 annotation says it routes Adsterra revenue endpoints through the admin router while preserving artist contribution and reports.
+- Version 627 annotation says it combines admin Adsterra reports with artist advertising contribution stats, read-only and without ledger credits.
+- Cloudflare version-detail API returns metadata and bindings for versions 629/628, but not their source code. The regular script-content endpoint returns latest uploaded version 630, not active 629.
+- No Cloudflare Worker was modified or redeployed during this inspection.
+
+### Recovery conclusion
+- Keep the live nile-soniq-auth version 629 untouched.
+- Keep nilesoniq-ad-reports separate; it is a different Worker responsible for scheduled Adsterra report imports and exchange-rate capture, not a replacement for nile-soniq-auth.
+- The next requirement is to recover the exact active 629 source from an authorized source (for example a trusted local Wrangler/Cloudflare export or a previously saved exact source artifact), then validate and synchronize that exact source into GitHub worker.js.
+- Do not use version 630 as a substitute, do not guess missing backend routes, and do not change artist credits or payout logic.
