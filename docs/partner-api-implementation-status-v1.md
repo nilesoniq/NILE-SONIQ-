@@ -69,7 +69,9 @@ Every search decision and explicit rights check is recorded in `partner_rights_d
 
 ## Validation performed
 
-A dedicated GitHub Actions workflow now runs Worker syntax checks, homepage inline JavaScript checks, static partner contract tests and runtime integration tests using the actual Worker handler with an isolated SQLite/D1-compatible test adapter and mock R2 media object.
+[GitHub Actions run 24](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52623585848) completed successfully. It passed Worker syntax checks, homepage inline JavaScript checks, all 11 static partner contract tests and all 5 runtime integration tests using the actual Worker handler with an isolated SQLite/D1-compatible test adapter and mock R2 media object.
+
+See the [Partner Integration Staging Validation Report](partner-integration-staging-validation-report-2026-12-30.md) for the Cloudflare D1 schema checks and the full test coverage.
 
 The runtime journey covers partner authentication, positive and negative rights checks, short-lived playback authorisation, protected full and range media delivery, usage ingestion, idempotent replay/conflict handling, super-admin schedule creation, a sample royalty dry-run, duplicate dry-run detection and confirmation that the test artist wallet remains unchanged.
 
