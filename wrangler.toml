@@ -52,3 +52,25 @@ bucket_name = "nilesoniq-media"
 # RESEND_API_KEY
 # NILESONIQ_AI_DETECTOR_TOKEN
 # Do not put secret values in this file.
+
+# Isolated Partner API integration staging environment.
+# DB and PARTNER_DB intentionally point to the SAME staging D1 database because
+# partner tables reference the songs/rights parent tables by foreign key.
+# This environment has no production routes and is not deployed automatically.
+[env.partner_staging]
+name = "nile-soniq-auth-partner-staging"
+workers_dev = true
+
+[[env.partner_staging.d1_databases]]
+binding = "DB"
+database_name = "nilesoniq-partner-integration-staging"
+database_id = "2d7d8eeb-2476-4c43-998c-f686da7d4c32"
+
+[[env.partner_staging.d1_databases]]
+binding = "PARTNER_DB"
+database_name = "nilesoniq-partner-integration-staging"
+database_id = "2d7d8eeb-2476-4c43-998c-f686da7d4c32"
+
+[[env.partner_staging.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "nilesoniq-partner-staging-media"
