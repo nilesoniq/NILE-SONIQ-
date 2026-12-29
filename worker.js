@@ -9272,7 +9272,7 @@ async function rightsRoute(request, env, path) {
         env.DB.prepare("SELECT id,agreement_type,agreement_version,accepted_at,territory,term,exclusivity,acceptance_method FROM artist_agreements WHERE artist_id=? ORDER BY datetime(accepted_at) DESC").bind(artistId).all(),
         env.DB.prepare("SELECT c.*,s.title AS song_title FROM artist_song_claims c JOIN songs s ON s.id=c.song_id WHERE c.artist_id=? ORDER BY datetime(c.claim_submitted_at) DESC").bind(artistId).all(),
         env.DB.prepare("SELECT p.*,s.title AS song_title FROM song_permissions p JOIN songs s ON s.id=p.song_id WHERE p.artist_id=? ORDER BY datetime(p.created_at) DESC").bind(artistId).all(),
-        env.DB.prepare("SELECT id,song_id,evidence_type,storage_reference,submitted_at,verification_status,verified_at,notes FROM rights_evidence WHERE artist_id=? ORDER BY datetime(submitted_at) DESC").bind(artistId).all()
+        env.DB.prepare("SELECT id,song_id,evidence_type,CASE WHEN storage_reference IS NOT NULL AND storage_reference!='' THEN 1 ELSE 0 END AS has_file,submitted_at,verification_status,verified_at,notes FROM rights_evidence WHERE artist_id=? ORDER BY datetime(submitted_at) DESC").bind(artistId).all()
       ]);
       return json({success:true,artist_id:artistId,agreements:agreements.results||[],claims:claims.results||[],permissions:permissions.results||[],evidence:evidence.results||[]},200,{"Cache-Control":"no-store"});
     }
