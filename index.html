@@ -4305,6 +4305,13 @@ Uploaded songs are sent for admin approval before appearing publicly.
     </div>
     <p style="font-size:12px;color:#999;">AI playback and AI training are separate choices. Requests remain pending until rights and evidence are reviewed. Do not opt in unless you control the relevant rights.</p>
   </div>
+  <div style="border:1px solid #383838;border-radius:10px;padding:12px;margin:12px 0;">
+    <h3>Submit rights evidence</h3><p style="font-size:12px;color:#aaa;">Private PDF, JPG or PNG upload, maximum 10 MB.</p>
+    <div class="field"><label for="rightsEvidenceType">Evidence type</label><select id="rightsEvidenceType"><option value="song_ownership">Song ownership</option><option value="master_ownership">Master ownership</option><option value="composition_ownership">Composition ownership</option><option value="artist_declaration">Artist declaration</option><option value="distribution_agreement">Distribution agreement</option><option value="verbal_permission_note">Verbal permission note</option><option value="permission_consent">Permission consent</option><option value="other">Other</option></select></div>
+    <div class="field"><label for="rightsEvidenceFile">Evidence file</label><input id="rightsEvidenceFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
+    <div class="field"><label for="rightsEvidenceNotes">Notes (optional)</label><textarea id="rightsEvidenceNotes" rows="2" maxlength="2000"></textarea></div>
+    <button class="btn btn-orange" type="button" onclick="uploadRightsEvidence()">Upload evidence</button>
+  </div>
   <div id="artistRightsStatus" style="margin-top:14px;color:#ddd;">Loading rights records…</div>
 </div>
 
@@ -4433,6 +4440,18 @@ Banner Ads
   <h2>Rights Review Queue</h2>
   <p style="color:#aaa;font-size:13px;">Review artist claims, supporting evidence and song permission requests. Granting a permission is blocked until master and composition rights are both verified.</p>
   <div id="adminRightsQueue" style="margin-top:14px;">Open this tab to load the review queue.</div>
+  <div style="border:1px solid #383838;border-radius:10px;padding:12px;margin:14px 0;">
+    <h3>Verify master or composition ownership</h3><p style="font-size:12px;color:#aaa;">Verify the evidence in the queue first, then enter its ID. Record each category separately.</p>
+    <div class="field"><label for="adminRightsSong">Song ID</label><input id="adminRightsSong" placeholder="Exact song ID"></div>
+    <div class="field"><label for="adminRightsCategory">Rights category</label><select id="adminRightsCategory"><option value="master">Master recording</option><option value="composition">Composition</option></select></div>
+    <div class="field"><label for="adminRightsEvidence">Verified evidence ID</label><input id="adminRightsEvidence" placeholder="Evidence ID"></div>
+    <div class="field"><label for="adminRightsHolderType">Rights holder type</label><select id="adminRightsHolderType"><option value="artist">Artist</option><option value="label">Label</option><option value="producer">Producer</option><option value="songwriter">Songwriter</option><option value="publisher">Publisher</option><option value="other">Other</option></select></div>
+    <div class="field"><label for="adminRightsHolderName">Rights holder name</label><input id="adminRightsHolderName" placeholder="Rights holder name"></div>
+    <div class="field"><label for="adminRightsPercentage">Ownership percentage (optional)</label><input id="adminRightsPercentage" type="number" min="0" max="100" step="0.01"></div>
+    <div class="field"><label for="adminRightsNotes">Verification notes</label><textarea id="adminRightsNotes" rows="2" maxlength="2000"></textarea></div>
+    <button class="btn btn-orange" type="button" onclick="saveAdminSongRights()">Save verified rights</button>
+  </div>
+
 </div>
 
 <div id="adminFounderPanel" class="dashboard-card hidden">
@@ -6679,6 +6698,16 @@ async function loadArtistRights(){
       section("Evidence submissions",evidence,e=>'<p>'+rightsEscape(e.evidence_type)+' — <strong>'+rightsEscape(e.verification_status)+'</strong></p>');
   }catch(e){if(notice)notice.textContent=e.message;if(status)status.textContent="Rights records could not be loaded.";}
 }
+async function uploadRightsEvidence(){
+  const file=document.getElementById("rightsEvidenceFile")?.files?.[0];
+  if(!file)return alert("Choose an evidence file first.");
+  if(file.size>10*1024*1024)return alert("Evidence files must not exceed 10 MB.");
+  const form=new FormData();form.append("file",file);
+  form.append("evidence_type",document.getElementById("rightsEvidenceType")?.value||"other");
+  form.append("song_id",document.getElementById("rightsSongPicker")?.value||"");
+  form.append("notes",document.getElementById("rightsEvidenceNotes")?.value||"");
+  try{const response=await fetch("/api/rights/evidence/upload",{method:"POST",credentials:"include",body:form,cache:"no-store"});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||data.message||"Evidence upload failed.");document.getElementById("rightsEvidenceFile").value="";document.getElementById("rightsEvidenceNotes").value="";alert("Evidence uploaded privately for review. Evidence ID: "+data.evidence_id);await loadArtistRights();}catch(e){alert(e.message);}
+}
 async function submitRightsSongClaim(){
   const songId=document.getElementById("rightsSongPicker")?.value;
   if(!songId)return alert("Select one of your songs first.");
@@ -6711,10 +6740,18 @@ async function loadAdminRightsQueue(){
       const id=rightsEscape(item.id);
       const buttons=kind==="claim"?[['approved','Approve'],['rejected','Reject'],['disputed','Dispute']]:kind==="evidence"?[['verified','Verify'],['rejected','Reject'],['disputed','Dispute']]:[['grant','Grant'],['reject','Reject'],['revoke','Revoke']];
       const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
-      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong><div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" onclick="reviewAdminRight(\''+kind+'\',\''+id+'\',\''+b[0]+'\')">'+b[1]+'</button>').join("")+'</div></div>';
+      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong>'+(kind==="evidence"?' <small style="color:#aaa;">Evidence ID: '+id+'</small> <a href="/api/rights/evidence/'+encodeURIComponent(id)+'/file" target="_blank" rel="noopener">View private evidence</a>':'')+'<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" onclick="reviewAdminRight(\\''+kind+'\\',\\''+id+'\\',\\''+b[0]+'\\')">'+b[1]+'</button>').join("")+'</div></div>';
     }).join(""):'<p style="color:#888;">No pending items.</p>');
     box.innerHTML=render("Artist song claims",data.claims||[],"claim")+render("Evidence",data.evidence||[],"evidence")+render("Permission requests",data.permissions||[],"permission");
   }catch(e){box.textContent=e.message;}
+}
+async function saveAdminSongRights(){
+  const songId=document.getElementById("adminRightsSong")?.value.trim(),evidenceId=document.getElementById("adminRightsEvidence")?.value.trim(),holderName=document.getElementById("adminRightsHolderName")?.value.trim();
+  const category=document.getElementById("adminRightsCategory")?.value,holderType=document.getElementById("adminRightsHolderType")?.value,raw=document.getElementById("adminRightsPercentage")?.value.trim(),percentage=raw===""?null:Number(raw);
+  if(!songId||!evidenceId||!holderName)return alert("Song ID, verified evidence ID and rights-holder name are required.");
+  if(percentage!==null&&(!Number.isFinite(percentage)||percentage<0||percentage>100))return alert("Ownership percentage must be between 0 and 100.");
+  if(!confirm("Record "+category+" rights as verified? Only continue after checking the evidence and rights holder."))return;
+  try{const data=await rightsApi("/api/rights/admin/songs/"+encodeURIComponent(songId)+"/rights",{method:"POST",body:JSON.stringify({rights_category:category,verification_status:"verified",evidence_id:evidenceId,verification_notes:document.getElementById("adminRightsNotes")?.value||"",holders:[{holder_type:holderType,holder_name:holderName,ownership_percentage:percentage}]})});alert("Verified "+category+" rights saved. Record: "+data.song_right_id);await loadAdminRightsQueue();}catch(e){alert(e.message);}
 }
 async function reviewAdminRight(kind,id,decision){
   const note=prompt("Optional review note:")||"";
