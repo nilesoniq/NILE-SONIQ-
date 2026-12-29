@@ -6740,10 +6740,16 @@ async function loadAdminRightsQueue(){
       const id=rightsEscape(item.id);
       const buttons=kind==="claim"?[['approved','Approve'],['rejected','Reject'],['disputed','Dispute']]:kind==="evidence"?[['verified','Verify'],['rejected','Reject'],['disputed','Dispute']]:[['grant','Grant'],['reject','Reject'],['revoke','Revoke']];
       const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
-      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong>'+(kind==="evidence"?' <small style="color:#aaa;">Evidence ID: '+id+'</small> <a href="/api/rights/evidence/'+encodeURIComponent(id)+'/file" target="_blank" rel="noopener">View private evidence</a>':'')+'<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" onclick="reviewAdminRight(\\''+kind+'\\',\\''+id+'\\',\\''+b[0]+'\\')">'+b[1]+'</button>').join("")+'</div></div>';
+      return '<div style="padding:12px 0;border-bottom:1px solid #333;"><strong>'+rightsEscape(name)+'</strong>'+(kind==="evidence"?' <small style="color:#aaa;">Evidence ID: '+id+' · Song ID: '+rightsEscape(item.song_id||"—")+'</small> <a href="/api/rights/evidence/'+encodeURIComponent(id)+'/file" target="_blank" rel="noopener">View private evidence</a> <button class="btn" type="button" onclick="prefillAdminRights(\\''+rightsEscape(item.song_id||"")+'\\',\\''+id+'\\')">Use for ownership review</button>':' <small style="color:#aaa;">Song ID: '+rightsEscape(item.song_id||"—")+'</small>')+'<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">'+buttons.map(b=>'<button class="btn btn-orange" type="button" onclick="reviewAdminRight(\\''+kind+'\\',\\''+id+'\\',\\''+b[0]+'\\')">'+b[1]+'</button>').join("")+'</div></div>';
     }).join(""):'<p style="color:#888;">No pending items.</p>');
     box.innerHTML=render("Artist song claims",data.claims||[],"claim")+render("Evidence",data.evidence||[],"evidence")+render("Permission requests",data.permissions||[],"permission");
   }catch(e){box.textContent=e.message;}
+}
+function prefillAdminRights(songId,evidenceId){
+  const song=document.getElementById("adminRightsSong"),evidence=document.getElementById("adminRightsEvidence");
+  if(song)song.value=songId||"";
+  if(evidence)evidence.value=evidenceId||"";
+  document.getElementById("adminRightsPanel")?.scrollIntoView({behavior:"smooth",block:"start"});
 }
 async function saveAdminSongRights(){
   const songId=document.getElementById("adminRightsSong")?.value.trim(),evidenceId=document.getElementById("adminRightsEvidence")?.value.trim(),holderName=document.getElementById("adminRightsHolderName")?.value.trim();
