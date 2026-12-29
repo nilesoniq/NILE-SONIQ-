@@ -9146,17 +9146,21 @@ async function artistAdvertisingEarnings(env, userId, artistId) {
     const visitRows = visitsResult?.results || [];
     const visitByPath = new Map(visitRows.map(row => [String(row.path || ''), Math.max(0, Number(row.visits || 0))]));
     const songVisits = new Map();
+    const countedPaths = new Set();
     let totalEligibleVisits = 0;
     for (const song of songRows) {
       const slug = songSlugForShare(song);
       const path = '/song/' + slug;
+      if (countedPaths.has(path)) continue;
+      countedPaths.add(path);
       const visits = visitByPath.get(path) || 0;
       if (!visits) continue;
       totalEligibleVisits += visits;
       const owner = String(song.artist_id || '');
       songVisits.set(owner, (songVisits.get(owner) || 0) + visits);
     }
-    const ownVisits = Math.max(songVisits.get(String(userId)) || 0, songVisits.get(String(artistId)) || 0);
+    const ownKeys = new Set([String(userId), String(artistId)]);
+    const ownVisits = [...ownKeys].reduce((sum, key) => sum + (songVisits.get(key) || 0), 0);
     const contribution = totalEligibleVisits > 0 ? (ownVisits / totalEligibleVisits) : 0;
     // 50% of confirmed eligible placement revenue is the artist pool.
     // The artist's allocated gross share then receives the existing 20% platform
