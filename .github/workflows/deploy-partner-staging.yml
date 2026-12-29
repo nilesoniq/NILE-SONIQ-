@@ -47,5 +47,5 @@ jobs:
 
       - name: Show staging endpoint
         run: |
-          echo "Staging Worker: https://nile-soniq-auth-partner-staging.<your-workers-dev-subdomain>.workers.dev"
+          echo "Staging Worker: https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev"
           echo "No production routes are configured by this workflow."
