@@ -82,23 +82,6 @@ jobs:
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND length(credential_hash)=64 AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
           grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT c.id,c.partner_id,c.environment,c.status,length(c.credential_hash) AS hash_length,(c.credential_hash='$PARTNER_TEST_TOKEN_HASH') AS hash_matches,p.status AS partner_status FROM partner_credentials c LEFT JOIN partner_accounts p ON p.id=c.partner_id WHERE c.id='test-credential-nilesoniq-20261230';"
-      - name: Prepare synthetic rights, schedule and temporary staging admin fixtures
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE'
-          import { randomBytes } from 'node:crypto';
-          import fs from 'node:fs';
-          const token = randomBytes(32).toString('hex');
-          console.log('::add-mask::' + token);
-          fs.appendFileSync(process.env.GITHUB_ENV, 'STAGING_ADMIN_COOKIE=nile_session=' + token + '\n');
-          fs.writeFileSync('/tmp/staging-admin-token', token);
-          NODE
-          ADMIN_TOKEN=$(cat /tmp/staging-admin-token)
-          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "INSERT OR IGNORE INTO artists (id,user_id,name,earnings) VALUES ('test-artist-nilesoniq-20261230','test-user-nilesoniq-staging','TEST ONLY - synthetic rights holder',1234); UPDATE songs SET artist_id='test-artist-nilesoniq-20261230',plays=17,downloads=9,approved=1,review_status='approved' WHERE id='test-song-nilesoniq-20261230'; INSERT OR IGNORE INTO rights_evidence (id,song_id,artist_id,evidence_type,submitted_by,verification_status,verified_by,verified_at,notes) VALUES ('test-evidence-master-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','master_ownership','staging-test-fixture','verified','staging-test-fixture',datetime('now'),'SYNTHETIC TEST FIXTURE ONLY - NOT LEGAL EVIDENCE'),('test-evidence-composition-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','composition_ownership','staging-test-fixture','verified','staging-test-fixture',datetime('now'),'SYNTHETIC TEST FIXTURE ONLY - NOT LEGAL EVIDENCE'); INSERT OR IGNORE INTO song_rights (id,song_id,rights_category,verification_status,verified_by,verified_at,evidence_id,verification_notes) VALUES ('test-right-master-nilesoniq-20261230','test-song-nilesoniq-20261230','master','verified','staging-test-fixture',datetime('now'),'test-evidence-master-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY'),('test-right-composition-nilesoniq-20261230','test-song-nilesoniq-20261230','composition','verified','staging-test-fixture',datetime('now'),'test-evidence-composition-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY'); INSERT OR IGNORE INTO song_rightsholders (id,song_right_id,holder_type,holder_artist_id,holder_name,ownership_percentage,verification_status,evidence_id) VALUES ('test-holder-master-nilesoniq-20261230','test-right-master-nilesoniq-20261230','artist','test-artist-nilesoniq-20261230','TEST ONLY - synthetic master holder',100,'verified','test-evidence-master-nilesoniq-20261230'),('test-holder-composition-nilesoniq-20261230','test-right-composition-nilesoniq-20261230','songwriter','test-artist-nilesoniq-20261230','TEST ONLY - synthetic composition holder',100,'verified','test-evidence-composition-nilesoniq-20261230'); INSERT OR IGNORE INTO song_permissions (id,song_id,artist_id,permission_type,permission_status,master_rights_verified,composition_rights_verified,permission_version,consented_at,territory,evidence_id,evidence_notes) VALUES ('test-permission-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','ai_playback','granted',1,1,'staging-fixture-only',datetime('now'),'UG','test-evidence-master-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY - NOT REAL CONSENT'); INSERT OR IGNORE INTO artist_wallets (artist_id,balance) VALUES ('test-artist-nilesoniq-20261230',4321); INSERT OR IGNORE INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,deduction_rules_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES ('test-schedule-nilesoniq-20261230','test-partner-nilesoniq-20261230','test-agreement-nilesoniq-20261230','staging-test-v1','per_event','UGX',datetime('now','-5 minutes'),'active','{\"deduction_bps\":0}','nearest','test','staging-test-fixture',datetime('now')); INSERT OR IGNORE INTO partner_schedule_rules (id,schedule_id,use_type,event_type,rate_amount_minor,rate_basis,allocation_rule_json,effective_at) VALUES ('test-rule-nilesoniq-20261230','test-schedule-nilesoniq-20261230','ai_playback','playback_completed',100,'per_event','{\"master_share_bps\":5000,\"composition_share_bps\":5000}',datetime('now','-5 minutes')); INSERT OR IGNORE INTO auth_users (id,email) VALUES ('test-staging-admin-user-20261230','staging-test-admin@example.invalid'); INSERT OR IGNORE INTO admins (id,user_id,email,role,rank,active) VALUES ('test-staging-admin-20261230','test-staging-admin-user-20261230','staging-test-admin@example.invalid','super_admin','super_admin',1); INSERT OR REPLACE INTO auth_sessions (token,user_id,created_at,expires_at) VALUES ('$ADMIN_TOKEN','test-staging-admin-user-20261230',datetime('now'),datetime('now','+10 minutes'));"
-          echo 'Synthetic-only eligible rights, schedule and temporary admin fixtures prepared in isolated staging D1.'
       - name: Test live staging authentication and fail-closed rights
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -138,11 +121,26 @@ jobs:
           console.log('Live staging auth, rights denial, catalogue exclusion and playback denial passed.');
           NODE
 
+      - name: Prepare synthetic rights, schedule and temporary staging admin fixtures
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import fs from 'node:fs';
+          const token = randomBytes(32).toString('hex');
+          console.log('::add-mask::' + token);
+          fs.appendFileSync(process.env.GITHUB_ENV, 'STAGING_ADMIN_COOKIE=nile_session=' + token + '\n');
+          fs.writeFileSync('/tmp/staging-admin-token', token);
+          NODE
+          ADMIN_TOKEN=$(cat /tmp/staging-admin-token)
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "INSERT OR IGNORE INTO artists (id,user_id,name,earnings) VALUES ('test-artist-nilesoniq-20261230','test-user-nilesoniq-staging','TEST ONLY - synthetic rights holder',1234); UPDATE songs SET artist_id='test-artist-nilesoniq-20261230',plays=17,downloads=9,approved=1,review_status='approved' WHERE id='test-song-nilesoniq-20261230'; INSERT OR IGNORE INTO rights_evidence (id,song_id,artist_id,evidence_type,submitted_by,verification_status,verified_by,verified_at,notes) VALUES ('test-evidence-master-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','master_ownership','staging-test-fixture','verified','staging-test-fixture',datetime('now'),'SYNTHETIC TEST FIXTURE ONLY - NOT LEGAL EVIDENCE'),('test-evidence-composition-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','composition_ownership','staging-test-fixture','verified','staging-test-fixture',datetime('now'),'SYNTHETIC TEST FIXTURE ONLY - NOT LEGAL EVIDENCE'); INSERT OR IGNORE INTO song_rights (id,song_id,rights_category,verification_status,verified_by,verified_at,evidence_id,verification_notes) VALUES ('test-right-master-nilesoniq-20261230','test-song-nilesoniq-20261230','master','verified','staging-test-fixture',datetime('now'),'test-evidence-master-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY'),('test-right-composition-nilesoniq-20261230','test-song-nilesoniq-20261230','composition','verified','staging-test-fixture',datetime('now'),'test-evidence-composition-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY'); INSERT OR IGNORE INTO song_rightsholders (id,song_right_id,holder_type,holder_artist_id,holder_name,ownership_percentage,verification_status,evidence_id) VALUES ('test-holder-master-nilesoniq-20261230','test-right-master-nilesoniq-20261230','artist','test-artist-nilesoniq-20261230','TEST ONLY - synthetic master holder',100,'verified','test-evidence-master-nilesoniq-20261230'),('test-holder-composition-nilesoniq-20261230','test-right-composition-nilesoniq-20261230','songwriter','test-artist-nilesoniq-20261230','TEST ONLY - synthetic composition holder',100,'verified','test-evidence-composition-nilesoniq-20261230'); INSERT OR IGNORE INTO song_permissions (id,song_id,artist_id,permission_type,permission_status,master_rights_verified,composition_rights_verified,permission_version,consented_at,territory,evidence_id,evidence_notes) VALUES ('test-permission-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','ai_playback','granted',1,1,'staging-fixture-only',datetime('now'),'UG','test-evidence-master-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY - NOT REAL CONSENT'); INSERT OR IGNORE INTO artist_wallets (artist_id,balance) VALUES ('test-artist-nilesoniq-20261230',4321); INSERT OR IGNORE INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,deduction_rules_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES ('test-schedule-nilesoniq-20261230','test-partner-nilesoniq-20261230','test-agreement-nilesoniq-20261230','staging-test-v1','per_event','UGX',datetime('now','-5 minutes'),'active','{\"deduction_bps\":0}','nearest','test','staging-test-fixture',datetime('now')); INSERT OR IGNORE INTO partner_schedule_rules (id,schedule_id,use_type,event_type,rate_amount_minor,rate_basis,allocation_rule_json,effective_at) VALUES ('test-rule-nilesoniq-20261230','test-schedule-nilesoniq-20261230','ai_playback','playback_completed',100,'per_event','{\"master_share_bps\":5000,\"composition_share_bps\":5000}',datetime('now','-5 minutes')); INSERT OR IGNORE INTO auth_users (id,email) VALUES ('test-staging-admin-user-20261230','staging-test-admin@example.invalid'); INSERT OR IGNORE INTO admins (id,user_id,email,role,rank,active) VALUES ('test-staging-admin-20261230','test-staging-admin-user-20261230','staging-test-admin@example.invalid','super_admin','super_admin',1); INSERT OR REPLACE INTO auth_sessions (token,user_id,created_at,expires_at) VALUES ('$ADMIN_TOKEN','test-staging-admin-user-20261230',datetime('now'),datetime('now','+10 minutes'));"
+          echo 'Synthetic-only eligible rights, schedule and temporary admin fixtures prepared in isolated staging D1.'
       - name: Test live staging usage reporting and royalty dry-run
         if: github.event_name == 'workflow_dispatch'
         env:
-          PARTNER_TEST_TOKEN: ${{ env.PARTNER_TEST_TOKEN }}
-          STAGING_ADMIN_COOKIE: ${{ env.STAGING_ADMIN_COOKIE }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -156,12 +154,12 @@ jobs:
           const rights=await rightsResponse.json();
           console.log('Eligible synthetic rights check:',rightsResponse.status,JSON.stringify(rights));
           assert.equal(rightsResponse.status,200); assert.equal(rights.eligible,true); assert.ok(rights.decision_id);
-          const playbackResponse=await fetch(base+'/api/partner/v1/playback/authorize',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',client_request_id:'live-usage-session-'+crypto.randomUUID(),territory:'UG'})});
+          const playbackResponse=await fetch(base+'/api/partner/v1/playback/authorize',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',client_request_id:'live-usage-session-'+randomUUID(),territory:'UG'})});
           const playback=await playbackResponse.json();
           console.log('Synthetic playback authorization:',playbackResponse.status,JSON.stringify({...playback,playback_token:'[REDACTED]'}));
           assert.equal(playbackResponse.status,201); assert.ok(playback.session_id);
-          const idem='live-usage-'+crypto.randomUUID();
-          const report={report_id:'live-staging-report-'+crypto.randomUUID(),report_version:1,period_start:start,period_end:end,events:[{partner_event_id:'live-event-'+crypto.randomUUID(),song_id:'test-song-nilesoniq-20261230',playback_session_id:playback.session_id,rights_decision_id:rights.decision_id,use_type:'ai_playback',event_type:'playback_completed',occurred_at:occurred,territory:'UG',quantity:1,duration_seconds:10}]};
+          const idem='live-usage-'+randomUUID();
+          const report={report_id:'live-staging-report-'+randomUUID(),report_version:1,period_start:start,period_end:end,events:[{partner_event_id:'live-event-'+randomUUID(),song_id:'test-song-nilesoniq-20261230',playback_session_id:playback.session_id,rights_decision_id:rights.decision_id,use_type:'ai_playback',event_type:'playback_completed',occurred_at:occurred,territory:'UG',quantity:1,duration_seconds:10}]};
           const reportHeaders={...headers,'Idempotency-Key':idem};
           const usageResponse=await fetch(base+'/api/partner/v1/usage/report',{method:'POST',headers:reportHeaders,body:JSON.stringify(report)});
           const usage=await usageResponse.json();
@@ -177,7 +175,7 @@ jobs:
           console.log('Changed payload replay:',conflictResponse.status,JSON.stringify(conflict));
           assert.equal(conflictResponse.status,409);
           const adminHeaders={'Content-Type':'application/json','Cookie':process.env.STAGING_ADMIN_COOKIE};
-          const dryRunResponse=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/royalties/dry-run',{method:'POST',headers:adminHeaders,body:JSON.stringify({schedule_id:'test-schedule-nilesoniq-20261230',period_start:start,period_end:end,calculation_version:'live-staging-smoke-'+crypto.randomUUID()})});
+          const dryRunResponse=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/royalties/dry-run',{method:'POST',headers:adminHeaders,body:JSON.stringify({schedule_id:'test-schedule-nilesoniq-20261230',period_start:start,period_end:end,calculation_version:'live-staging-smoke-'+randomUUID()})});
           const dryRun=await dryRunResponse.json();
           console.log('Live royalty dry-run:',dryRunResponse.status,JSON.stringify(dryRun));
           assert.equal(dryRunResponse.status,201); assert.equal(dryRun.royalty_calculation,'dry_run_only'); assert.equal(dryRun.settlements,'disabled'); assert.equal(dryRun.artist_wallet_credits,'not_created'); assert.equal(dryRun.existing_artist_earnings_untouched,true); assert.equal(dryRun.events_processed,1); assert.equal(dryRun.held_events,0); assert.equal(dryRun.allocations_created,2); assert.equal(dryRun.gross_amount_minor,100); assert.equal(dryRun.net_amount_minor,100);
@@ -189,15 +187,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
           set -euo pipefail
-          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT a.earnings,w.balance,s.plays,s.downloads FROM artists a JOIN artist_wallets w ON w.artist_id=a.id JOIN songs s ON s.artist_id=a.id WHERE a.id='test-artist-nilesoniq-20261230';" > /tmp/financial-isolation.txt
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT CASE WHEN a.earnings=1234 AND w.balance=4321 AND s.plays=17 AND s.downloads=9 THEN 'FINANCIAL_ISOLATION_OK' ELSE 'FINANCIAL_ISOLATION_FAILED' END AS result FROM artists a JOIN artist_wallets w ON w.artist_id=a.id JOIN songs s ON s.artist_id=a.id WHERE a.id='test-artist-nilesoniq-20261230';" > /tmp/financial-isolation.txt
           cat /tmp/financial-isolation.txt
-          grep -q '1234' /tmp/financial-isolation.txt
+          grep -q 'FINANCIAL_ISOLATION_OK' /tmp/financial-isolation.txt
           grep -q '4321' /tmp/financial-isolation.txt
           grep -q '17' /tmp/financial-isolation.txt
           grep -q '9' /tmp/financial-isolation.txt
-          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT (SELECT COUNT(*) FROM partner_settlements) AS settlements,(SELECT COUNT(*) FROM partner_statements) AS statements,(SELECT COUNT(*) FROM partner_royalty_adjustments) AS adjustments;" > /tmp/no-settlements.txt
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT CASE WHEN (SELECT COUNT(*) FROM partner_settlements)=0 AND (SELECT COUNT(*) FROM partner_statements)=0 AND (SELECT COUNT(*) FROM partner_royalty_adjustments)=0 THEN 'NO_SETTLEMENTS_OR_STATEMENTS' ELSE 'UNEXPECTED_FINANCIAL_ROWS' END AS result;" > /tmp/no-settlements.txt
           cat /tmp/no-settlements.txt
-          grep -q '0' /tmp/no-settlements.txt
+          grep -q 'NO_SETTLEMENTS_OR_STATEMENTS' /tmp/no-settlements.txt
       - name: Revoke temporary staging auth fixtures
         if: always() && github.event_name == 'workflow_dispatch'
         env:
@@ -213,3 +211,4 @@ jobs:
           echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
           echo "workflow_dispatch also tests live staging usage ingestion, idempotency, super-admin royalty dry-run and synthetic financial isolation using temporary staging-only fixtures."
           echo "No production routes, catalogue, balances, settlements or payouts are changed."
+          import { randomUUID } from 'node:crypto';
