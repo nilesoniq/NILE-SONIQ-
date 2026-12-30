@@ -42,7 +42,7 @@ jobs:
 
       - name: Deploy partner_staging only
         env:
-          CLOUDFLARE_PARTNER_STAGING_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: npx wrangler deploy --config wrangler.toml --env partner_staging --keep-vars
 
       - name: Show staging endpoint
