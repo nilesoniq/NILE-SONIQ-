@@ -75,7 +75,7 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN=' + token + '\n');
           fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN_HASH=' + hash + '\n');
           NODE
-          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "UPDATE partner_credentials SET credential_hash='$PARTNER_TEST_TOKEN_HASH', scopes_json='[\\"catalogue:search\\",\\"rights:check\\",\\"playback:authorize\\",\\"usage:report\\"]', status='active' WHERE id='test-credential-nilesoniq-20261230';"
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "UPDATE partner_credentials SET credential_hash='$PARTNER_TEST_TOKEN_HASH', scopes_json=json_array('catalogue:search','rights:check','playback:authorize','usage:report'), status='active' WHERE id='test-credential-nilesoniq-20261230';"
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
           grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
 
