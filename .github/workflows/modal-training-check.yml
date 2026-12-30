@@ -36,12 +36,12 @@ jobs:
           from pathlib import Path
 
           html = Path("index.html").read_text(encoding="utf-8")
-          blocks = re.findall(r"<script\\b([^>]*)>([\\s\\S]*?)</script>", html, re.I)
+          blocks = re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html, re.I)
           checked = 0
           for attrs, source in blocks:
-              if re.search(r"\\bsrc\\s*=", attrs, re.I):
+              if re.search(r"\bsrc\s*=", attrs, re.I):
                   continue
-              script_type = re.search(r"""\\btype\\s*=\\s*["']?([^\\s"' >]+)""", attrs, re.I)
+              script_type = re.search(r"""\btype\s*=\s*["']?([^\s"' >]+)""", attrs, re.I)
               if script_type and script_type.group(1).lower() not in ("module", "text/javascript", "application/javascript"):
                   continue
               if not source.strip():
