@@ -9301,10 +9301,12 @@ async function partnerApiRoute(request, env, path) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
     return [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2,"0")).join("");
   };
+  const auditStatement = (partnerId, credentialId, eventType, endpoint, songId, decision, actorType, details) =>
+    db.prepare("INSERT INTO partner_api_audit_events (id,partner_id,credential_id,event_type,endpoint,song_id,decision,actor_type,event_details_json) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),partnerId||null,credentialId||null,eventType,endpoint,songId||null,decision||null,actorType,details?JSON.stringify(details).slice(0,4000):null);
   const audit = async (partnerId, credentialId, eventType, endpoint, songId, decision, actorType, details) => {
     try {
-      await db.prepare("INSERT INTO partner_api_audit_events (id,partner_id,credential_id,event_type,endpoint,song_id,decision,actor_type,event_details_json) VALUES (?,?,?,?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),partnerId||null,credentialId||null,eventType,endpoint,songId||null,decision||null,actorType,details?JSON.stringify(details).slice(0,4000):null).run();
+      await db.batch([auditStatement(partnerId,credentialId,eventType,endpoint,songId,decision,actorType,details)]);
       return true;
     } catch(e) {
       console.error("Partner API audit failure",e?.message||e);
@@ -9326,9 +9328,11 @@ async function partnerApiRoute(request, env, path) {
       if (bodyTooLarge) return enforceBodyLimit();
       if (!b || !String(b.legal_name||"").trim() || !String(b.display_name||"").trim()) return error("legal_name and display_name are required",400);
       const id=crypto.randomUUID();
-      await db.prepare("INSERT INTO partner_accounts (id,legal_name,display_name,registration_country,registration_number,website_url,primary_contact_name,primary_contact_email,status) VALUES (?,?,?,?,?,?,?,?, 'pending')")
-        .bind(id,String(b.legal_name).trim(),String(b.display_name).trim(),b.registration_country||null,b.registration_number||null,b.website_url||null,b.primary_contact_name||null,b.primary_contact_email||null).run();
-      await audit(null,null,"partner_account_created",path,null,"pending","admin",{partner_id:id});
+      await db.batch([
+        db.prepare("INSERT INTO partner_accounts (id,legal_name,display_name,registration_country,registration_number,website_url,primary_contact_name,primary_contact_email,status) VALUES (?,?,?,?,?,?,?,?, 'pending')")
+          .bind(id,String(b.legal_name).trim(),String(b.display_name).trim(),b.registration_country||null,b.registration_number||null,b.website_url||null,b.primary_contact_name||null,b.primary_contact_email||null),
+        auditStatement(null,null,"partner_account_created",path,null,"pending","admin",{partner_id:id})
+      ]);
       return json({success:true,partner_id:id,status:"pending"},201);
     }
     const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/);
@@ -9487,10 +9491,12 @@ async function partnerApiRoute(request, env, path) {
         return error("Agreement version, document reference, SHA-256 hash, signed/effective dates and both signatories are required",400);
       }
       const id=crypto.randomUUID();
-      await db.prepare("INSERT INTO partner_agreements (id,partner_id,agreement_version,agreement_type,document_reference,document_hash,signed_at,effective_at,expires_at,status,signed_by_partner,accepted_by_nilesoniq) VALUES (?,?,?,?,?,?,?,?,?,'executed',?,?)")
-        .bind(id,partnerId,String(b.agreement_version),String(b.agreement_type||"master_partner"),String(b.document_reference),hash,
-          String(b.signed_at),String(b.effective_at),b.expires_at||null,String(b.signed_by_partner),String(b.accepted_by_nilesoniq)).run();
-      await audit(partnerId,null,"partner_agreement_recorded",path,null,"executed","admin",{agreement_id:id});
+      await db.batch([
+        db.prepare("INSERT INTO partner_agreements (id,partner_id,agreement_version,agreement_type,document_reference,document_hash,signed_at,effective_at,expires_at,status,signed_by_partner,accepted_by_nilesoniq) VALUES (?,?,?,?,?,?,?,?,?,'executed',?,?)")
+          .bind(id,partnerId,String(b.agreement_version),String(b.agreement_type||"master_partner"),String(b.document_reference),hash,
+            String(b.signed_at),String(b.effective_at),b.expires_at||null,String(b.signed_by_partner),String(b.accepted_by_nilesoniq)),
+        auditStatement(partnerId,null,"partner_agreement_recorded",path,null,"executed","admin",{agreement_id:id})
+      ]);
       return json({success:true,agreement_id:id,status:"executed"},201);
     }
     if (action==="schedules") {
@@ -9505,6 +9511,7 @@ async function partnerApiRoute(request, env, path) {
       const id=crypto.randomUUID();
       const rules=Array.isArray(b.rules)?b.rules:[];
       if (b.rules!==undefined&&!Array.isArray(b.rules)) return error("rules must be an array",400);
+      if (rules.length>50) return error("A commercial schedule may contain at most 50 rules per request",413);
       for (const rule of rules) {
         const allocation=rule?.allocation_rule||{};
         if (!["ai_playback","ai_training"].includes(String(rule?.use_type||"")) ||
@@ -9525,17 +9532,18 @@ async function partnerApiRoute(request, env, path) {
         if (b.pricing_model==="revenue_share"&&!hasShare) return error("revenue_share schedules require revenue_share_bps rules",400);
         if (hasRate&&!rule.rate_basis) return error("rate_basis is required when rate_amount_minor is supplied",400);
       }
-      await db.prepare("INSERT INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,gross_basis_definition,deduction_rules_json,fx_rule_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,datetime('now'))")
+      const scheduleStatements=[db.prepare("INSERT INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,gross_basis_definition,deduction_rules_json,fx_rule_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,datetime('now'))")
         .bind(id,partnerId,String(b.agreement_id),String(b.schedule_version),String(b.pricing_model),String(b.currency).toUpperCase(),
           String(b.effective_at),b.gross_basis_definition||null,JSON.stringify(b.deduction_rules||{}),b.fx_rule?JSON.stringify(b.fx_rule):null,
-          String(b.rounding_rule||"minor_unit_half_up"),String(b.reporting_frequency||"monthly"),user.id).run();
+          String(b.rounding_rule||"minor_unit_half_up"),String(b.reporting_frequency||"monthly"),user.id)];
       for (const rule of rules) {
-        await db.prepare("INSERT INTO partner_schedule_rules (id,schedule_id,use_type,event_type,rate_amount_minor,rate_basis,revenue_share_bps,fixed_amount_minor,minimum_amount_minor,maximum_amount_minor,allocation_rule_json,effective_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        scheduleStatements.push(db.prepare("INSERT INTO partner_schedule_rules (id,schedule_id,use_type,event_type,rate_amount_minor,rate_basis,revenue_share_bps,fixed_amount_minor,minimum_amount_minor,maximum_amount_minor,allocation_rule_json,effective_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),id,String(rule.use_type),rule.event_type||null,rule.rate_amount_minor??null,rule.rate_basis||null,
             rule.revenue_share_bps??null,rule.fixed_amount_minor??null,rule.minimum_amount_minor??null,rule.maximum_amount_minor??null,
-            JSON.stringify(rule.allocation_rule),String(rule.effective_at||b.effective_at),rule.expires_at||null).run();
+            JSON.stringify(rule.allocation_rule),String(rule.effective_at||b.effective_at),rule.expires_at||null));
       }
-      await audit(partnerId,null,"partner_commercial_schedule_created",path,null,"active","admin",{schedule_id:id,rule_count:rules.length});
+      scheduleStatements.push(auditStatement(partnerId,null,"partner_commercial_schedule_created",path,null,"active","admin",{schedule_id:id,rule_count:rules.length}));
+      await db.batch(scheduleStatements);
       return json({success:true,schedule_id:id,status:"active"},201);
     }
     if (action==="grants") {
@@ -9551,17 +9559,21 @@ async function partnerApiRoute(request, env, path) {
       const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE id=? AND partner_id=? AND status='executed'").bind(b.agreement_id,partnerId).first();
       if (!agreement) return error("Executed partner agreement not found",409);
       const id=crypto.randomUUID();
-      await db.prepare("INSERT INTO partner_catalogue_grants (id,partner_id,agreement_id,scope_type,song_id,artist_id,collection_reference,use_type,territory,starts_at,expires_at,status,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'active',?,datetime('now'))")
-        .bind(id,partnerId,b.agreement_id,scopeType,b.song_id||null,b.artist_id||null,b.collection_reference||null,useType,
-          String(b.territory).toUpperCase(),String(b.starts_at),b.expires_at||null,user.id).run();
-      await audit(partnerId,null,"partner_catalogue_grant_created",path,b.song_id||null,"active","admin",{grant_id:id,use_type:useType});
+      await db.batch([
+        db.prepare("INSERT INTO partner_catalogue_grants (id,partner_id,agreement_id,scope_type,song_id,artist_id,collection_reference,use_type,territory,starts_at,expires_at,status,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'active',?,datetime('now'))")
+          .bind(id,partnerId,b.agreement_id,scopeType,b.song_id||null,b.artist_id||null,b.collection_reference||null,useType,
+            String(b.territory).toUpperCase(),String(b.starts_at),b.expires_at||null,user.id),
+        auditStatement(partnerId,null,"partner_catalogue_grant_created",path,b.song_id||null,"active","admin",{grant_id:id,use_type:useType})
+      ]);
       return json({success:true,grant_id:id,status:"active"},201);
     }
     if (action==="approve") {
       const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(partnerId).first();
       if (!agreement) return error("An executed, effective partner agreement is required before activation",409);
-      await db.prepare("UPDATE partner_accounts SET status='active',approved_by=?,approved_at=datetime('now'),suspension_reason=NULL,updated_at=datetime('now') WHERE id=?").bind(user.id,partnerId).run();
-      await audit(partnerId,null,"partner_account_approved",path,null,"active","admin",null);
+      await db.batch([
+        db.prepare("UPDATE partner_accounts SET status='active',approved_by=?,approved_at=datetime('now'),suspension_reason=NULL,updated_at=datetime('now') WHERE id=?").bind(user.id,partnerId),
+        auditStatement(partnerId,null,"partner_account_approved",path,null,"active","admin",null)
+      ]);
       return json({success:true,partner_id:partnerId,status:"active"});
     }
     if (action==="credentials") {
@@ -9579,9 +9591,11 @@ async function partnerApiRoute(request, env, path) {
       const token="nsp_"+environment+"_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
       const id=crypto.randomUUID(), hash=await sha256(token);
       const expiresAt=new Date(Date.now()+90*24*60*60*1000).toISOString();
-      await db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version,expires_at) VALUES (?,?,?,?,?,?, '1',?)")
-        .bind(id,partnerId,label,hash,environment,JSON.stringify(scopes),expiresAt).run();
-      await audit(partnerId,id,"partner_credential_issued",path,null,"active","admin",{environment,scopes});
+      await db.batch([
+        db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version,expires_at) VALUES (?,?,?,?,?,?, '1',?)")
+          .bind(id,partnerId,label,hash,environment,JSON.stringify(scopes),expiresAt),
+        auditStatement(partnerId,id,"partner_credential_issued",path,null,"active","admin",{environment,scopes})
+      ]);
       return json({success:true,credential_id:id,environment,scopes,expires_at:expiresAt,api_key:token,warning:"Copy this API key now. It will not be shown again. Credential expires in 90 days."},201);
     }
   }
@@ -9601,18 +9615,22 @@ async function partnerApiRoute(request, env, path) {
     if(!old)return error("Partner credential not found",404);
     if(old.status!=="active")return error("Only an active credential can be revoked or rotated",409);
     if(operation==="revoke"){
-      const changed=await db.prepare("UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by=? WHERE id=? AND status='active'").bind(String(user.id),credentialId).run();
-      if(Number(changed?.meta?.changes||0)!==1)return error("Credential state changed; refresh and retry",409);
-      await audit(old.partner_id,old.id,"partner_credential_revoked",path,null,"revoked","admin",{});
+      const changed=await db.batch([
+        db.prepare("UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by=? WHERE id=? AND status='active'").bind(String(user.id),credentialId),
+        auditStatement(old.partner_id,old.id,"partner_credential_revoked",path,null,"revoked","admin",{})
+      ]);
+      if(Number(changed?.[0]?.meta?.changes||0)!==1)return error("Credential state changed; refresh and retry",409);
       return json({success:true,credential_id:old.id,status:"revoked"});
     }
     const token="nsp_"+old.environment+"_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
     const newId=crypto.randomUUID(),hash=await sha256(token),expiresAt=new Date(Date.now()+90*24*60*60*1000).toISOString();
-    const rotated=await db.prepare("UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by=? WHERE id=? AND status='active'").bind(String(user.id),credentialId).run();
-    if(Number(rotated?.meta?.changes||0)!==1)return error("Credential state changed; refresh and retry",409);
-    await db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version,expires_at) VALUES (?,?,?,?,?,?,?,?)")
-      .bind(newId,old.partner_id,old.credential_label,hash,old.environment,old.scopes_json,"2",expiresAt).run();
-    await audit(old.partner_id,newId,"partner_credential_rotated",path,null,"active","admin",{previous_credential_id:old.id,environment:old.environment});
+    const rotated=await db.batch([
+      db.prepare("UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by=? WHERE id=? AND status='active'").bind(String(user.id),credentialId),
+      db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version,expires_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(newId,old.partner_id,old.credential_label,hash,old.environment,old.scopes_json,"2",expiresAt),
+      auditStatement(old.partner_id,newId,"partner_credential_rotated",path,null,"active","admin",{previous_credential_id:old.id,environment:old.environment})
+    ]);
+    if(Number(rotated?.[0]?.meta?.changes||0)!==1)return error("Credential state changed; refresh and retry",409);
     return json({success:true,previous_credential_id:old.id,credential_id:newId,environment:old.environment,expires_at:expiresAt,api_key:token,warning:"The previous credential is revoked. Copy this new key now; it will not be shown again."},201,{"Cache-Control":"no-store"});
   }
 
@@ -9715,11 +9733,13 @@ async function partnerApiRoute(request, env, path) {
     const decision=await checkRights(songId,"ai_playback");
     if(!decision.eligible){await audit(credential.partner_id,credential.id,"playback_authorisation_denied",path,songId,decision.code,"partner",null);return error("Song is not cleared for licensed AI playback: "+decision.code,403)}
     const decisionId=crypto.randomUUID(),snapshot=await sha256(JSON.stringify({partner:credential.partner_id,songId,useType:"ai_playback",territory,decision,at:new Date().toISOString()}));
-    await db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)").bind(decisionId,credential.partner_id,songId,"ai_playback",territory,1,"ELIGIBLE",snapshot,clientId).run();
     const sessionId=crypto.randomUUID(),token="nsp_play_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,""),tokenHash=await sha256(token);
     const issued=new Date(),expires=new Date(issued.getTime()+300000);
-    await db.prepare("INSERT INTO partner_playback_sessions (id,partner_id,song_id,permission_type,rights_decision_id,territory,client_request_id,status,issued_at,expires_at,media_token_hash) VALUES (?,?,?,'ai_playback',?,?,?,'authorised',?,?,?)").bind(sessionId,credential.partner_id,songId,decisionId,territory,clientId,issued.toISOString(),expires.toISOString(),tokenHash).run();
-    await audit(credential.partner_id,credential.id,"playback_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,expires_at:expires.toISOString()});
+    await db.batch([
+      db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)").bind(decisionId,credential.partner_id,songId,"ai_playback",territory,1,"ELIGIBLE",snapshot,clientId),
+      db.prepare("INSERT INTO partner_playback_sessions (id,partner_id,song_id,permission_type,rights_decision_id,territory,client_request_id,status,issued_at,expires_at,media_token_hash) VALUES (?,?,?,'ai_playback',?,?,?,'authorised',?,?,?)").bind(sessionId,credential.partner_id,songId,decisionId,territory,clientId,issued.toISOString(),expires.toISOString(),tokenHash),
+      auditStatement(credential.partner_id,credential.id,"playback_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,expires_at:expires.toISOString()})
+    ]);
     return json({success:true,song_id:songId,session_id:sessionId,permission:"ai_playback",territory,playback_url:new URL("/api/partner/v1/playback/"+sessionId,request.url).toString(),playback_token:token,token_type:"Bearer",expires_at:expires.toISOString(),instruction:"Send playback_token as the Authorization Bearer token. This token is shown once and expires in five minutes."},201,{"Cache-Control":"no-store"});
   }
 
@@ -9753,9 +9773,11 @@ async function partnerApiRoute(request, env, path) {
     try{
       await db.prepare("INSERT INTO partner_usage_report_batches (id,partner_id,report_id,report_version,period_start,period_end,payload_reference,payload_hash,status,event_count) VALUES (?,?,?,?,?,?,?,?,'processing',?)").bind(batchId,credential.partner_id,reportId,version,start,end,"inline-sha256:"+hash,hash,clean.length).run();
       for(const e of clean)await db.prepare("INSERT INTO partner_usage_events (id,partner_id,report_batch_id,partner_event_id,song_id,playback_session_id,rights_decision_id,use_type,event_type,occurred_at,territory,quantity,duration_seconds,measurement_json,validation_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'accepted')").bind(crypto.randomUUID(),credential.partner_id,batchId,e.eventId,e.songId,e.sessionId,e.decisionId,e.use,e.type,e.at,e.area,e.qty,e.duration,e.measurement).run();
-      await db.prepare("UPDATE partner_usage_report_batches SET status='accepted',accepted_count=?,processing_summary=? WHERE id=?").bind(clean.length,JSON.stringify({accepted:clean.length,rejected:0,royalty_calculation:"disabled"}),batchId).run();
-      await db.prepare("UPDATE partner_idempotency_keys SET status='completed',response_status=201,response_reference=? WHERE id=?").bind(batchId,idemId).run();
-      await audit(credential.partner_id,credential.id,"usage_report_received",path,null,"accepted","partner",{batch_id:batchId,event_count:clean.length});
+      await db.batch([
+        db.prepare("UPDATE partner_usage_report_batches SET status='accepted',accepted_count=?,processing_summary=? WHERE id=?").bind(clean.length,JSON.stringify({accepted:clean.length,rejected:0,royalty_calculation:"disabled"}),batchId),
+        db.prepare("UPDATE partner_idempotency_keys SET status='completed',response_status=201,response_reference=? WHERE id=?").bind(batchId,idemId),
+        auditStatement(credential.partner_id,credential.id,"usage_report_received",path,null,"accepted","partner",{batch_id:batchId,event_count:clean.length})
+      ]);
       return json({success:true,batch_id:batchId,status:"accepted",events_received:clean.length,royalty_calculation:"not_run",artist_credits:"not_created"},201,{"Cache-Control":"no-store"});
     }catch(e){
       await db.prepare("UPDATE partner_idempotency_keys SET status='failed' WHERE id=?").bind(idemId).run();
@@ -9787,9 +9809,11 @@ async function partnerApiRoute(request, env, path) {
     if (!song) return error("Song not found",404);
     const decision=await checkRights(songId,useType), decisionId=crypto.randomUUID();
     const snapshot=await sha256(JSON.stringify({partner:credential.partner_id,songId,useType,territory,decision,at:new Date().toISOString()}));
-    await db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)")
-      .bind(decisionId,credential.partner_id,songId,useType,territory,decision.eligible?1:0,decision.code,snapshot,request.headers.get("X-Request-ID")||null).run();
-    await audit(credential.partner_id,credential.id,"rights_check",path,songId,decision.code,"partner",null);
+    await db.batch([
+      db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)")
+        .bind(decisionId,credential.partner_id,songId,useType,territory,decision.eligible?1:0,decision.code,snapshot,request.headers.get("X-Request-ID")||null),
+      auditStatement(credential.partner_id,credential.id,"rights_check",path,songId,decision.code,"partner",null)
+    ]);
     return json({success:true,song_id:songId,use_type:useType,territory,eligible:decision.eligible,decision_code:decision.code,decision_id:decisionId});
   }
   return error("Partner API endpoint not implemented",501);
