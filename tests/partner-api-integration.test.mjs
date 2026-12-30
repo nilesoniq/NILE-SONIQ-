@@ -304,9 +304,9 @@ test("super-admin royalty dry-run allocates a sample commercial schedule without
     const songCounters=fx.sqlite.prepare("SELECT plays,downloads FROM songs WHERE id=?").get(fx.songId);
     assert.equal(songCounters.plays,17);
     assert.equal(songCounters.downloads,9);
+    const runRecord=fx.sqlite.prepare("SELECT run_type,status FROM partner_royalty_calculation_runs WHERE id=?").get(dryRun.run_id);
     assert.equal(runRecord.run_type,"dry_run");
     assert.equal(runRecord.status,"calculated");
-    assert.deepEqual(runRecord,{run_type:"dry_run",status:"calculated"});
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_statements").get().n,0);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_settlements").get().n,0);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_royalty_adjustments").get().n,0);
