@@ -27,10 +27,10 @@ jobs:
 
       - name: Confirm deployment secret is configured
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_PARTNER_STAGING_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Add CLOUDFLARE_API_TOKEN in GitHub repository Actions secrets before running this workflow."
+          if [ -z "$CLOUDFLARE_PARTNER_STAGING_TOKEN" ]; then
+            echo "::error::Add CLOUDFLARE_PARTNER_STAGING_TOKEN in GitHub repository Actions secrets before running this workflow."
             exit 1
           fi
 
@@ -42,7 +42,7 @@ jobs:
 
       - name: Deploy partner_staging only
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_PARTNER_STAGING_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: npx wrangler deploy --config wrangler.toml --env partner_staging --keep-vars
 
       - name: Show staging endpoint
