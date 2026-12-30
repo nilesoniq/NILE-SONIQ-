@@ -1,0 +1,69 @@
+name: Partner API staging smoke tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "tests/partner-api-*.test.mjs"
+      - "tests/fixtures/partner-integration-schema.sql"
+      - ".github/workflows/partner-staging-smoke-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nilesoniq-partner-staging-smoke-tests
+  cancel-in-progress: false
+
+jobs:
+  staging-smoke-tests:
+    name: Isolated partner API smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Worker runtime dependencies
+        run: npm install --omit=dev --ignore-scripts --no-audit --no-fund
+
+      - name: Validate Worker syntax
+        run: node --check worker.js
+
+      - name: Run partner API contract tests
+        run: node --test tests/partner-api-contract.test.mjs
+
+      - name: Run isolated Worker integration tests
+        run: node --experimental-sqlite --test tests/partner-api-integration.test.mjs
+
+      - name: Verify staging environment cannot claim production routes
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const config = fs.readFileSync('wrangler.toml', 'utf8');
+          const start = config.indexOf('[env.partner_staging]');
+          assert.notEqual(start, -1, 'partner_staging environment is missing');
+          const section = config.slice(start);
+          assert.match(section, /^routes\s*=\s*\[\s*\]/m, 'partner_staging must explicitly set routes = []');
+          assert.match(section, /^workers_dev\s*=\s*true/m, 'partner_staging must enable workers.dev');
+          assert.match(section, /name\s*=\s*"nile-soniq-auth-partner-staging"/, 'unexpected staging Worker name');
+          assert.match(section, /database_name\s*=\s*"nilesoniq-partner-integration-staging"/, 'staging DB binding missing');
+          assert.match(section, /bucket_name\s*=\s*"nilesoniq-partner-staging-media"/, 'staging R2 bucket missing');
+          console.log('Staging isolation configuration passed.');
+          NODE
+
+      - name: Report test boundary
+        if: always()
+        run: |
+          echo "These tests execute the real Worker fetch handler with isolated SQLite/D1 and mock R2 fixtures."
+          echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
+          echo "They do not send live requests to Cloudflare and do not write production data."
