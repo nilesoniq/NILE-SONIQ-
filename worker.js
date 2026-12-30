@@ -9464,7 +9464,7 @@ async function partnerApiRoute(request, env, path) {
       if(existing)return json({success:true,duplicate:true,run_id:existing.id,status:existing.status,gross_amount_minor:existing.gross_amount_minor,deductions_amount_minor:existing.deductions_amount_minor,net_amount_minor:existing.net_amount_minor,currency:existing.currency,held_events:heldEvents,royalty_calculation:"dry_run_only",artist_wallet_credits:"not_created"});
       const runId=crypto.randomUUID(),runStatus=heldEvents?"review_required":"calculated";
       await db.batch([
-        db.prepare("INSERT INTO partner_royalty_calculation_runs (id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES (?,?,?,?,?,?,'dry_run','review_required',?,?,?,?,?,?,?)")
+        db.prepare("INSERT INTO partner_royalty_calculation_runs (id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES (?,?,?,?,?,?,'dry_run','review_required',?,?,?,?,?,?)")
           .bind(runId,partnerId,scheduleId,periodStart,periodEnd,calculationVersion,JSON.stringify([...sourceBatchIds]),schedule.currency,grossTotal,deductionsTotal,netTotal,inputHash),
         auditStatement(partnerId,null,"partner_royalty_dry_run_started",path,null,"processing","admin",{run_id:runId,schedule_id:scheduleId,events:events.length})
       ]);
