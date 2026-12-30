@@ -477,6 +477,58 @@ test("partner API rejects oversized individual JSON strings within the byte limi
   } finally { fx.sqlite.close(); }
 });
 
+test("partner request quota returns 429 and records one abuse alert per window", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.sqlite.prepare("INSERT INTO partner_api_quota_policies (partner_id,requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day) VALUES (?,1,1200,10000,1200)").run("partner-staging-fixture");
+    const first=await call(fx.env,"/api/partner/v1/catalogue/search?q=Staging");
+    assert.equal(first.status,200);
+    const blocked=await call(fx.env,"/api/partner/v1/catalogue/search?q=Staging");
+    assert.equal(blocked.status,429);
+    assert.ok(Number(blocked.headers.get("retry-after"))>0);
+    const alert=fx.sqlite.prepare("SELECT metric,limit_value,attempted_value FROM partner_api_quota_alerts WHERE partner_id=?").get("partner-staging-fixture");
+    assert.equal(alert.metric,"requests_minute");
+    assert.equal(alert.limit_value,1);
+    assert.equal(alert.attempted_value,1);
+  } finally { fx.sqlite.close(); }
+});
+
+test("partner playback authorisation daily quota is enforced per partner", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.sqlite.prepare("INSERT INTO partner_api_quota_policies (partner_id,requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day) VALUES (?,120,1,10000,1200)").run("partner-staging-fixture");
+    const first=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"quota-playback-first",territory:"UG"}
+    });
+    assert.equal(first.status,201);
+    const blocked=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"quota-playback-second",territory:"UG"}
+    });
+    assert.equal(blocked.status,429);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_playback_sessions WHERE partner_id=?").get("partner-staging-fixture").n,1);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_quota_alerts WHERE metric='playback_authorizations_day'").get().n,1);
+  } finally { fx.sqlite.close(); }
+});
+
+test("founder can configure and inspect a partner quota policy", async () => {
+  const fx=makeEnvironment();
+  try {
+    const saved=await call(fx.env,"/api/partner/admin/accounts/partner-staging-fixture/quotas",{
+      method:"POST",
+      headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},
+      body:{requests_per_minute:75,playback_authorizations_per_day:800,usage_events_per_day:5000,media_deliveries_per_day:700}
+    });
+    assert.equal(saved.status,200);
+    const status=await call(fx.env,"/api/partner/admin/accounts/partner-staging-fixture/quota-status",{
+      headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
+    });
+    assert.equal(status.status,200);
+    const result=await status.json();
+    assert.equal(result.policy.requests_per_minute,75);
+    assert.equal(result.policy.usage_events_per_day,5000);
+  } finally { fx.sqlite.close(); }
+});
+
 test("rights check does not disclose eligibility for unpublished songs", async () => {
   const fx=makeEnvironment();
   try {
