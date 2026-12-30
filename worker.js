@@ -615,6 +615,25 @@ async function adminReferralRoute(request, env, path) {
   const founder = isFounderUser(user) && isFounderAdmin(admin);
   const superAdmin = founder || admin.role === 'super_admin' || admin.rank === 'super_admin';
 
+  // Stages 11–15 security-control storage. All endpoints below are Founder-only.
+  // The emergency switch is deliberately scoped to this admin referral/control-centre
+  // API family; it does not disable public listening, artist accounts, or Founder access.
+  if (path.startsWith('/api/admin/referrals/founder/security/')) {
+    try {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_controls (
+        control_key TEXT PRIMARY KEY, control_value TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      const lockdown = await env.DB.prepare(`SELECT control_value FROM founder_security_controls WHERE control_key='admin_control_lockdown' LIMIT 1`).first();
+      if (String(lockdown?.control_value || '') === 'enabled' && !founder) {
+        return error('Founder emergency security lockdown is active. Contact the verified Founder.', 423);
+      }
+    } catch (lockError) {
+      console.error('Founder security control check failed:', lockError?.message || lockError);
+      return error('Security control status could not be verified. Try again.', 503);
+    }
+  }
+
   if (path === '/api/admin/referrals/partner-security-alerts') {
     if (!superAdmin) return error('Founder / Super Admin access required.', 403);
     if (request.method !== 'GET') return error('Method not allowed.', 405);
@@ -643,25 +662,6 @@ async function adminReferralRoute(request, env, path) {
     } catch(e) {
       console.error('Partner staging alert bridge failed:',e?.message||e);
       return error('Could not connect to partner staging alerts.',503);
-    }
-  }
-
-  // Stages 11–15 security-control storage. All endpoints below are Founder-only.
-  // The emergency switch is deliberately scoped to this admin referral/control-centre
-  // API family; it does not disable public listening, artist accounts, or Founder access.
-  if (path.startsWith('/api/admin/referrals/founder/security/')) {
-    try {
-      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS founder_security_controls (
-        control_key TEXT PRIMARY KEY, control_value TEXT NOT NULL DEFAULT '',
-        updated_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-      )`).run();
-      const lockdown = await env.DB.prepare(`SELECT control_value FROM founder_security_controls WHERE control_key='admin_control_lockdown' LIMIT 1`).first();
-      if (String(lockdown?.control_value || '') === 'enabled' && !founder) {
-        return error('Founder emergency security lockdown is active. Contact the verified Founder.', 423);
-      }
-    } catch (lockError) {
-      console.error('Founder security control check failed:', lockError?.message || lockError);
-      return error('Security control status could not be verified. Try again.', 503);
     }
   }
 
