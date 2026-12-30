@@ -9354,7 +9354,7 @@ async function partnerApiRoute(request, env, path) {
     const requestId = String(request.headers.get("x-nile-bridge-id") || "");
     const signature = String(request.headers.get("x-nile-bridge-signature") || "");
     const seconds = Number(timestamp);
-    if (!/^\\d{10}$/.test(timestamp) || !Number.isSafeInteger(seconds) || Math.abs(Math.floor(Date.now()/1000)-seconds)>60 ||
+    if (!/^\d{10}$/.test(timestamp) || !Number.isSafeInteger(seconds) || Math.abs(Math.floor(Date.now()/1000)-seconds)>60 ||
         !/^[a-f0-9]{32}$/i.test(requestId) || !/^v1=[a-f0-9]{64}$/i.test(signature)) {
       return error("Invalid internal bridge authentication",401);
     }
