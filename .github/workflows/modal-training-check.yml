@@ -25,6 +25,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install test dependencies
+        if: hashFiles('modal-training/**') != ''
         run: python -m pip install "httpx>=0.27,<1" "numpy>=1.26,<3" "scikit-learn>=1.5,<2" "joblib>=1.4,<2" "librosa>=0.10.2,<1" "soundfile>=0.12,<1" "Pillow>=10,<13"
       - name: Check Cloudflare Worker JavaScript syntax
         run: node --check worker.js
@@ -36,12 +37,12 @@ jobs:
           from pathlib import Path
 
           html = Path("index.html").read_text(encoding="utf-8")
-          blocks = re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html, re.I)
+          blocks = re.findall(r"<script\\b([^>]*)>([\\s\\S]*?)</script>", html, re.I)
           checked = 0
           for attrs, source in blocks:
-              if re.search(r"\bsrc\s*=", attrs, re.I) or not source.strip():
+              if re.search(r"\\bsrc\\s*=", attrs, re.I) or not source.strip():
                   continue
-              script_type = re.search(r"""\btype\s*=\s*["']?([^\s"' >]+)""", attrs, re.I)
+              script_type = re.search(r"""\\btype\\s*=\\s*["']?([^\\s"' >]+)""", attrs, re.I)
               kind = script_type.group(1).lower() if script_type else "text/javascript"
               if kind not in ("module", "text/javascript", "application/javascript"):
                   continue
@@ -58,7 +59,11 @@ jobs:
           print(f"Validated {checked} inline JavaScript blocks using their declared script modes.")
           PY
       - name: Compile Python training modules
+        if: hashFiles('modal-training/**') != ''
         run: python -m compileall -q modal-training
       - name: Run dataset, calibrator and raw-media feature tests
-        working-directory: modal-training
-        run: python -m unittest discover -s tests -v
+        if: hashFiles('modal-training/**') != ''
+        run: python -m unittest discover -s modal-training/tests -v
+      - name: Explain skipped training tests when module is absent
+        if: hashFiles('modal-training/**') == ''
+        run: echo "No modal-training directory exists in this repository revision; Python training tests are not applicable."
