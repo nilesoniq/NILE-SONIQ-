@@ -9689,7 +9689,8 @@ async function partnerApiRoute(request, env, path) {
     return row||defaultQuotaPolicy;
   };
   const reserveQuota=async(partnerId,metric,windowStart,limit,amount=1,endpoint=path)=>{
-    if(!Number.isSafeInteger(amount)||amount<1||amount>limit)return {allowed:false,retryAfter:metric.endsWith("_minute")?60:86400};
+    if(!Number.isSafeInteger(amount)||amount<1)return {allowed:false,retryAfter:metric.endsWith("_minute")?60:86400};
+    if(amount>limit){await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).run();return {allowed:false,retryAfter:metric.endsWith("_minute")?60:Math.max(1,Math.ceil((Date.parse(windowStart)+86400000-Date.now())/1000))};}
     const row=await db.prepare("INSERT INTO partner_api_quota_counters (partner_id,metric,window_start,count,updated_at) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(partner_id,metric) DO UPDATE SET window_start=excluded.window_start,count=CASE WHEN partner_api_quota_counters.window_start=excluded.window_start THEN partner_api_quota_counters.count+excluded.count ELSE excluded.count END,updated_at=datetime('now') WHERE partner_api_quota_counters.window_start<>excluded.window_start OR partner_api_quota_counters.count+excluded.count<=? RETURNING count").bind(partnerId,metric,windowStart,amount,limit).first();
     if(row)return {allowed:true,count:Number(row.count)};
     await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).run();
