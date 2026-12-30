@@ -160,6 +160,10 @@ jobs:
           assert.equal(status.status,200,'founder must be able to inspect quota status');
           const statusBody=await status.json();
           assert.ok(statusBody.recent_quota_alerts.some(a=>a.metric==='playback_authorizations_day'),'quota breach must create an inspectable abuse alert');
+          const noSession=await fetch(statusPath,{headers:{Origin:'https://nilesoniq.com'}});
+          assert.equal(noSession.status,401,'quota alerts must not be visible without an authenticated NileSoniq session');
+          const untrustedOrigin=await fetch(statusPath,{headers:{Cookie:process.env.STAGING_ADMIN_COOKIE,Origin:'https://untrusted.example'}});
+          assert.equal(untrustedOrigin.status,403,'quota alerts must reject an untrusted browser origin');
           const defaults={requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:10000,media_deliveries_per_day:1200};
           const reset=await fetch(policyPath,{method:'POST',headers:adminHeaders,body:JSON.stringify(defaults)});
           assert.equal(reset.status,200,'restore staging partner to default safety quotas');
