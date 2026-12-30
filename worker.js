@@ -9370,6 +9370,19 @@ async function partnerApiRoute(request, env, path) {
     for(let i=0;i<64;i++) diff |= expected.charCodeAt(i)^supplied.charCodeAt(i);
     if(diff!==0) return error("Invalid internal bridge authentication",401);
     try {
+      // Persist signed request IDs so a captured request cannot be replayed.
+      // The unique primary key makes the check atomic across concurrent requests.
+      await db.prepare(`CREATE TABLE IF NOT EXISTS partner_internal_bridge_requests (
+        request_id TEXT PRIMARY KEY NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      await db.prepare("DELETE FROM partner_internal_bridge_requests WHERE expires_at <= datetime('now')").run();
+      const replay = await db.prepare(`INSERT INTO partner_internal_bridge_requests (request_id,expires_at)
+        VALUES (?,datetime('now','+2 minutes')) ON CONFLICT(request_id) DO NOTHING`).bind(requestId.toLowerCase()).run();
+      if (Number(replay?.meta?.changes || 0) !== 1) {
+        return error("Internal bridge request has already been used",401);
+      }
       const rows = await db.prepare(`SELECT a.partner_id,COALESCE(p.display_name,'Unknown partner') AS partner_name,
         a.metric,a.window_start,a.limit_value,a.attempted_value,a.endpoint,a.occurred_at
         FROM partner_api_quota_alerts a LEFT JOIN partner_accounts p ON p.id=a.partner_id
