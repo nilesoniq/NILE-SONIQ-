@@ -78,6 +78,7 @@ jobs:
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "UPDATE partner_credentials SET credential_hash='$PARTNER_TEST_TOKEN_HASH', scopes_json=json_array('catalogue:search','rights:check','playback:authorize','usage:report'), status='active' WHERE id='test-credential-nilesoniq-20261230';"
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
           grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT c.id,c.partner_id,c.environment,c.status,length(c.credential_hash) AS hash_length,(c.credential_hash='$PARTNER_TEST_TOKEN_HASH') AS hash_matches,p.status AS partner_status FROM partner_credentials c LEFT JOIN partner_accounts p ON p.id=c.partner_id WHERE c.id='test-credential-nilesoniq-20261230';"
 
       - name: Test live staging authentication and fail-closed rights
         if: github.event_name == 'workflow_dispatch'
