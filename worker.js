@@ -9338,7 +9338,7 @@ async function partnerApiRoute(request, env, path) {
     }
   };
 
-  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/.test(path)) {
+  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run|quotas|quota-status)$/.test(path)) {
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
     const origin = request.headers.get("Origin");
@@ -9359,12 +9359,31 @@ async function partnerApiRoute(request, env, path) {
       ]);
       return json({success:true,partner_id:id,status:"pending"},201);
     }
-    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/);
+    const match=path.match(/^\/api\/partner\/admin\/accounts\/([^/]+)\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run|quotas|quota-status)$/);
     if (!match) return error("Partner admin endpoint not found",404);
     const partnerId=match[1], action=match[2];
     const partner=await db.prepare("SELECT id,status FROM partner_accounts WHERE id=?").bind(partnerId).first();
     if (!partner) return error("Partner account not found",404);
+    if (action==="quota-status") {
+      if (method!=="GET") return error("Method not allowed",405);
+      const policy=await db.prepare("SELECT requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day,updated_at,updated_by FROM partner_api_quota_policies WHERE partner_id=?").bind(partnerId).first();
+      const counters=await db.prepare("SELECT metric,window_start,count,updated_at FROM partner_api_quota_counters WHERE partner_id=? ORDER BY metric").bind(partnerId).all();
+      const alerts=await db.prepare("SELECT metric,window_start,limit_value,attempted_value,endpoint,occurred_at FROM partner_api_quota_alerts WHERE partner_id=? ORDER BY occurred_at DESC LIMIT 50").bind(partnerId).all();
+      return json({success:true,partner_id:partnerId,defaults:{requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:10000,media_deliveries_per_day:1200},policy:policy||null,counters:counters.results||[],recent_quota_alerts:alerts.results||[]});
+    }
     if (method!=="POST") return error("Method not allowed",405);
+    if (action==="quotas") {
+      const b=await readBody();
+      if (bodyTooLarge) return enforceBodyLimit();
+      const limits={requests_per_minute:Number(b?.requests_per_minute),playback_authorizations_per_day:Number(b?.playback_authorizations_per_day),usage_events_per_day:Number(b?.usage_events_per_day),media_deliveries_per_day:Number(b?.media_deliveries_per_day)};
+      const ranges={requests_per_minute:[1,10000],playback_authorizations_per_day:[1,1000000],usage_events_per_day:[1,1000000],media_deliveries_per_day:[1,1000000]};
+      for(const [key,value] of Object.entries(limits)){const [min,max]=ranges[key];if(!Number.isSafeInteger(value)||value<min||value>max)return error("All four quota values must be whole numbers within their allowed safety ranges",400);}
+      await db.batch([
+        db.prepare("INSERT INTO partner_api_quota_policies (partner_id,requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day,updated_by,updated_at) VALUES (?,?,?,?,?,?,datetime('now')) ON CONFLICT(partner_id) DO UPDATE SET requests_per_minute=excluded.requests_per_minute,playback_authorizations_per_day=excluded.playback_authorizations_per_day,usage_events_per_day=excluded.usage_events_per_day,media_deliveries_per_day=excluded.media_deliveries_per_day,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(partnerId,limits.requests_per_minute,limits.playback_authorizations_per_day,limits.usage_events_per_day,limits.media_deliveries_per_day,user.id),
+        auditStatement(partnerId,null,"partner_quotas_updated",path,null,"updated","admin",limits)
+      ]);
+      return json({success:true,partner_id:partnerId,policy:limits},200,{"Cache-Control":"no-store"});
+    }
     if (action==="royalties/dry-run") {
       const b=await readBody();
       const scheduleId=String(b?.schedule_id||"").trim();
