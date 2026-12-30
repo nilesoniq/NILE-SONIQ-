@@ -37,10 +37,11 @@ function makeEnvironment({ cleared = true } = {}) {
   const audio = Buffer.from("NILESONIQ-STAGING-AUDIO-FIXTURE");
   const sha = value => createHash("sha256").update(value).digest("hex");
 
-  sqlite.prepare("INSERT INTO artists(id,user_id,name) VALUES(?,?,?)").run(artistId,"user-staging-fixture","Staging Test Artist");
+  sqlite.prepare("INSERT INTO artists(id,user_id,name,earnings) VALUES(?,?,?,?)").run(artistId,"user-staging-fixture","Staging Test Artist",1234);
   sqlite.prepare("INSERT INTO songs(id,title,artist,audio_url,artist_id,approved,review_status,genre) VALUES(?,?,?,?,?,1,'approved','Test')").run(
     songId,"Staging Test Song","Staging Test Artist","https://staging.example/api/storage/audio/fixture.mp3",artistId
   );
+  sqlite.prepare("UPDATE songs SET plays=17,downloads=9 WHERE id=?").run(songId);
   sqlite.prepare("INSERT INTO partner_accounts(id,legal_name,display_name,status) VALUES(?,?,?,'active')").run(
     partnerId,"Staging Test Partner Ltd","Staging Test Partner"
   );
@@ -63,7 +64,7 @@ function makeEnvironment({ cleared = true } = {}) {
   sqlite.prepare("INSERT INTO admins(id,user_id,email,role,rank,active) VALUES(?,?,?,'super_admin','super_admin',1)").run(
     "staging-admin-record",adminUserId,"staging-admin@example.test"
   );
-  sqlite.prepare("INSERT INTO artist_wallets(artist_id,balance) VALUES(?,0)").run(artistId);
+  sqlite.prepare("INSERT INTO artist_wallets(artist_id,balance) VALUES(?,4321)").run(artistId);
 
   if (cleared) {
     const evidence = [
@@ -186,6 +187,7 @@ test("real Worker handler completes rights check, protected R2 playback, and ide
     assert.equal(conflictResponse.status,409);
 
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_usage_events").get().n,1);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_usage_report_batches").get().n,1);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_royalty_calculation_runs").get().n,0);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_royalty_allocations").get().n,0);
   } finally {
@@ -297,8 +299,14 @@ test("super-admin royalty dry-run allocates a sample commercial schedule without
     assert.deepEqual(allocations.map(x=>[x.rights_category,x.gross_allocation_minor,x.net_allocation_minor]),[
       ["composition",50,50],["master",50,50]
     ]);
-    assert.equal(fx.sqlite.prepare("SELECT balance FROM artist_wallets WHERE artist_id=?").get("artist-staging-fixture").balance,0);
+    assert.equal(fx.sqlite.prepare("SELECT balance FROM artist_wallets WHERE artist_id=?").get("artist-staging-fixture").balance,4321);
+    assert.equal(fx.sqlite.prepare("SELECT earnings FROM artists WHERE id=?").get("artist-staging-fixture").earnings,1234);
+    assert.deepEqual(fx.sqlite.prepare("SELECT plays,downloads FROM songs WHERE id=?").get(fx.songId),{plays:17,downloads:9});
+    const runRecord=fx.sqlite.prepare("SELECT run_type,status FROM partner_royalty_calculation_runs WHERE id=?").get(dryRun.run_id);
+    assert.deepEqual(runRecord,{run_type:"dry_run",status:"calculated"});
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_statements").get().n,0);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_settlements").get().n,0);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_royalty_adjustments").get().n,0);
 
     const replay=await call(fx.env,`/api/partner/admin/accounts/${fx.partnerId}/royalties/dry-run`,{
       method:"POST",headers:adminHeaders,body:dryRunBody
