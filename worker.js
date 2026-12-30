@@ -9463,8 +9463,11 @@ async function partnerApiRoute(request, env, path) {
         .bind(partnerId,scheduleId,periodStart,periodEnd,calculationVersion,inputHash).first();
       if(existing)return json({success:true,duplicate:true,run_id:existing.id,status:existing.status,gross_amount_minor:existing.gross_amount_minor,deductions_amount_minor:existing.deductions_amount_minor,net_amount_minor:existing.net_amount_minor,currency:existing.currency,held_events:heldEvents,royalty_calculation:"dry_run_only",artist_wallet_credits:"not_created"});
       const runId=crypto.randomUUID(),runStatus=heldEvents?"review_required":"calculated";
-      await db.prepare("INSERT INTO partner_royalty_calculation_runs (id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES (?,?,?,?,?,?,'dry_run',?,?,?,?,?,?,?)")
-        .bind(runId,partnerId,scheduleId,periodStart,periodEnd,calculationVersion,runStatus,JSON.stringify([...sourceBatchIds]),schedule.currency,grossTotal,deductionsTotal,netTotal,inputHash).run();
+      await db.batch([
+        db.prepare("INSERT INTO partner_royalty_calculation_runs (id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES (?,?,?,?,?,?,'dry_run','review_required',?,?,?,?,?,?,?)")
+          .bind(runId,partnerId,scheduleId,periodStart,periodEnd,calculationVersion,JSON.stringify([...sourceBatchIds]),schedule.currency,grossTotal,deductionsTotal,netTotal,inputHash),
+        auditStatement(partnerId,null,"partner_royalty_dry_run_started",path,null,"processing","admin",{run_id:runId,schedule_id:scheduleId,events:events.length})
+      ]);
       for(const item of planned){
         if(item.holdReason){
           await db.prepare("INSERT INTO partner_royalty_allocations (id,calculation_run_id,usage_event_id,song_id,rights_category,pool_amount_minor,gross_allocation_minor,deductions_minor,net_allocation_minor,currency,allocation_status,hold_reason_code,rights_snapshot_reference) VALUES (?,?,?,?,'other_approved',0,0,0,0,?,'held',?,?)")
@@ -9476,7 +9479,10 @@ async function partnerApiRoute(request, env, path) {
           }
         }
       }
-      await audit(partnerId,null,"partner_royalty_dry_run_created",path,null,runStatus,"admin",{run_id:runId,schedule_id:scheduleId,events:events.length,held_events:heldEvents,allocation_count:allocationCount});
+      await db.batch([
+        db.prepare("UPDATE partner_royalty_calculation_runs SET status=? WHERE id=? AND status='review_required'").bind(runStatus,runId),
+        auditStatement(partnerId,null,"partner_royalty_dry_run_completed",path,null,runStatus,"admin",{run_id:runId,schedule_id:scheduleId,events:events.length,held_events:heldEvents,allocation_count:allocationCount})
+      ]);
       return json({success:true,run_id:runId,status:runStatus,period_start:periodStart,period_end:periodEnd,
         events_processed:events.length,held_events:heldEvents,allocations_created:allocationCount,
         gross_amount_minor:grossTotal,deductions_amount_minor:deductionsTotal,net_amount_minor:netTotal,currency:schedule.currency,
