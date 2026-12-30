@@ -263,6 +263,27 @@ test("missing R2 media does not consume a valid one-use playback token", async (
   }
 });
 
+test("concurrent playback requests cannot consume the same one-use token twice", async () => {
+  const fx=makeEnvironment();
+  try {
+    const authResponse=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-playback-race-0001",territory:"UG"}
+    });
+    assert.equal(authResponse.status,201);
+    const auth=await authResponse.json();
+    const path=new URL(auth.playback_url).pathname;
+    const responses=await Promise.all([
+      call(fx.env,path,{token:auth.playback_token}),
+      call(fx.env,path,{token:auth.playback_token})
+    ]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,403]);
+    const audits=fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_audit_events WHERE event_type='playback_delivery_attempt' AND song_id=?").get(fx.songId);
+    assert.equal(audits.n,2);
+  } finally {
+    fx.sqlite.close();
+  }
+});
+
 test("protected media delivery rejects missing and incorrect playback tokens", async () => {
   const fx = makeEnvironment();
   try {
