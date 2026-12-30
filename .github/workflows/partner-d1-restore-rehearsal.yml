@@ -1,0 +1,211 @@
+name: Partner D1 isolated restore rehearsal
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/partner-d1-restore-rehearsal.yml
+      - migrations/20261230_partner_platform_v1.sql
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nilesoniq-partner-d1-restore-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  restore-rehearsal:
+    name: Export staging, restore locally, and test clean migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify staging-only secret and configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::CLOUDFLARE_PARTNER_STAGING_TOKEN is missing."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          cfg = Path("wrangler.toml").read_text()
+          block = cfg.split("[env.partner_staging]", 1)[1]
+          if 'database_name = "nilesoniq-partner-integration-staging"' not in block:
+              raise SystemExit("Staging database name did not match the approved isolated target.")
+          if 'name = "nile-soniq-auth-partner-staging"' not in block:
+              raise SystemExit("Staging Worker name did not match.")
+          if "routes = []" not in block:
+              raise SystemExit("Staging routes must remain explicitly empty.")
+          if 'database_name = "nilesoniq-db"' in block:
+              raise SystemExit("Refusing: production database name found in staging environment.")
+          print("Confirmed isolated staging D1 and no staging routes.")
+          PY
+
+      - name: Install pinned project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Export isolated staging D1 database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/partner-d1-rehearsal"
+          npx wrangler d1 export nilesoniq-partner-integration-staging \
+            --remote \
+            --output "$RUNNER_TEMP/partner-d1-rehearsal/staging-export.sql" \
+            --config wrangler.toml \
+            --env partner_staging \
+            --skip-confirmation
+          test -s "$RUNNER_TEMP/partner-d1-rehearsal/staging-export.sql"
+          sha256sum "$RUNNER_TEMP/partner-d1-rehearsal/staging-export.sql"
+          wc -c "$RUNNER_TEMP/partner-d1-rehearsal/staging-export.sql"
+
+      - name: Restore staging export into an isolated local D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute nilesoniq-partner-integration-staging \
+            --local \
+            --file "$RUNNER_TEMP/partner-d1-rehearsal/staging-export.sql" \
+            --config wrangler.toml \
+            --env partner_staging \
+            --persist-to "$RUNNER_TEMP/partner-d1-rehearsal/restored-state" \
+            --yes
+
+      - name: Verify restored schema and referential integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/partner-d1-rehearsal/restored-state" <<'PY'
+          import sqlite3, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          dbs = list(root.rglob("*.sqlite")) + list(root.rglob("*.sqlite3")) + list(root.rglob("*.db"))
+          if not dbs:
+              raise SystemExit("No local SQLite database file found after restore.")
+          checked = False
+          for path in dbs:
+              try:
+                  con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                  names = {r[0] for r in con.execute(
+                      "SELECT name FROM sqlite_master WHERE type='table'"
+                  )}
+                  if "partner_accounts" not in names:
+                      con.close()
+                      continue
+                  tables = {n for n in names if n.startswith("partner_")}
+                  indexes = {r[0] for r in con.execute(
+                      "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_partner_%'"
+                  )}
+                  triggers = {r[0] for r in con.execute(
+                      "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_partner_%'"
+                  )}
+                  fk = list(con.execute("PRAGMA foreign_key_check"))
+                  if len(tables) != 17:
+                      raise SystemExit(f"Restored partner table count mismatch: {len(tables)}")
+                  if len(indexes) != 23:
+                      raise SystemExit(f"Restored partner index count mismatch: {len(indexes)}")
+                  if len(triggers) != 2:
+                      raise SystemExit(f"Restored partner trigger count mismatch: {len(triggers)}")
+                  if fk:
+                      raise SystemExit(f"Restored database has foreign-key violations: {fk[:5]}")
+                  print(f"Restore verified: {len(tables)} partner tables, {len(indexes)} indexes, {len(triggers)} triggers; foreign_key_check clean.")
+                  checked = True
+                  con.close()
+                  break
+              except sqlite3.DatabaseError:
+                  continue
+          if not checked:
+              raise SystemExit("Could not locate a restored partner D1 SQLite database with expected schema.")
+          PY
+
+      - name: Build a clean parent-table-only local test database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/partner-d1-rehearsal/clean-state"
+          cat > "$RUNNER_TEMP/partner-d1-rehearsal/parent-seed.sql" <<'SQL'
+          CREATE TABLE songs (id TEXT PRIMARY KEY NOT NULL);
+          CREATE TABLE artists (id TEXT PRIMARY KEY NOT NULL);
+          CREATE TABLE song_rightsholders (id TEXT PRIMARY KEY NOT NULL);
+          SQL
+          npx wrangler d1 execute nilesoniq-partner-integration-staging \
+            --local \
+            --file "$RUNNER_TEMP/partner-d1-rehearsal/parent-seed.sql" \
+            --config wrangler.toml \
+            --env partner_staging \
+            --persist-to "$RUNNER_TEMP/partner-d1-rehearsal/clean-state" \
+            --yes
+
+      - name: Apply partner migration to clean local database only
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute nilesoniq-partner-integration-staging \
+            --local \
+            --file migrations/20261230_partner_platform_v1.sql \
+            --config wrangler.toml \
+            --env partner_staging \
+            --persist-to "$RUNNER_TEMP/partner-d1-rehearsal/clean-state" \
+            --yes
+
+      - name: Verify clean migration result
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/partner-d1-rehearsal/clean-state" <<'PY'
+          import sqlite3, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          dbs = list(root.rglob("*.sqlite")) + list(root.rglob("*.sqlite3")) + list(root.rglob("*.db"))
+          if not dbs:
+              raise SystemExit("No clean local SQLite database file found.")
+          for path in dbs:
+              try:
+                  con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                  names = {r[0] for r in con.execute(
+                      "SELECT name FROM sqlite_master WHERE type='table'"
+                  )}
+                  if "partner_accounts" not in names:
+                      con.close()
+                      continue
+                  tables = {n for n in names if n.startswith("partner_")}
+                  indexes = {r[0] for r in con.execute(
+                      "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_partner_%'"
+                  )}
+                  triggers = {r[0] for r in con.execute(
+                      "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_partner_%'"
+                  )}
+                  fk = list(con.execute("PRAGMA foreign_key_check"))
+                  if len(tables) != 17 or len(indexes) != 23 or len(triggers) != 2 or fk:
+                      raise SystemExit(
+                          f"Clean migration validation failed: tables={len(tables)}, "
+                          f"indexes={len(indexes)}, triggers={len(triggers)}, fk={fk[:5]}"
+                      )
+                  print("Clean migration verified: 17 partner tables, 23 indexes, 2 triggers; foreign_key_check clean.")
+                  con.close()
+                  raise SystemExit(0)
+              except sqlite3.DatabaseError:
+                  continue
+          raise SystemExit("Clean local migration database was not found or did not contain the expected partner schema.")
+          PY
+
+      - name: Remove exported synthetic database file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/partner-d1-rehearsal"
