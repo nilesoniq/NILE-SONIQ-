@@ -81,8 +81,6 @@ jobs:
 
       - name: Test live staging authentication and fail-closed rights
         if: github.event_name == 'workflow_dispatch'
-        env:
-          PARTNER_TEST_TOKEN: ${{ env.PARTNER_TEST_TOKEN }}
         run: |
           set -euo pipefail
           BASE='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev'
