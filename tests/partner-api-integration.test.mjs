@@ -610,6 +610,8 @@ test("internal staging alert bridge requires a fresh valid HMAC and returns only
     assert.equal(result.alerts[0].metric,"usage_events_day");
     assert.equal(result.alerts[0].attempted_value,2);
     assert.equal(result.alerts[0].api_key,undefined);
+    const replayed=await call(fx.env,"/api/partner/internal/security-alerts",{method:"POST",body:{limit:50},headers});
+    assert.equal(replayed.status,401,"a previously accepted signed request ID must not be reusable");
     const staleHeaders={...headers,"x-nile-bridge-timestamp":String(Number(timestamp)-120)};
     const stale=await call(fx.env,"/api/partner/internal/security-alerts",{method:"POST",body:{limit:50},headers:staleHeaders});
     assert.equal(stale.status,401,"stale signed requests must be rejected");
