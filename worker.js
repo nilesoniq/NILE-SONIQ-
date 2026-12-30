@@ -9669,29 +9669,33 @@ async function partnerApiRoute(request, env, path) {
     if(!meta)return error("Song audio file was not found",404);
     const headers=new Headers({"Content-Type":meta.httpMetadata?.contentType||"application/octet-stream","Cache-Control":"private, no-store","Accept-Ranges":"bytes","X-Content-Type-Options":"nosniff"});
     const range=request.headers.get("Range");
+    let obj,status=200,contentLength=meta.size,contentRange=null;
     if(range){
-      const m=/^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      const m=/^bytes=(\\d*)-(\\d*)$/.exec(range.trim());
       if(!m||(!m[1]&&!m[2])||!meta.size){headers.set("Content-Range",`bytes */${meta.size}`);return new Response(null,{status:416,headers})}
       let start,end;
       if(!m[1]){const suffix=Number(m[2]);if(!Number.isSafeInteger(suffix)||suffix<=0)return new Response(null,{status:416,headers});start=Math.max(0,meta.size-suffix);end=meta.size-1}
       else{start=Number(m[1]);end=m[2]?Number(m[2]):meta.size-1;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=meta.size||end<start)return new Response(null,{status:416,headers});end=Math.min(end,meta.size-1)}
-      const length=end-start+1;
-      const consumed=await db.prepare("UPDATE partner_playback_sessions SET status='expired' WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')")
-        .bind(session.id,session.media_token_hash).run();
-      if(Number(consumed?.meta?.changes||0)!==1)return error("Playback token has already been used or revoked",403);
-      const obj=await env.MEDIA_BUCKET.get(key,{range:{offset:start,length}});
-      if(!obj)return error("Song audio file was not found",404);
-      headers.set("Content-Length",String(length));headers.set("Content-Range",`bytes ${start}-${end}/${meta.size}`);
-      return new Response(obj.body,{status:206,headers});
+      contentLength=end-start+1;contentRange=`bytes ${start}-${end}/${meta.size}`;status=206;
+      obj=await env.MEDIA_BUCKET.get(key,{range:{offset:start,length:contentLength}});
+    }else{
+      obj=await env.MEDIA_BUCKET.get(key);
     }
-    // Consume the bearer token atomically before returning any media bytes.
-    // A session authorises one HTTP media response (full file OR one byte range).
-    const consumed=await db.prepare("UPDATE partner_playback_sessions SET status='expired' WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')")
-      .bind(session.id,session.media_token_hash).run();
-    if(Number(consumed?.meta?.changes||0)!==1)return error("Playback token has already been used or revoked",403);
-    const obj=await env.MEDIA_BUCKET.get(key);if(!obj)return error("Song audio file was not found",404);
-    headers.set("Content-Length",String(meta.size));return new Response(obj.body,{status:200,headers});
-  }
+    // Do not consume a valid token until R2 confirms that the requested object exists.
+    if(!obj)return error("Song audio file was not found",404);
+    // Atomically consume the one-response token and record the delivery attempt.
+    // A client needing another byte range must obtain a fresh playback authorisation.
+    const consumed=await db.batch([
+      db.prepare("UPDATE partner_playback_sessions SET status='expired' WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')")
+        .bind(session.id,session.media_token_hash),
+      auditStatement(session.partner_id,null,"playback_delivery_attempt",path,session.song_id,"single_use_token_consumed","partner",{
+        session_id:session.id,range_requested:!!range,bytes_requested:contentLength,response_status:status
+      })
+    ]);
+    if(Number(consumed?.[0]?.meta?.changes||0)!==1)return error("Playback token has already been used or revoked",403);
+    headers.set("Content-Length",String(contentLength));
+    if(contentRange)headers.set("Content-Range",contentRange);
+    return new Response(obj.body,{status,headers});
   if (!path.startsWith("/api/partner/v1/")) return error("Partner endpoint not found",404);
   if (method!=="GET" && method!=="POST") return error("Method not allowed",405);
   const auth=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_(sandbox|production)_[A-Za-z0-9]+)$/);
