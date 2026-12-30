@@ -203,6 +203,18 @@ jobs:
           console.log('Changed payload replay:',conflictResponse.status,JSON.stringify(conflict));
           assert.equal(conflictResponse.status,409);
           const adminHeaders={'Content-Type':'application/json','Cookie':process.env.STAGING_ADMIN_COOKIE,'Origin':'https://nilesoniq.com'};
+          const lowUsageQuota=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/quotas',{method:'POST',headers:adminHeaders,body:JSON.stringify({requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:1,media_deliveries_per_day:1200})});
+          assert.equal(lowUsageQuota.status,200,'set a temporary one-event staging usage quota');
+          const overflowReport={...report,report_id:report.report_id+'-quota-overflow',events:[{...report.events[0],partner_event_id:'live-event-overflow-'+randomUUID()}]};
+          const overflowResponse=await fetch(base+'/api/partner/v1/usage/report',{method:'POST',headers:{...headers,'Idempotency-Key':'live-usage-overflow-'+randomUUID()},body:JSON.stringify(overflowReport)});
+          console.log('Usage quota overflow:',overflowResponse.status,await overflowResponse.clone().text());
+          assert.equal(overflowResponse.status,429,'usage event over quota must be blocked');
+          const quotaStatusResponse=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/quota-status',{headers:adminHeaders});
+          assert.equal(quotaStatusResponse.status,200);
+          const quotaStatusBody=await quotaStatusResponse.json();
+          assert.ok(quotaStatusBody.recent_quota_alerts.some(a=>a.metric==='usage_events_day'),'usage quota breach must create a distinct alert for the email test');
+          const restoreQuota=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/quotas',{method:'POST',headers:adminHeaders,body:JSON.stringify({requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:10000,media_deliveries_per_day:1200})});
+          assert.equal(restoreQuota.status,200,'restore default staging quotas after the email test');
           const dryRunResponse=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/royalties/dry-run',{method:'POST',headers:adminHeaders,body:JSON.stringify({schedule_id:'test-schedule-nilesoniq-20261230',period_start:start,period_end:end,calculation_version:'live-staging-smoke-'+randomUUID()})});
           const dryRun=await dryRunResponse.json();
           console.log('Live royalty dry-run:',dryRunResponse.status,JSON.stringify(dryRun));
