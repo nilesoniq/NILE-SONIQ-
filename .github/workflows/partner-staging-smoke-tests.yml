@@ -81,16 +81,17 @@ jobs:
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND length(credential_hash)=64 AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
           grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT c.id,c.partner_id,c.environment,c.status,length(c.credential_hash) AS hash_length,(c.credential_hash='$PARTNER_TEST_TOKEN_HASH') AS hash_matches,p.status AS partner_status FROM partner_credentials c LEFT JOIN partner_accounts p ON p.id=c.partner_id WHERE c.id='test-credential-nilesoniq-20261230';"
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "INSERT OR IGNORE INTO songs (id,title,artist,approved,review_status) VALUES ('test-song-denied-nilesoniq-20261230','TEST ONLY - Uncleared Staging Test Song','TEST ONLY',1,'approved');"
       - name: Test live staging authentication and fail-closed rights
         run: |
           set -euo pipefail
           BASE='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev'
-          unauth_code=$(curl -sS -o /tmp/partner-unauth.json -w '%{http_code}' "$BASE/api/partner/v1/catalogue/search?q=Staging%20Test%20Song")
+          unauth_code=$(curl -sS -o /tmp/partner-unauth.json -w '%{http_code}' "$BASE/api/partner/v1/catalogue/search?q=Uncleared%20Staging%20Test%20Song")
           echo "Unauthenticated catalogue HTTP: $unauth_code"
           cat /tmp/partner-unauth.json
           echo
           test "$unauth_code" = "401"
-          rights_code=$(curl -sS -o /tmp/partner-rights.json -w '%{http_code}' -H "Authorization: Bearer $PARTNER_TEST_TOKEN" -H 'Content-Type: application/json' -d '{"song_id":"test-song-nilesoniq-20261230","use_type":"ai_playback","territory":"UG"}' "$BASE/api/partner/v1/rights/check")
+          rights_code=$(curl -sS -o /tmp/partner-rights.json -w '%{http_code}' -H "Authorization: Bearer $PARTNER_TEST_TOKEN" -H 'Content-Type: application/json' -d '{"song_id":"test-song-denied-nilesoniq-20261230","use_type":"ai_playback","territory":"UG"}' "$BASE/api/partner/v1/rights/check")
           echo "Authenticated rights-check HTTP: $rights_code"
           cat /tmp/partner-rights.json
           echo
@@ -101,7 +102,7 @@ jobs:
           const rights = JSON.parse(fs.readFileSync('/tmp/partner-rights.json','utf8'));
           console.log('Rights decision:', JSON.stringify(rights));
           assert.equal(rights.eligible,false,'uncleared synthetic song must be denied');
-          const search = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/v1/catalogue/search?q=Staging%20Test%20Song', {
+          const search = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/v1/catalogue/search?q=Uncleared%20Staging%20Test%20Song', {
             headers:{Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN}
           });
           assert.equal(search.status,200);
@@ -112,7 +113,7 @@ jobs:
           const playback = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/v1/playback/authorize', {
             method:'POST',
             headers:{Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'},
-            body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',client_request_id:'live-denial-check-20261230',territory:'UG'})
+            body:JSON.stringify({song_id:'test-song-denied-nilesoniq-20261230',client_request_id:'live-denial-check-20261230',territory:'UG'})
           });
           console.log('Playback HTTP:', playback.status, 'body:', await playback.clone().text());
           assert.equal(playback.status,403,'uncleared synthetic song playback must be denied');
@@ -145,7 +146,7 @@ jobs:
           const headers={Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'};
           const start=new Date(Date.now()-120000).toISOString();
           const end=new Date(Date.now()+300000).toISOString();
-          const rightsResponse=await fetch(base+'/api/partner/v1/rights/check',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',use_type:'ai_playback',territory:'UG'})});
+          const rightsResponse=await fetch(base+'/api/partner/v1/rights/check',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-denied-nilesoniq-20261230',use_type:'ai_playback',territory:'UG'})});
           const rights=await rightsResponse.json();
           console.log('Eligible synthetic rights check:',rightsResponse.status,JSON.stringify(rights));
           assert.equal(rightsResponse.status,200); assert.equal(rights.eligible,true); assert.ok(rights.decision_id);
@@ -178,7 +179,7 @@ jobs:
           console.log('Live staging usage reporting, idempotency, royalty dry-run and financial-isolation response checks passed.');
           NODE
       - name: Verify live staging financial isolation
-if: always()
+        if: always()
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
@@ -190,7 +191,7 @@ if: always()
           cat /tmp/no-settlements.txt
           grep -q 'NO_SETTLEMENTS_OR_STATEMENTS' /tmp/no-settlements.txt
       - name: Revoke temporary staging auth fixtures
-if: always()
+        if: always()
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
