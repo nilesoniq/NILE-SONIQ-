@@ -36,18 +36,18 @@ jobs:
           from pathlib import Path
 
           html = Path("index.html").read_text(encoding="utf-8")
-          blocks = re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html, re.I)
+          blocks = re.findall(r"<script\\b([^>]*)>([\\s\\S]*?)</script>", html, re.I)
           checked = 0
           for attrs, source in blocks:
-              if re.search(r"\bsrc\s*=", attrs, re.I):
+              if re.search(r"\\bsrc\\s*=", attrs, re.I) or not source.strip():
                   continue
-              script_type = re.search(r"""\btype\s*=\s*["']?([^\s"' >]+)""", attrs, re.I)
-              if script_type and script_type.group(1).lower() not in ("module", "text/javascript", "application/javascript"):
+              script_type = re.search(r"""\\btype\\s*=\\s*["']?([^\\s"' >]+)""", attrs, re.I)
+              kind = script_type.group(1).lower() if script_type else "text/javascript"
+              if kind not in ("module", "text/javascript", "application/javascript"):
                   continue
-              if not source.strip():
-                  continue
+              mode = "module" if kind == "module" else "commonjs"
               subprocess.run(
-                  ["node", "--check", "--input-type=module"],
+                  ["node", "--check", f"--input-type={mode}"],
                   input=source,
                   text=True,
                   check=True,
@@ -55,7 +55,7 @@ jobs:
               checked += 1
           if checked == 0:
               raise SystemExit("No inline JavaScript blocks were found to validate")
-          print(f"Validated {checked} inline JavaScript blocks.")
+          print(f"Validated {checked} inline JavaScript blocks using their declared script modes.")
           PY
       - name: Compile Python training modules
         run: python -m compileall -q modal-training
