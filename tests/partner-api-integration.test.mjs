@@ -52,7 +52,7 @@ function makeEnvironment({ cleared = true } = {}) {
   );
   sqlite.prepare("INSERT INTO partner_credentials(id,partner_id,credential_label,credential_hash,environment,scopes_json,status) VALUES(?,?,?,?,? ,?,'active')").run(
     credentialId,partnerId,"Integration test credential",sha(token),"sandbox",
-    JSON.stringify(["rights:check","playback:authorize","usage:report"])
+    JSON.stringify(["catalogue:search","rights:check","playback:authorize","usage:report"])
   );
   const adminUserId="staging-super-admin";
   const adminSession="staging-super-admin-session";
@@ -320,5 +320,31 @@ test("royalty dry-run rejects non-admin access", async () => {
     assert.equal(response.status,401);
   } finally {
     fx.sqlite.close();
+  }
+});
+
+
+test("partner catalogue search exposes only songs cleared for the partner's AI-playback grant", async () => {
+  const cleared = makeEnvironment();
+  const uncleared = makeEnvironment({cleared:false});
+  try {
+    const eligibleResponse = await call(cleared.env,"/api/partner/v1/catalogue/search?q=Staging%20Test%20Song",{
+      token:cleared.token
+    });
+    assert.equal(eligibleResponse.status,200);
+    const eligible = await eligibleResponse.json();
+    assert.equal(eligible.count,1);
+    assert.equal(eligible.results[0].id,cleared.songId);
+
+    const deniedResponse = await call(uncleared.env,"/api/partner/v1/catalogue/search?q=Staging%20Test%20Song",{
+      token:uncleared.token
+    });
+    assert.equal(deniedResponse.status,200);
+    const denied = await deniedResponse.json();
+    assert.equal(denied.count,0);
+    assert.deepEqual(denied.results,[]);
+  } finally {
+    cleared.sqlite.close();
+    uncleared.sqlite.close();
   }
 });
