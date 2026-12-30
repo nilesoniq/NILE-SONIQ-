@@ -510,6 +510,28 @@ test("partner playback authorisation daily quota is enforced per partner", async
   } finally { fx.sqlite.close(); }
 });
 
+test("partner media delivery daily quota blocks excess streams without consuming the blocked token", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.sqlite.prepare("INSERT INTO partner_api_quota_policies (partner_id,requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day) VALUES (?,120,1200,10000,1)").run("partner-staging-fixture");
+    const firstAuth=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"quota-media-first-0001",territory:"UG"}
+    });
+    const first=await firstAuth.json();
+    const firstDelivery=await call(fx.env,new URL(first.playback_url).pathname,{token:first.playback_token});
+    assert.equal(firstDelivery.status,200);
+    const secondAuth=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"quota-media-second-0001",territory:"UG"}
+    });
+    const second=await secondAuth.json();
+    const blocked=await call(fx.env,new URL(second.playback_url).pathname,{token:second.playback_token});
+    assert.equal(blocked.status,429);
+    const session=fx.sqlite.prepare("SELECT status FROM partner_playback_sessions WHERE id=?").get(second.session_id);
+    assert.equal(session.status,"authorised");
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_quota_alerts WHERE metric='media_deliveries_day'").get().n,1);
+  } finally { fx.sqlite.close(); }
+});
+
 test("usage event daily quota blocks oversized reports and records abuse", async () => {
   const fx=makeEnvironment();
   try {
