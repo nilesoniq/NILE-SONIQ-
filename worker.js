@@ -1621,7 +1621,7 @@ function withCors(request, response) {
 
   headers.set(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, Range, If-Range"
+    "Content-Type, Authorization, Range, If-Range, Idempotency-Key, X-Request-ID"
   );
 
   headers.set(
@@ -9586,6 +9586,35 @@ async function partnerApiRoute(request, env, path) {
     }
   }
 
+
+  // Founder/super-admin credential lifecycle: revoke or rotate without exposing stored secrets.
+  const credentialLifecycle=path.match(/^\/api\/partner\/admin\/credentials\/([A-Za-z0-9-]+)\/(revoke|rotate)$/);
+  if (credentialLifecycle && method==="POST") {
+    const origin=request.headers.get("Origin");
+    if (origin!=="https://nilesoniq.com" && origin!=="https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
+    const user=await currentUser(request,env);
+    if(!user)return error("Authentication required",401);
+    const admin=await getAdmin(env,user);
+    if(!admin || !((isFounderUser(user)&&isFounderAdmin(admin)) || admin.role==="super_admin" || admin.rank==="super_admin")) return error("Founder or super-admin access required",403);
+    const credentialId=credentialLifecycle[1], operation=credentialLifecycle[2];
+    const old=await db.prepare("SELECT id,partner_id,credential_label,environment,scopes_json,status FROM partner_credentials WHERE id=? LIMIT 1").bind(credentialId).first();
+    if(!old)return error("Partner credential not found",404);
+    if(old.status!=="active")return error("Only an active credential can be revoked or rotated",409);
+    if(operation==="revoke"){
+      const changed=await db.prepare("UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by=? WHERE id=? AND status='active'").bind(String(user.id),credentialId).run();
+      if(Number(changed?.meta?.changes||0)!==1)return error("Credential state changed; refresh and retry",409);
+      await audit(old.partner_id,old.id,"partner_credential_revoked",path,null,"revoked","admin",{});
+      return json({success:true,credential_id:old.id,status:"revoked"});
+    }
+    const token="nsp_"+old.environment+"_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
+    const newId=crypto.randomUUID(),hash=await sha256(token),expiresAt=new Date(Date.now()+90*24*60*60*1000).toISOString();
+    const rotated=await db.prepare("UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by=? WHERE id=? AND status='active'").bind(String(user.id),credentialId).run();
+    if(Number(rotated?.meta?.changes||0)!==1)return error("Credential state changed; refresh and retry",409);
+    await db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version,expires_at) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(newId,old.partner_id,old.credential_label,hash,old.environment,old.scopes_json,"2",expiresAt).run();
+    await audit(old.partner_id,newId,"partner_credential_rotated",path,null,"active","admin",{previous_credential_id:old.id,environment:old.environment});
+    return json({success:true,previous_credential_id:old.id,credential_id:newId,environment:old.environment,expires_at:expiresAt,api_key:token,warning:"The previous credential is revoked. Copy this new key now; it will not be shown again."},201,{"Cache-Control":"no-store"});
+  }
 
   // Media delivery uses a separate opaque, short-lived token, not a partner API key.
   const mediaMatch=path.match(/^\/api\/partner\/v1\/playback\/([A-Za-z0-9-]+)$/);
