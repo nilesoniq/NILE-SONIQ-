@@ -18,8 +18,27 @@ class D1Statement {
   }
 }
 class D1Database {
-  constructor(database) { this.database = database; }
+  constructor(database) { this.database = database; this.failAuditWrites = false; }
   prepare(sql) { return new D1Statement(this.database, sql); }
+  async batch(statements) {
+    this.database.exec("BEGIN");
+    try {
+      const results=[];
+      for (const statement of statements) {
+        if (this.failAuditWrites && statement.sql.includes("partner_api_audit_events")) {
+          this.failAuditWrites=false;
+          throw new Error("Injected audit storage failure");
+        }
+        const result=this.database.prepare(statement.sql).run(...statement.params);
+        results.push({success:true,meta:{changes:Number(result.changes),last_row_id:Number(result.lastInsertRowid||0)}});
+      }
+      this.database.exec("COMMIT");
+      return results;
+    } catch (e) {
+      this.database.exec("ROLLBACK");
+      throw e;
+    }
+  }
 }
 
 function makeEnvironment({ cleared = true } = {}) {
@@ -388,5 +407,34 @@ test("rights check does not disclose eligibility for unpublished songs", async (
       method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
     });
     assert.equal(response.status,404);
+  } finally { fx.sqlite.close(); }
+});
+
+
+test("partner rights decision rolls back when its audit record cannot be written", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.env.PARTNER_DB.failAuditWrites=true;
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
+    });
+    assert.equal(response.status,500);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_rights_decisions").get().n,0);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_audit_events").get().n,0);
+  } finally { fx.sqlite.close(); }
+});
+
+test("partner account creation rolls back when its audit record cannot be written", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.env.PARTNER_DB.failAuditWrites=true;
+    const response=await call(fx.env,"/api/partner/admin/accounts",{
+      method:"POST",
+      headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},
+      body:{legal_name:"Atomic Audit Test Ltd",display_name:"Atomic Audit Test"}
+    });
+    assert.equal(response.status,500);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_accounts WHERE display_name='Atomic Audit Test'").get().n,0);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_audit_events").get().n,0);
   } finally { fx.sqlite.close(); }
 });
