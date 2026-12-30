@@ -510,6 +510,39 @@ test("partner playback authorisation daily quota is enforced per partner", async
   } finally { fx.sqlite.close(); }
 });
 
+test("usage event daily quota blocks oversized reports and records abuse", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.sqlite.prepare("INSERT INTO partner_api_quota_policies (partner_id,requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day) VALUES (?,120,1200,1,1200)").run("partner-staging-fixture");
+    const rightsResponse=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
+    });
+    const rights=await rightsResponse.json();
+    const playbackResponse=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"quota-usage-session-0001",territory:"UG"}
+    });
+    const playback=await playbackResponse.json();
+    const now=Date.now();
+    const start=new Date(now-60000).toISOString();
+    const end=new Date(now+60000).toISOString();
+    const events=["quota-event-one","quota-event-two"].map(partner_event_id=>({
+      partner_event_id,song_id:fx.songId,use_type:"ai_playback",event_type:"playback_started",
+      occurred_at:new Date(now).toISOString(),territory:"UG",quantity:1,duration_seconds:1,
+      rights_decision_id:rights.decision_id,playback_session_id:playback.session_id
+    }));
+    const response=await call(fx.env,"/api/partner/v1/usage/report",{
+      method:"POST",token:fx.token,
+      headers:{"Idempotency-Key":"quota-usage-batch-0001"},
+      body:{report_id:"quota-usage-report",report_version:1,period_start:start,period_end:end,events}
+    });
+    assert.equal(response.status,429);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_usage_report_batches WHERE partner_id=?").get("partner-staging-fixture").n,0);
+    const alert=fx.sqlite.prepare("SELECT metric,attempted_value,limit_value FROM partner_api_quota_alerts WHERE metric='usage_events_day'").get();
+    assert.equal(alert.attempted_value,2);
+    assert.equal(alert.limit_value,1);
+  } finally { fx.sqlite.close(); }
+});
+
 test("founder can configure and inspect a partner quota policy", async () => {
   const fx=makeEnvironment();
   try {
