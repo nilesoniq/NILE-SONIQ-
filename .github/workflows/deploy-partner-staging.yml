@@ -8,6 +8,7 @@ on:
       - "worker.js"
       - "wrangler.toml"
       - ".github/workflows/deploy-partner-staging.yml"
+      - ".github/workflows/partner-staging-smoke-tests.yml"
 
 permissions:
   contents: read
