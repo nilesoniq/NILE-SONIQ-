@@ -61,9 +61,59 @@ jobs:
           console.log('Staging isolation configuration passed.');
           NODE
 
+      - name: Prepare temporary live staging credential
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomBytes, createHash } from 'node:crypto';
+          import fs from 'node:fs';
+          const token = 'nsp_sandbox_' + randomBytes(24).toString('hex');
+          const hash = createHash('sha256').update(token).digest('hex');
+          console.log('::add-mask::' + token);
+          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN=' + token + '\\n');
+          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN_HASH=' + hash + '\\n');
+          NODE
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "UPDATE partner_credentials SET credential_hash='$PARTNER_TEST_TOKEN_HASH', scopes_json='[\\"catalogue:search\\",\\"rights:check\\",\\"playback:authorize\\",\\"usage:report\\"]', status='active' WHERE id='test-credential-nilesoniq-20261230';"
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
+          grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
+
+      - name: Test live staging authentication and fail-closed rights
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PARTNER_TEST_TOKEN: ${{ env.PARTNER_TEST_TOKEN }}
+        run: |
+          set -euo pipefail
+          BASE='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev'
+          unauth_code=$(curl -sS -o /tmp/partner-unauth.json -w '%{http_code}' "$BASE/api/partner/v1/catalogue/search?q=Staging%20Test%20Song")
+          test "$unauth_code" = "401"
+          rights_code=$(curl -sS -o /tmp/partner-rights.json -w '%{http_code}' -H "Authorization: Bearer $PARTNER_TEST_TOKEN" -H 'Content-Type: application/json' -d '{"song_id":"test-song-nilesoniq-20261230","use_type":"ai_playback","territory":"UG"}' "$BASE/api/partner/v1/rights/check")
+          test "$rights_code" = "200"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const rights = JSON.parse(fs.readFileSync('/tmp/partner-rights.json','utf8'));
+          assert.equal(rights.eligible,false,'uncleared synthetic song must be denied');
+          const search = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/v1/catalogue/search?q=Staging%20Test%20Song', {
+            headers:{Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN}
+          });
+          assert.equal(search.status,200);
+          const catalogue = await search.json();
+          assert.equal(catalogue.count,0,'uncleared song must not appear in partner catalogue');
+          assert.deepEqual(catalogue.results,[]);
+          const playback = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/v1/playback/authorize', {
+            method:'POST',
+            headers:{Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'},
+            body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',client_request_id:'live-denial-check-20261230',territory:'UG'})
+          });
+          assert.equal(playback.status,403,'uncleared synthetic song playback must be denied');
+          console.log('Live staging auth, rights denial, catalogue exclusion and playback denial passed.');
+          NODE
+
       - name: Report test boundary
         if: always()
         run: |
           echo "These tests execute the real Worker fetch handler with isolated SQLite/D1 and mock R2 fixtures."
           echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
-          echo "They do not send live requests to Cloudflare and do not write production data."
+          echo "SQLite integration tests use mock R2; workflow_dispatch additionally tests live staging auth and fail-closed rights/catalogue/playback using a temporary staging-only credential."\n          echo "No production routes, catalogue, balances, settlements or payouts are changed."
