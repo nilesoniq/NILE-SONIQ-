@@ -112,11 +112,13 @@ function makeEnvironment({ cleared = true } = {}) {
     );
   }
 
+  let failNextMediaGet=false;
   const media = {
     async head(key) {
       return key === "audio/fixture.mp3" ? { size: audio.length, httpMetadata: { contentType: "audio/mpeg" } } : null;
     },
     async get(key, options = {}) {
+      if (failNextMediaGet) { failNextMediaGet=false; return null; }
       if (key !== "audio/fixture.mp3") return null;
       const bytes = options.range ? audio.subarray(options.range.offset, options.range.offset + options.range.length) : audio;
       return { body: new Response(bytes).body };
@@ -124,6 +126,7 @@ function makeEnvironment({ cleared = true } = {}) {
   };
   return {
     sqlite, db, token, songId, partnerId, audio, adminSession,
+    failNextMediaGet(){failNextMediaGet=true;},
     env: { DB: db, PARTNER_DB: db, MEDIA_BUCKET: media }
   };
 }
@@ -234,6 +237,27 @@ test("partner API fails closed when song-level rights evidence is incomplete", a
     const result = await response.json();
     assert.equal(result.eligible,false);
     assert.equal(result.decision_code,"SONG_PERMISSION_NOT_VERIFIED");
+  } finally {
+    fx.sqlite.close();
+  }
+});
+
+test("missing R2 media does not consume a valid one-use playback token", async () => {
+  const fx = makeEnvironment();
+  try {
+    const authResponse=await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-playback-retry-0001",territory:"UG"}
+    });
+    assert.equal(authResponse.status,201);
+    const auth=await authResponse.json();
+    fx.failNextMediaGet();
+    const missing=await call(fx.env,new URL(auth.playback_url).pathname,{token:auth.playback_token});
+    assert.equal(missing.status,404);
+    const retry=await call(fx.env,new URL(auth.playback_url).pathname,{token:auth.playback_token});
+    assert.equal(retry.status,200);
+    assert.deepEqual(Buffer.from(await retry.arrayBuffer()),fx.audio);
+    const deliveryAudit=fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_audit_events WHERE event_type='playback_delivery_attempt' AND song_id=?").get(fx.songId);
+    assert.equal(deliveryAudit.n,1);
   } finally {
     fx.sqlite.close();
   }
