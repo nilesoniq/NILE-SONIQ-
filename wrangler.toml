@@ -78,6 +78,20 @@ database_id = "2d7d8eeb-2476-4c43-998c-f686da7d4c32"
 binding = "MEDIA_BUCKET"
 bucket_name = "nilesoniq-partner-staging-media"
 
+# Pull-request previews use dedicated non-production resources.
+# They intentionally do not bind to the production DB or production media bucket.
+[previews.vars]
+NILESONIQ_AI_DETECTOR_URL = ""
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "nilesoniq-pr-preview"
+database_id = "852c360d-f886-473c-ae77-2c1baa7b7413"
+
+[[previews.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "nilesoniq-pr-preview-media"
+
 # Workers observability: sampled to limit log volume; redact URL query values.
 [observability]
 enabled = true
