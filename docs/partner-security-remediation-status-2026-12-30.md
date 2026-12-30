@@ -37,10 +37,10 @@ Royalty dry-runs now create a `review_required` run plus a `dry_run_started` aud
 
 ## Still open — production remains NO-GO
 
-1. **Cloudflare edge rate limits and partner quotas are not configured by these code commits.** Apply and test Cloudflare rate-limiting rules for `/api/partner/v1/*` at the zone edge, with separate sensible thresholds for catalogue search, rights checks, playback authorization, media delivery, and usage reports. Add per-partner quota monitoring and alerts. Do not rely on D1-only counters as a substitute for edge protection.
+1. **Rate-limit validation and alert operations remain open.** The existing Cloudflare Free-plan edge rule is active at 30 requests per 10 seconds per source IP for `/api/partner/`. Per-partner application quotas are now implemented and tested in staging, with founder/super-admin configuration and quota-status/alert inspection. A live edge 429 load test and operational alert delivery/ownership are still required. Do not rely on D1-only counters as a substitute for edge protection.
 2. **Playback delivery policy needs partner-client compatibility testing.** The one-response token policy remains: a client must request the complete file or one byte range per issued token. A client that needs multiple range requests must obtain a fresh authorization token for each request. The staging integration suite now also verifies that a missing R2 object does not consume the token and that successful delivery is audited. Confirm compatibility with intended partner players before production.
-3. **Audit atomicity:** critical writes and their audit rows should be committed together where supported; otherwise use a durable outbox/reconciliation pattern. Current fail-visible behavior alone does not guarantee rollback of an earlier write.
-4. **Security tests:** complete and retain staging HTTP tests for credential rotation/revocation, expiry, oversized and structurally complex bodies, cross-origin admin requests, token replay/range behavior, audit-store failure, and edge rate limits. The new JSON complexity tests have passed; obtain an independent penetration test before production.
+3. **Audit atomicity and independent review:** the critical partner state transitions identified in the remediation work now use D1 batches with their audit rows. Review remaining standalone audit paths and failure handling during independent security testing.
+4. **Security tests:** automated integration tests now cover quota enforcement and alerts as well as oversized/complex bodies, rights fail-closed behavior, playback token replay/range behavior, usage idempotency and audit rollback. Obtain an independent penetration test and run a live edge rate-limit test before production.
 5. **Production rights, legal agreements, pricing, partner onboarding, production D1 migration/bindings, and operational monitoring remain separate approval gates.**
 
 
@@ -59,3 +59,15 @@ Additional request-body validation tests now pass in GitHub Actions: [run 527195
 ## Safety boundary
 
 These commits change GitHub source and tests only. They do not deploy the production Worker, change production D1, issue real partner credentials, enable real partner traffic, or enable royalty settlements. Partner API must remain staging-only until the open items above are completed and the owner explicitly approves each production change.
+
+
+### Per-partner quotas and abuse monitoring
+
+- Added `partner_api_quota_policies` for founder/super-admin-configurable limits, `partner_api_quota_counters` for atomic per-partner windows, and append-only `partner_api_quota_alerts` for one alert per partner/metric/window.
+- Default technical safeguards: 120 authenticated partner API requests per UTC minute, 1,200 playback authorisations per UTC day, 10,000 usage-report events per UTC day, and 1,200 media deliveries per UTC day. These are not commercial entitlements or royalty terms.
+- Exceeded limits return HTTP 429 with `Retry-After`; counters use atomic upserts to prevent concurrent overrun.
+- Founder/super-admin endpoints: `POST /api/partner/admin/accounts/{partner_id}/quotas` and `GET /api/partner/admin/accounts/{partner_id}/quota-status`.
+- Unit/integration tests passed for request throttling, playback authorisation, usage-event batch size, media delivery, alert creation and quota configuration/status: [run 52720376788](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52720376788).
+- The quota migration is applied only to the isolated partner staging D1 by the staging deployment workflow. No production D1 migration or production Worker deployment was performed.
+- Full staging smoke run is in progress: [run 52720373634](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52720373634).
+- Details: [Partner quota controls](partner-quota-controls-2026-12-30.md).
