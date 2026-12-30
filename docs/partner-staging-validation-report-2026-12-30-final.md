@@ -3,14 +3,16 @@
 **Date:** 30 December 2026  
 **Repository:** `nilesoniq/NILE-SONIQ-`  
 **Branch:** `main`  
-**Validation commit:** `cd2b1c51537ea1ef70832632bca51e686eaa488f`  
+**Initial validation commit:** `cd2b1c51537ea1ef70832632bca51e686eaa488f`  
+**Catalogue test commit:** `57a7fbd0060a1d4cdf1dd384fa57e4d58ba79577`  
+**Workflow update commit:** `3d525e59a07eb0452aaa310e3c63c258b09a3682`  
 **GitHub Actions run:** [Partner API staging smoke tests #1](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52659780423)  
 **Staging Worker:** `nile-soniq-auth-partner-staging`  
 **Staging database:** `nilesoniq-partner-integration-staging`
 
 ## 1. Executive result
 
-**PASS — automated isolated partner API test suite.**
+**PASS — automated isolated partner API test suite, including catalogue-search filtering.**
 
 GitHub Actions run #1 completed successfully. The single job, **Isolated partner API smoke tests**, passed. All workflow steps passed, including Worker syntax validation, partner API contract tests, runtime integration tests, and staging-environment isolation checks.
 
@@ -32,9 +34,10 @@ This is a successful automated code/integration validation. It is **not** certif
 | Financial isolation | PASS | Test asserts no artist wallet credit and no settlement creation |
 | Dry-run replay | PASS | Repeated dry-run does not create a second calculation run |
 | Admin access control | PASS | Unauthenticated royalty dry-run request rejected |
+| Catalogue search filtering | PASS | New integration test confirms a rights-cleared synthetic song is returned and an uncleared song is excluded from results |
 | Staging route isolation | PASS | Workflow confirms `routes = []`, `workers_dev = true`, expected staging Worker name, D1 database and R2 bucket configuration |
 
-The runtime integration file currently contains five tests covering these scenarios. The workflow also ran the separate contract test suite successfully.
+The runtime integration file now contains six tests covering these scenarios, including catalogue search filtering. GitHub Actions run [#52660954778](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52660954778) completed successfully after this addition. The workflow also ran the separate contract test suite successfully.
 
 ## 3. Test boundaries and interpretation
 
@@ -63,7 +66,7 @@ The staging D1 contains synthetic QA setup rows for a test partner, test agreeme
 
 **Credential caveat:** the credential row seeded in staging D1 was previously found not to match the Worker’s required sandbox bearer-token format. An attempt to correct it was blocked. The successful GitHub Actions run does not depend on that D1 credential row: its integration tests create their own valid, ephemeral test credential in the in-memory database. Consequently, the staging D1 credential is not yet validated for live authenticated requests.
 
-## 5. Remaining work before partner onboarding
+## 5. Live staging check status\n\nA manual-only live staging smoke-test path has been added to the workflow. It uses the existing repository secret `CLOUDFLARE_PARTNER_STAGING_TOKEN`, creates a temporary random sandbox token at runtime, stores only its SHA-256 hash in the isolated staging D1 credential row, and then checks unauthenticated rejection, authenticated rights denial for the synthetic uncleared song, exclusion from catalogue search, and playback denial. The token is masked and is not committed to source.\n\n**This live path has not yet been executed.** The current successful push-triggered run executed the automated SQLite/D1-adapter tests and configuration checks; the live checks are gated to a manual `workflow_dispatch` run. An attempt to access the Worker URL through the available web inspection route was not successful, so no live HTTP result is claimed.\n\n## 6. Remaining work before partner onboarding
 
 1. **Repair and validate the staging D1 sandbox credential** using a controlled, temporary test secret. Do not expose the secret in logs or commit it to GitHub.
 2. **Run live authenticated HTTP checks** against the deployed staging Worker for authentication, rights check, playback authorization/delivery, usage reporting, duplicate handling and admin-only dry-run.
@@ -73,7 +76,7 @@ The staging D1 contains synthetic QA setup rows for a test partner, test agreeme
 6. **Complete rights-holder verification and song-by-song consent** before any real song is made eligible for partner AI playback or training. AI playback and AI training remain separate permissions.
 7. **Obtain explicit founder approval before any production change**, real partner credential issuance, real partner onboarding, or activation of settlements.
 
-## 6. Production safety decision
+## 7. Production safety decision
 
 **Recommendation: keep partner integration in staging. Do not onboard a real partner or enable production royalty settlements yet.**
 
