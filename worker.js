@@ -615,6 +615,37 @@ async function adminReferralRoute(request, env, path) {
   const founder = isFounderUser(user) && isFounderAdmin(admin);
   const superAdmin = founder || admin.role === 'super_admin' || admin.rank === 'super_admin';
 
+  if (path === '/api/admin/referrals/partner-security-alerts') {
+    if (!superAdmin) return error('Founder / Super Admin access required.', 403);
+    if (request.method !== 'GET') return error('Method not allowed.', 405);
+    const secret = String(env.PARTNER_STAGING_ALERT_BRIDGE_SECRET || '');
+    if (secret.length < 32) return error('Partner staging alert connection is not configured yet.', 503);
+    try {
+      const timestamp = String(Math.floor(Date.now()/1000));
+      const requestId = crypto.randomUUID().replace(/-/g,'');
+      const payload = JSON.stringify({limit:50});
+      const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+      const mac = new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(timestamp+'.'+requestId+'.'+payload)));
+      const signature = 'v1='+[...mac].map(v=>v.toString(16).padStart(2,'0')).join('');
+      const response = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/internal/security-alerts',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-nile-bridge-timestamp':timestamp,'x-nile-bridge-id':requestId,'x-nile-bridge-signature':signature},
+        body:payload,
+        signal:AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.error('Partner staging alert bridge returned',response.status);
+        return error('Partner staging alerts are temporarily unavailable.',503);
+      }
+      const result = await response.json();
+      if (!result || result.success !== true || !Array.isArray(result.alerts)) return error('Partner staging returned an invalid alert response.',502);
+      return json({success:true,alerts:result.alerts},200,{'Cache-Control':'no-store'});
+    } catch(e) {
+      console.error('Partner staging alert bridge failed:',e?.message||e);
+      return error('Could not connect to partner staging alerts.',503);
+    }
+  }
+
   // Stages 11–15 security-control storage. All endpoints below are Founder-only.
   // The emergency switch is deliberately scoped to this admin referral/control-centre
   // API family; it does not disable public listening, artist accounts, or Founder access.
@@ -9315,6 +9346,40 @@ async function partnerApiRoute(request, env, path) {
     } catch { return null; }
   };
   const enforceBodyLimit = () => bodyTooLarge ? error("Request body exceeds the 1 MB partner API limit",413) : null;
+  if (path === "/api/partner/internal/security-alerts") {
+    if (method !== "POST") return error("Method not allowed",405);
+    const secret = String(env.PARTNER_STAGING_ALERT_BRIDGE_SECRET || "");
+    if (secret.length < 32) return error("Internal alert bridge is not configured",503);
+    const timestamp = String(request.headers.get("x-nile-bridge-timestamp") || "");
+    const requestId = String(request.headers.get("x-nile-bridge-id") || "");
+    const signature = String(request.headers.get("x-nile-bridge-signature") || "");
+    const seconds = Number(timestamp);
+    if (!/^\\d{10}$/.test(timestamp) || !Number.isSafeInteger(seconds) || Math.abs(Math.floor(Date.now()/1000)-seconds)>60 ||
+        !/^[a-f0-9]{32}$/i.test(requestId) || !/^v1=[a-f0-9]{64}$/i.test(signature)) {
+      return error("Invalid internal bridge authentication",401);
+    }
+    const body = await readBody();
+    if (bodyTooLarge) return enforceBodyLimit();
+    if (!body || Object.keys(body).length !== 1 || body.limit !== 50) return error("Invalid internal bridge request",400);
+    const rawBody = JSON.stringify(body);
+    const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(timestamp+"."+requestId+"."+rawBody)));
+    const expected = [...mac].map(v=>v.toString(16).padStart(2,"0")).join("");
+    const supplied = signature.slice(3);
+    let diff = 0;
+    for(let i=0;i<64;i++) diff |= expected.charCodeAt(i)^supplied.charCodeAt(i);
+    if(diff!==0) return error("Invalid internal bridge authentication",401);
+    try {
+      const rows = await db.prepare(`SELECT a.partner_id,COALESCE(p.display_name,'Unknown partner') AS partner_name,
+        a.metric,a.window_start,a.limit_value,a.attempted_value,a.endpoint,a.occurred_at
+        FROM partner_api_quota_alerts a LEFT JOIN partner_accounts p ON p.id=a.partner_id
+        ORDER BY datetime(a.occurred_at) DESC LIMIT 50`).all();
+      return json({success:true,alerts:rows.results||[]},200,{"Cache-Control":"no-store"});
+    } catch(e) {
+      console.error("Internal partner alert read failed",e?.message||e);
+      return error("Partner alert records are unavailable",503);
+    }
+  }
   const constantTimeHexEqual = (a,b) => {
     if (!/^[a-f0-9]{64}$/i.test(String(a)) || !/^[a-f0-9]{64}$/i.test(String(b))) return false;
     let diff = 0;
