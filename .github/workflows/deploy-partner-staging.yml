@@ -2,6 +2,12 @@ name: Deploy Partner API staging
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "wrangler.toml"
+      - ".github/workflows/deploy-partner-staging.yml"
 
 permissions:
   contents: read
