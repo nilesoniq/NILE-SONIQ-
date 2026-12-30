@@ -9743,16 +9743,21 @@ async function partnerApiRoute(request, env, path) {
     }
     // Do not consume a valid token until R2 confirms that the requested object exists.
     if(!obj)return error("Song audio file was not found",404);
+    const mediaDay=new Date().toISOString().slice(0,10);
+    const mediaPolicy=await getQuotaPolicy(session.partner_id);
+    const mediaQuota=await reserveQuota(session.partner_id,"media_deliveries_day",mediaDay,Number(mediaPolicy.media_deliveries_per_day));
+    if(!mediaQuota.allowed)return quotaExceeded(mediaQuota.retryAfter);
     // Atomically consume the one-response token and record the delivery attempt.
     // A client needing another byte range must obtain a fresh playback authorisation.
-    const consumed=await db.batch([
+    let consumed;
+    try{consumed=await db.batch([
       db.prepare("UPDATE partner_playback_sessions SET status='expired' WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')")
         .bind(session.id,session.media_token_hash),
       auditStatement(session.partner_id,null,"playback_delivery_attempt",path,session.song_id,"single_use_token_consumed","partner",{
         session_id:session.id,range_requested:!!range,bytes_requested:contentLength,response_status:status
       })
-    ]);
-    if(Number(consumed?.[0]?.meta?.changes||0)!==1)return error("Playback token has already been used or revoked",403);
+    ]);}catch(e){await releaseQuota(session.partner_id,"media_deliveries_day",mediaDay).catch(()=>{});throw e}
+    if(Number(consumed?.[0]?.meta?.changes||0)!==1){await releaseQuota(session.partner_id,"media_deliveries_day",mediaDay).catch(()=>{});return error("Playback token has already been used or revoked",403)}
     headers.set("Content-Length",String(contentLength));
     if(contentRange)headers.set("Content-Range",contentRange);
     return new Response(obj.body,{status,headers});
@@ -9811,11 +9816,16 @@ async function partnerApiRoute(request, env, path) {
     const decisionId=crypto.randomUUID(),snapshot=await sha256(JSON.stringify({partner:credential.partner_id,songId,useType:"ai_playback",territory,decision,at:new Date().toISOString()}));
     const sessionId=crypto.randomUUID(),token="nsp_play_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,""),tokenHash=await sha256(token);
     const issued=new Date(),expires=new Date(issued.getTime()+300000);
+    const playbackDay=new Date().toISOString().slice(0,10);
+    const playbackQuota=await reserveQuota(credential.partner_id,"playback_authorizations_day",playbackDay,Number(quotaPolicy.playback_authorizations_per_day));
+    if(!playbackQuota.allowed)return quotaExceeded(playbackQuota.retryAfter);
+    try{
     await db.batch([
       db.prepare("INSERT INTO partner_rights_decisions (id,partner_id,song_id,use_type,territory,eligible,decision_code,rights_snapshot_hash,valid_until,request_id) VALUES (?,?,?,?,?,?,?,?,datetime('now','+5 minutes'),?)").bind(decisionId,credential.partner_id,songId,"ai_playback",territory,1,"ELIGIBLE",snapshot,clientId),
       db.prepare("INSERT INTO partner_playback_sessions (id,partner_id,song_id,permission_type,rights_decision_id,territory,client_request_id,status,issued_at,expires_at,media_token_hash) VALUES (?,?,?,'ai_playback',?,?,?,'authorised',?,?,?)").bind(sessionId,credential.partner_id,songId,decisionId,territory,clientId,issued.toISOString(),expires.toISOString(),tokenHash),
       auditStatement(credential.partner_id,credential.id,"playback_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,expires_at:expires.toISOString()})
     ]);
+    }catch(e){await releaseQuota(credential.partner_id,"playback_authorizations_day",playbackDay).catch(()=>{});throw e}
     return json({success:true,song_id:songId,session_id:sessionId,permission:"ai_playback",territory,playback_url:new URL("/api/partner/v1/playback/"+sessionId,request.url).toString(),playback_token:token,token_type:"Bearer",expires_at:expires.toISOString(),instruction:"Send playback_token as the Authorization Bearer token. This token is shown once and expires in five minutes."},201,{"Cache-Control":"no-store"});
   }
 
@@ -9843,8 +9853,11 @@ async function partnerApiRoute(request, env, path) {
       }else if(e.playback_session_id)return error("AI training usage must not reference a playback session",422);
       clean.push({eventId,songId,decisionId,use,type,at,area,qty,duration,sessionId,measurement:e.measurement&&typeof e.measurement==="object"?JSON.stringify(e.measurement).slice(0,4000):null});
     }
+    const usageDay=new Date().toISOString().slice(0,10);
+    const usageQuota=await reserveQuota(credential.partner_id,"usage_events_day",usageDay,Number(quotaPolicy.usage_events_per_day),clean.length);
+    if(!usageQuota.allowed)return quotaExceeded(usageQuota.retryAfter);
     const idemId=crypto.randomUUID();
-    try{await db.prepare("INSERT INTO partner_idempotency_keys (id,partner_id,operation_scope,idempotency_key,request_hash,status,expires_at) VALUES (?,?,'usage:report',?,?,'processing',datetime('now','+30 days'))").bind(idemId,credential.partner_id,idem,hash).run()}catch{return error("This idempotency key has already been submitted",409)}
+    try{await db.prepare("INSERT INTO partner_idempotency_keys (id,partner_id,operation_scope,idempotency_key,request_hash,status,expires_at) VALUES (?,?,'usage:report',?,?,'processing',datetime('now','+30 days'))").bind(idemId,credential.partner_id,idem,hash).run()}catch{await releaseQuota(credential.partner_id,"usage_events_day",usageDay,clean.length).catch(()=>{});return error("This idempotency key has already been submitted",409)}
     const batchId=crypto.randomUUID();
     try{
       await db.prepare("INSERT INTO partner_usage_report_batches (id,partner_id,report_id,report_version,period_start,period_end,payload_reference,payload_hash,status,event_count) VALUES (?,?,?,?,?,?,?,?,'processing',?)").bind(batchId,credential.partner_id,reportId,version,start,end,"inline-sha256:"+hash,hash,clean.length).run();
@@ -9856,6 +9869,7 @@ async function partnerApiRoute(request, env, path) {
       ]);
       return json({success:true,batch_id:batchId,status:"accepted",events_received:clean.length,royalty_calculation:"not_run",artist_credits:"not_created"},201,{"Cache-Control":"no-store"});
     }catch(e){
+      await releaseQuota(credential.partner_id,"usage_events_day",usageDay,clean.length).catch(()=>{});
       await db.prepare("UPDATE partner_idempotency_keys SET status='failed' WHERE id=?").bind(idemId).run();
       await db.prepare("UPDATE partner_usage_report_batches SET status='reconciliation_required',processing_summary=? WHERE id=?").bind(JSON.stringify({error:"event_insert_failed"}),batchId).run().catch(()=>{});
       console.error("Partner usage report persistence failed",e?.message||e);return error("Usage report could not be fully stored; contact NileSoniq with the report ID before retrying",503);
