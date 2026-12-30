@@ -56,10 +56,11 @@ bucket_name = "nilesoniq-media"
 # Isolated Partner API integration staging environment.
 # DB and PARTNER_DB intentionally point to the SAME staging D1 database because
 # partner tables reference the songs/rights parent tables by foreign key.
-# This environment has no production routes and is not deployed automatically.
+# Explicitly set routes = [] so production routes are NOT inherited.
 [env.partner_staging]
 name = "nile-soniq-auth-partner-staging"
 workers_dev = true
+routes = []
 
 [[env.partner_staging.d1_databases]]
 binding = "DB"
