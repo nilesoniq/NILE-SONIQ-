@@ -1,0 +1,38 @@
+name: Validate Wrangler configuration
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - wrangler.toml
+      - .github/workflows/validate-wrangler-config.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Parse and dry-run isolated staging configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check Worker JavaScript syntax
+        run: node --check worker.js
+
+      - name: Validate partner staging Wrangler configuration without deploying
+        run: npx wrangler deploy --dry-run --config wrangler.toml --env partner_staging
