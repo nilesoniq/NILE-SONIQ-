@@ -9312,7 +9312,7 @@ async function partnerApiRoute(request, env, path) {
     }
   };
 
-  if (path.startsWith("/api/partner/admin/")) {
+  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/.test(path)) {
     const origin = request.headers.get("Origin");
     if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
     const user = await currentUser(request,env);
