@@ -94,7 +94,6 @@ jobs:
           cat /tmp/partner-rights.json
           echo
           test "$rights_code" = "200"
-          test "$rights_code" = "200"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
