@@ -9683,6 +9683,23 @@ async function partnerApiRoute(request, env, path) {
     return json({success:true,previous_credential_id:old.id,credential_id:newId,environment:old.environment,expires_at:expiresAt,api_key:token,warning:"The previous credential is revoked. Copy this new key now; it will not be shown again."},201,{"Cache-Control":"no-store"});
   }
 
+  const defaultQuotaPolicy={requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:10000,media_deliveries_per_day:1200};
+  const getQuotaPolicy=async partnerId=>{
+    const row=await db.prepare("SELECT requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day FROM partner_api_quota_policies WHERE partner_id=?").bind(partnerId).first();
+    return row||defaultQuotaPolicy;
+  };
+  const reserveQuota=async(partnerId,metric,windowStart,limit,amount=1,endpoint=path)=>{
+    if(!Number.isSafeInteger(amount)||amount<1||amount>limit)return {allowed:false,retryAfter:metric.endsWith("_minute")?60:86400};
+    const row=await db.prepare("INSERT INTO partner_api_quota_counters (partner_id,metric,window_start,count,updated_at) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(partner_id,metric) DO UPDATE SET window_start=excluded.window_start,count=CASE WHEN partner_api_quota_counters.window_start=excluded.window_start THEN partner_api_quota_counters.count+excluded.count ELSE excluded.count END,updated_at=datetime('now') WHERE partner_api_quota_counters.window_start<>excluded.window_start OR partner_api_quota_counters.count+excluded.count<=? RETURNING count").bind(partnerId,metric,windowStart,amount,limit).first();
+    if(row)return {allowed:true,count:Number(row.count)};
+    await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).run();
+    const retryAfter=metric.endsWith("_minute")?Math.max(1,60-new Date().getUTCSeconds()):Math.max(1,Math.ceil((Date.parse(windowStart)+86400000-Date.now())/1000));
+    return {allowed:false,retryAfter};
+  };
+  const releaseQuota=async(partnerId,metric,windowStart,amount=1)=>{
+    await db.prepare("UPDATE partner_api_quota_counters SET count=MAX(0,count-?),updated_at=datetime('now') WHERE partner_id=? AND metric=? AND window_start=?").bind(amount,partnerId,metric,windowStart).run();
+  };
+  const quotaExceeded=retryAfter=>json({success:false,error:"Partner usage quota exceeded",code:"PARTNER_QUOTA_EXCEEDED",retry_after_seconds:retryAfter},429,{"Retry-After":String(retryAfter),"Cache-Control":"no-store"});
   // Media delivery uses a separate opaque, short-lived token, not a partner API key.
   const mediaMatch=path.match(/^\/api\/partner\/v1\/playback\/([A-Za-z0-9-]+)$/);
   if(mediaMatch&&request.method==="GET"){
@@ -9751,6 +9768,11 @@ async function partnerApiRoute(request, env, path) {
   const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":path.endsWith("/playback/authorize")?"playback:authorize":path.endsWith("/usage/report")?"usage:report":null;
   if (!scope) return error("Partner endpoint not found",404);
   if (!scopes.includes(scope)) return error("Credential lacks required scope",403);
+  const quotaPolicy=await getQuotaPolicy(credential.partner_id);
+  const requestWindow=new Date();requestWindow.setUTCSeconds(0,0);
+  const requestWindowKey=requestWindow.toISOString();
+  const requestQuota=await reserveQuota(credential.partner_id,"requests_minute",requestWindowKey,Number(quotaPolicy.requests_per_minute));
+  if(!requestQuota.allowed)return quotaExceeded(requestQuota.retryAfter);
   await db.prepare("UPDATE partner_credentials SET last_used_at=datetime('now') WHERE id=?").bind(credential.id).run();
 
   const body=method==="POST"?(await readBody()):null;
