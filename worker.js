@@ -9286,8 +9286,32 @@ async function partnerApiRoute(request, env, path) {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     try {
-      const parsed = JSON.parse(new TextDecoder().decode(bytes));
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+      const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      // Bound JSON complexity as well as bytes: reject deeply nested or
+      // excessively wide structures before any partner business logic runs.
+      const stack = [{ value: parsed, depth: 1 }];
+      let nodes = 0;
+      while (stack.length) {
+        const item = stack.pop();
+        nodes++;
+        if (nodes > 20000 || item.depth > 12) return null;
+        if (item.value && typeof item.value === "object") {
+          const entries = Array.isArray(item.value)
+            ? item.value
+            : Object.values(item.value);
+          if (entries.length > 1000) return null;
+          for (const value of entries) {
+            if (typeof value === "string" && value.length > 16384) return null;
+            if (value && typeof value === "object") {
+              stack.push({ value, depth: item.depth + 1 });
+            }
+          }
+        } else if (typeof item.value === "string" && item.value.length > 16384) {
+          return null;
+        }
+      }
+      return parsed;
     } catch { return null; }
   };
   const enforceBodyLimit = () => bodyTooLarge ? error("Request body exceeds the 1 MB partner API limit",413) : null;
