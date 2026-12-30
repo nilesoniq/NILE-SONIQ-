@@ -14,6 +14,27 @@
 - CORS preflight now permits the required `Idempotency-Key` and `X-Request-ID` headers.
 - Partner API audit insert failures now throw instead of being silently swallowed. This prevents the Worker from reporting a successful response when the audit write fails, but it is not yet an atomic transaction with every preceding business write; this needs a transaction review.
 
+## Additional remediation completed on 30 December 2026
+
+### Cloudflare edge rate limiting
+
+A zone-level `http_ratelimit` entry-point ruleset is now active for `nilesoniq.com` and `www.nilesoniq.com`:
+
+- Match: paths beginning `/api/partner/` only.
+- Counter: Cloudflare data-centre plus source IP.
+- Threshold: 30 requests per 10 seconds per source IP.
+- Mitigation: block for 10 seconds.
+- Response: HTTP 429 with a JSON retry message.
+- The rule does not match ordinary music, news, artist or homepage paths.
+
+The zone is on Cloudflare Free, which currently allows one custom rate-limiting rule. This is a shared per-IP baseline, not separate per-partner quotas; partners behind the same NAT share a counter. More granular per-credential quotas and distinct thresholds require an application/edge design beyond this single rule. The rule was confirmed present and enabled through a read-back of the zone ruleset. A live 429 load test has not been run.
+
+### Atomic D1 audit commits
+
+Critical partner state changes now use D1 `batch()` to commit the state write and its audit record in one SQLite transaction, including partner creation, agreement/schedule/grant creation, partner activation, credential issuance/revocation/rotation, rights decisions, playback authorisation, and usage-report acceptance.
+
+Royalty dry-runs now create a `review_required` run plus a `dry_run_started` audit record together. The run is promoted to its final status only in a batch with the completion audit record. If allocation processing fails before finalisation, it remains in the non-payable review-required state with the start audit entry for reconciliation. No artist wallet or settlement writes were added.
+
 ## Still open — production remains NO-GO
 
 1. **Cloudflare edge rate limits and partner quotas are not configured by these code commits.** Apply and test Cloudflare rate-limiting rules for `/api/partner/v1/*` at the zone edge, with separate sensible thresholds for catalogue search, rights checks, playback authorization, media delivery, and usage reports. Add per-partner quota monitoring and alerts. Do not rely on D1-only counters as a substitute for edge protection.
