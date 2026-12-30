@@ -9313,10 +9313,10 @@ async function partnerApiRoute(request, env, path) {
   };
 
   if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/.test(path)) {
-    const origin = request.headers.get("Origin");
-    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
+    const origin = request.headers.get("Origin");
+    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
     const admin = await getAdmin(env,user);
     if (!admin || !((isFounderUser(user)&&isFounderAdmin(admin)) || admin.role==="super_admin" || admin.rank==="super_admin")) {
       return error("Founder or super-admin access required",403);
@@ -9590,10 +9590,10 @@ async function partnerApiRoute(request, env, path) {
   // Founder/super-admin credential lifecycle: revoke or rotate without exposing stored secrets.
   const credentialLifecycle=path.match(/^\/api\/partner\/admin\/credentials\/([A-Za-z0-9-]+)\/(revoke|rotate)$/);
   if (credentialLifecycle && method==="POST") {
-    const origin=request.headers.get("Origin");
-    if (origin!=="https://nilesoniq.com" && origin!=="https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
     const user=await currentUser(request,env);
     if(!user)return error("Authentication required",401);
+    const origin=request.headers.get("Origin");
+    if (origin!=="https://nilesoniq.com" && origin!=="https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
     const admin=await getAdmin(env,user);
     if(!admin || !((isFounderUser(user)&&isFounderAdmin(admin)) || admin.role==="super_admin" || admin.rank==="super_admin")) return error("Founder or super-admin access required",403);
     const credentialId=credentialLifecycle[1], operation=credentialLifecycle[2];
