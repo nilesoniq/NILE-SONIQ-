@@ -9261,7 +9261,42 @@ async function partnerApiRoute(request, env, path) {
   const db = env.PARTNER_DB;
   if (!db) return error("Partner API database binding is not configured", 503);
   const method = request.method;
-  const readBody = async () => { try { return await request.json(); } catch { return null; } };
+  let bodyTooLarge = false;
+  const readBody = async () => {
+    const declared = Number(request.headers.get("Content-Length") || 0);
+    if (declared > 1024 * 1024) { bodyTooLarge = true; return null; }
+    if (!request.body) return null;
+    const reader = request.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.byteLength;
+        if (total > 1024 * 1024) {
+          bodyTooLarge = true;
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(part.value);
+      }
+    } catch { return null; }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(bytes));
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch { return null; }
+  };
+  const enforceBodyLimit = () => bodyTooLarge ? error("Request body exceeds the 1 MB partner API limit",413) : null;
+  const constantTimeHexEqual = (a,b) => {
+    if (!/^[a-f0-9]{64}$/i.test(String(a)) || !/^[a-f0-9]{64}$/i.test(String(b))) return false;
+    let diff = 0;
+    for (let i=0;i<64;i++) diff |= String(a).charCodeAt(i) ^ String(b).charCodeAt(i);
+    return diff === 0;
+  };
   const sha256 = async (value) => {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
     return [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2,"0")).join("");
@@ -9269,11 +9304,17 @@ async function partnerApiRoute(request, env, path) {
   const audit = async (partnerId, credentialId, eventType, endpoint, songId, decision, actorType, details) => {
     try {
       await db.prepare("INSERT INTO partner_api_audit_events (id,partner_id,credential_id,event_type,endpoint,song_id,decision,actor_type,event_details_json) VALUES (?,?,?,?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),partnerId||null,credentialId||null,eventType,endpoint,songId||null,decision||null,actorType,details?JSON.stringify(details):null).run();
-    } catch(e) { console.error("Partner API audit failure",e?.message||e); }
+        .bind(crypto.randomUUID(),partnerId||null,credentialId||null,eventType,endpoint,songId||null,decision||null,actorType,details?JSON.stringify(details).slice(0,4000):null).run();
+      return true;
+    } catch(e) {
+      console.error("Partner API audit failure",e?.message||e);
+      throw new Error("Partner audit storage unavailable; operation was not confirmed");
+    }
   };
 
-  if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run)$/.test(path)) {
+  if (path.startsWith("/api/partner/admin/")) {
+    const origin = request.headers.get("Origin");
+    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Partner admin requests must originate from NileSoniq",403);
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
     const admin = await getAdmin(env,user);
@@ -9282,6 +9323,7 @@ async function partnerApiRoute(request, env, path) {
     }
     if (path === "/api/partner/admin/accounts" && method === "POST") {
       const b=await readBody();
+      if (bodyTooLarge) return enforceBodyLimit();
       if (!b || !String(b.legal_name||"").trim() || !String(b.display_name||"").trim()) return error("legal_name and display_name are required",400);
       const id=crypto.randomUUID();
       await db.prepare("INSERT INTO partner_accounts (id,legal_name,display_name,registration_country,registration_number,website_url,primary_contact_name,primary_contact_email,status) VALUES (?,?,?,?,?,?,?,?, 'pending')")
@@ -9524,7 +9566,9 @@ async function partnerApiRoute(request, env, path) {
     }
     if (action==="credentials") {
       if (partner.status!=="active") return error("Partner must be active before credentials can be issued",409);
-      const b=await readBody(), label=String(b?.credential_label||"").trim(), environment=String(b?.environment||"sandbox");
+      const b=await readBody();
+      if (bodyTooLarge) return enforceBodyLimit();
+      const label=String(b?.credential_label||"").trim(), environment=String(b?.environment||"sandbox");
       const scopes=Array.isArray(b?.scopes)?b.scopes:[];
       const allowed=["catalogue:search","rights:check","playback:authorize","usage:report"];
       if (!label || !["sandbox","production"].includes(environment) || !scopes.length || scopes.some(x=>!allowed.includes(x))) return error("Provide a label, valid environment and supported scopes",400);
@@ -9534,10 +9578,11 @@ async function partnerApiRoute(request, env, path) {
       }
       const token="nsp_"+environment+"_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
       const id=crypto.randomUUID(), hash=await sha256(token);
-      await db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version) VALUES (?,?,?,?,?,?, '1')")
-        .bind(id,partnerId,label,hash,environment,JSON.stringify(scopes)).run();
+      const expiresAt=new Date(Date.now()+90*24*60*60*1000).toISOString();
+      await db.prepare("INSERT INTO partner_credentials (id,partner_id,credential_label,credential_hash,environment,scopes_json,key_version,expires_at) VALUES (?,?,?,?,?,?, '1',?)")
+        .bind(id,partnerId,label,hash,environment,JSON.stringify(scopes),expiresAt).run();
       await audit(partnerId,id,"partner_credential_issued",path,null,"active","admin",{environment,scopes});
-      return json({success:true,credential_id:id,environment,scopes,api_key:token,warning:"Copy this API key now. It will not be shown again."},201);
+      return json({success:true,credential_id:id,environment,scopes,expires_at:expiresAt,api_key:token,warning:"Copy this API key now. It will not be shown again. Credential expires in 90 days."},201);
     }
   }
 
@@ -9548,7 +9593,8 @@ async function partnerApiRoute(request, env, path) {
     const mediaToken=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_play_[A-Za-z0-9]+)$/)?.[1];
     if(!mediaToken)return error("A valid playback authorisation token is required",401);
     const session=await db.prepare(`SELECT s.id,s.partner_id,s.song_id,s.territory,s.status,s.expires_at,s.media_token_hash,p.status AS partner_status,a.audio_url,a.file_url FROM partner_playback_sessions s JOIN partner_accounts p ON p.id=s.partner_id JOIN songs a ON a.id=s.song_id WHERE s.id=? AND a.approved=1 AND (a.review_status IS NULL OR a.review_status IN ('approved','published')) LIMIT 1`).bind(mediaMatch[1]).first();
-    if(!session||session.partner_status!=="active"||session.status!=="authorised"||!session.expires_at||Date.parse(session.expires_at)<=Date.now()||await sha256(mediaToken)!==String(session.media_token_hash||""))return error("Playback authorisation is invalid, expired or revoked",403);
+    const presentedHash=await sha256(mediaToken);
+    if(!session||session.partner_status!=="active"||session.status!=="authorised"||!session.expires_at||Date.parse(session.expires_at)<=Date.now()||!constantTimeHexEqual(presentedHash,session.media_token_hash))return error("Playback authorisation is invalid, expired or revoked",403);
     const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(session.partner_id).first();
     const grant=await db.prepare("SELECT id FROM partner_catalogue_grants WHERE partner_id=? AND use_type='ai_playback' AND status='active' AND territory IN (?, 'WORLDWIDE', '*') AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=(SELECT artist_id FROM songs WHERE id=?))) LIMIT 1").bind(session.partner_id,session.territory,session.song_id,session.song_id).first();
     const permission=await env.DB.prepare("SELECT id FROM song_permissions WHERE song_id=? AND permission_type='ai_playback' AND permission_status='granted' AND master_rights_verified=1 AND composition_rights_verified=1 AND (starts_at IS NULL OR datetime(starts_at)<=datetime('now')) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (territory IS NULL OR territory='' OR territory='WORLDWIDE' OR territory=?) LIMIT 1").bind(session.song_id,session.territory).first();
@@ -9576,11 +9622,20 @@ async function partnerApiRoute(request, env, path) {
       let start,end;
       if(!m[1]){const suffix=Number(m[2]);if(!Number.isSafeInteger(suffix)||suffix<=0)return new Response(null,{status:416,headers});start=Math.max(0,meta.size-suffix);end=meta.size-1}
       else{start=Number(m[1]);end=m[2]?Number(m[2]):meta.size-1;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=meta.size||end<start)return new Response(null,{status:416,headers});end=Math.min(end,meta.size-1)}
-      const length=end-start+1,obj=await env.MEDIA_BUCKET.get(key,{range:{offset:start,length}});
+      const length=end-start+1;
+      const consumed=await db.prepare("UPDATE partner_playback_sessions SET status='expired' WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')")
+        .bind(session.id,session.media_token_hash).run();
+      if(Number(consumed?.meta?.changes||0)!==1)return error("Playback token has already been used or revoked",403);
+      const obj=await env.MEDIA_BUCKET.get(key,{range:{offset:start,length}});
       if(!obj)return error("Song audio file was not found",404);
       headers.set("Content-Length",String(length));headers.set("Content-Range",`bytes ${start}-${end}/${meta.size}`);
       return new Response(obj.body,{status:206,headers});
     }
+    // Consume the bearer token atomically before returning any media bytes.
+    // A session authorises one HTTP media response (full file OR one byte range).
+    const consumed=await db.prepare("UPDATE partner_playback_sessions SET status='expired' WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')")
+      .bind(session.id,session.media_token_hash).run();
+    if(Number(consumed?.meta?.changes||0)!==1)return error("Playback token has already been used or revoked",403);
     const obj=await env.MEDIA_BUCKET.get(key);if(!obj)return error("Song audio file was not found",404);
     headers.set("Content-Length",String(meta.size));return new Response(obj.body,{status:200,headers});
   }
@@ -9598,6 +9653,8 @@ async function partnerApiRoute(request, env, path) {
   await db.prepare("UPDATE partner_credentials SET last_used_at=datetime('now') WHERE id=?").bind(credential.id).run();
 
   const body=method==="POST"?(await readBody()):null;
+  if (bodyTooLarge) return enforceBodyLimit();
+  if (method==="POST" && !body) return error("A valid JSON object is required",400);
   const params=new URL(request.url).searchParams;
   const territory=String(body?.territory||params.get("territory")||"UG").toUpperCase();
   if (!/^[A-Z]{2,3}$/.test(territory)) return error("Invalid territory",400);
@@ -9697,7 +9754,7 @@ async function partnerApiRoute(request, env, path) {
   if (path==="/api/partner/v1/rights/check" && method==="POST") {
     const songId=String(body?.song_id||"").trim(), useType=String(body?.use_type||"ai_playback");
     if (!songId) return error("song_id is required",400);
-    const song=await env.DB.prepare("SELECT id FROM songs WHERE id=? LIMIT 1").bind(songId).first();
+    const song=await env.DB.prepare("SELECT id FROM songs WHERE id=? AND approved=1 AND (review_status IS NULL OR review_status IN ('approved','published')) LIMIT 1").bind(songId).first();
     if (!song) return error("Song not found",404);
     const decision=await checkRights(songId,useType), decisionId=crypto.randomUUID();
     const snapshot=await sha256(JSON.stringify({partner:credential.partner_id,songId,useType,territory,decision,at:new Date().toISOString()}));
