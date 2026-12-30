@@ -145,11 +145,21 @@ test("real Worker handler completes rights check, protected R2 playback, and ide
     assert.equal(mediaResponse.headers.get("cache-control"),"private, no-store");
     assert.deepEqual(Buffer.from(await mediaResponse.arrayBuffer()),fx.audio);
 
-    const rangeResponse = await call(fx.env,new URL(auth.playback_url).pathname,{
-      token:auth.playback_token,headers:{Range:"bytes=2-6"}
+    const replayResponse = await call(fx.env,new URL(auth.playback_url).pathname,{token:auth.playback_token});
+    assert.equal(replayResponse.status,403);
+
+    const rangeAuthResponse = await call(fx.env,"/api/partner/v1/playback/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-playback-range-0001",territory:"UG"}
+    });
+    assert.equal(rangeAuthResponse.status,201);
+    const rangeAuth=await rangeAuthResponse.json();
+    const rangeResponse = await call(fx.env,new URL(rangeAuth.playback_url).pathname,{
+      token:rangeAuth.playback_token,headers:{Range:"bytes=2-6"}
     });
     assert.equal(rangeResponse.status,206);
     assert.deepEqual(Buffer.from(await rangeResponse.arrayBuffer()),fx.audio.subarray(2,7));
+    const rangeReplay=await call(fx.env,new URL(rangeAuth.playback_url).pathname,{token:rangeAuth.playback_token,headers:{Range:"bytes=7-9"}});
+    assert.equal(rangeReplay.status,403);
 
     const occurred = new Date(Date.now()+500).toISOString();
     const report = {
@@ -261,7 +271,7 @@ test("super-admin royalty dry-run allocates a sample commercial schedule without
     });
     assert.equal(usageResponse.status,201);
 
-    const adminHeaders={Cookie:`nile_session=${fx.adminSession}`};
+    const adminHeaders={Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"};
     const scheduleResponse=await call(fx.env,`/api/partner/admin/accounts/${fx.partnerId}/schedules`,{
       method:"POST",headers:adminHeaders,body:{
         agreement_id:"partner-agreement-fixture",schedule_version:"staging-test-schedule-v1",
@@ -358,4 +368,25 @@ test("partner catalogue search exposes only songs cleared for the partner's AI-p
     cleared.sqlite.close();
     uncleared.sqlite.close();
   }
+});
+
+test("partner API rejects oversized JSON bodies before parsing", async () => {
+  const fx=makeEnvironment();
+  try {
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,padding:"x".repeat(1_100_000)}
+    });
+    assert.equal(response.status,413);
+  } finally { fx.sqlite.close(); }
+});
+
+test("rights check does not disclose eligibility for unpublished songs", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.sqlite.prepare("UPDATE songs SET approved=0,review_status='pending' WHERE id=?").run(fx.songId);
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
+    });
+    assert.equal(response.status,404);
+  } finally { fx.sqlite.close(); }
 });
