@@ -138,10 +138,78 @@ jobs:
           console.log('Live staging auth, rights denial, catalogue exclusion and playback denial passed.');
           NODE
 
+      - name: Test live staging usage reporting and royalty dry-run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PARTNER_TEST_TOKEN: ${{ env.PARTNER_TEST_TOKEN }}
+          STAGING_ADMIN_COOKIE: ${{ env.STAGING_ADMIN_COOKIE }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev';
+          const headers={Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'};
+          const start=new Date(Date.now()-120000).toISOString();
+          const end=new Date(Date.now()+300000).toISOString();
+          const occurred=new Date().toISOString();
+          const rightsResponse=await fetch(base+'/api/partner/v1/rights/check',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',use_type:'ai_playback',territory:'UG'})});
+          const rights=await rightsResponse.json();
+          console.log('Eligible synthetic rights check:',rightsResponse.status,JSON.stringify(rights));
+          assert.equal(rightsResponse.status,200); assert.equal(rights.eligible,true); assert.ok(rights.decision_id);
+          const playbackResponse=await fetch(base+'/api/partner/v1/playback/authorize',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',client_request_id:'live-usage-session-'+crypto.randomUUID(),territory:'UG'})});
+          const playback=await playbackResponse.json();
+          console.log('Synthetic playback authorization:',playbackResponse.status,JSON.stringify({...playback,playback_token:'[REDACTED]'}));
+          assert.equal(playbackResponse.status,201); assert.ok(playback.session_id);
+          const idem='live-usage-'+crypto.randomUUID();
+          const report={report_id:'live-staging-report-'+crypto.randomUUID(),report_version:1,period_start:start,period_end:end,events:[{partner_event_id:'live-event-'+crypto.randomUUID(),song_id:'test-song-nilesoniq-20261230',playback_session_id:playback.session_id,rights_decision_id:rights.decision_id,use_type:'ai_playback',event_type:'playback_completed',occurred_at:occurred,territory:'UG',quantity:1,duration_seconds:10}]};
+          const reportHeaders={...headers,'Idempotency-Key':idem};
+          const usageResponse=await fetch(base+'/api/partner/v1/usage/report',{method:'POST',headers:reportHeaders,body:JSON.stringify(report)});
+          const usage=await usageResponse.json();
+          console.log('Live usage report:',usageResponse.status,JSON.stringify(usage));
+          assert.equal(usageResponse.status,201); assert.equal(usage.events_received,1); assert.equal(usage.royalty_calculation,'not_run'); assert.equal(usage.artist_credits,'not_created');
+          const duplicateResponse=await fetch(base+'/api/partner/v1/usage/report',{method:'POST',headers:reportHeaders,body:JSON.stringify(report)});
+          const duplicate=await duplicateResponse.json();
+          console.log('Exact replay:',duplicateResponse.status,JSON.stringify(duplicate));
+          assert.equal(duplicateResponse.status,201); assert.equal(duplicate.duplicate,true); assert.equal(duplicate.batch_id,usage.batch_id);
+          const changed={...report,report_id:report.report_id+'-changed'};
+          const conflictResponse=await fetch(base+'/api/partner/v1/usage/report',{method:'POST',headers:reportHeaders,body:JSON.stringify(changed)});
+          const conflict=await conflictResponse.json();
+          console.log('Changed payload replay:',conflictResponse.status,JSON.stringify(conflict));
+          assert.equal(conflictResponse.status,409);
+          const adminHeaders={'Content-Type':'application/json','Cookie':process.env.STAGING_ADMIN_COOKIE};
+          const dryRunResponse=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/royalties/dry-run',{method:'POST',headers:adminHeaders,body:JSON.stringify({schedule_id:'test-schedule-nilesoniq-20261230',period_start:start,period_end:end,calculation_version:'live-staging-smoke-'+crypto.randomUUID()})});
+          const dryRun=await dryRunResponse.json();
+          console.log('Live royalty dry-run:',dryRunResponse.status,JSON.stringify(dryRun));
+          assert.equal(dryRunResponse.status,201); assert.equal(dryRun.royalty_calculation,'dry_run_only'); assert.equal(dryRun.settlements,'disabled'); assert.equal(dryRun.artist_wallet_credits,'not_created'); assert.equal(dryRun.existing_artist_earnings_untouched,true); assert.equal(dryRun.events_processed,1); assert.equal(dryRun.held_events,0); assert.equal(dryRun.allocations_created,2); assert.equal(dryRun.gross_amount_minor,100); assert.equal(dryRun.net_amount_minor,100);
+          console.log('Live staging usage reporting, idempotency, royalty dry-run and financial-isolation response checks passed.');
+          NODE
+      - name: Verify live staging financial isolation
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT a.earnings,w.balance,s.plays,s.downloads FROM artists a JOIN artist_wallets w ON w.artist_id=a.id JOIN songs s ON s.artist_id=a.id WHERE a.id='test-artist-nilesoniq-20261230';" > /tmp/financial-isolation.txt
+          cat /tmp/financial-isolation.txt
+          grep -q '1234' /tmp/financial-isolation.txt
+          grep -q '4321' /tmp/financial-isolation.txt
+          grep -q '17' /tmp/financial-isolation.txt
+          grep -q '9' /tmp/financial-isolation.txt
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT (SELECT COUNT(*) FROM partner_settlements) AS settlements,(SELECT COUNT(*) FROM partner_statements) AS statements,(SELECT COUNT(*) FROM partner_royalty_adjustments) AS adjustments;" > /tmp/no-settlements.txt
+          cat /tmp/no-settlements.txt
+          grep -q '0' /tmp/no-settlements.txt
+      - name: Revoke temporary staging auth fixtures
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "DELETE FROM auth_sessions WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM admins WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM auth_users WHERE id='test-staging-admin-user-20261230'; UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by='staging-smoke-cleanup' WHERE id='test-credential-nilesoniq-20261230';"
+          echo 'Temporary staging admin session and partner credential revoked; synthetic test records retained for traceability.'
       - name: Report test boundary
         if: always()
         run: |
           echo "These tests execute the real Worker fetch handler with isolated SQLite/D1 and mock R2 fixtures."
           echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
-          echo "SQLite integration tests use mock R2; workflow_dispatch additionally tests live staging auth and fail-closed rights/catalogue/playback using a temporary staging-only credential."
+          echo "workflow_dispatch also tests live staging usage ingestion, idempotency, super-admin royalty dry-run and synthetic financial isolation using temporary staging-only fixtures."
           echo "No production routes, catalogue, balances, settlements or payouts are changed."
