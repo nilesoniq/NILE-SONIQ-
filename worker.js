@@ -9705,7 +9705,8 @@ async function partnerApiRoute(request, env, path) {
         body:payload,
         signal:AbortSignal.timeout(5000)
       });
-      if(!response.ok)console.error("Partner security email alert delivery rejected",response.status);
+      if(response.status===202)console.info("Partner security alert email accepted by NileSoniQ Mail");
+      else console.error("Partner security email alert delivery rejected",response.status);
     }catch(e){console.error("Partner security email alert delivery failed",e?.message||"network error");}
   };
   const defaultQuotaPolicy={requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:10000,media_deliveries_per_day:1200};
