@@ -4698,6 +4698,14 @@ Banner Ads
     </section>
     <p id="founderSecurityMessage" class="message" role="status"></p>
   </section>
+      <section id="founderPartnerSecurityAlertsPanel" style="margin:18px 0;padding:15px;border:1px solid #66552d;border-radius:12px;background:#17150f">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div><h3 style="color:#ffcf75;margin:0">Partner API staging security alerts</h3><p style="color:#aaa;font-size:12px;margin:5px 0 0">Private staging-only quota and abuse alerts. Visible here only to the verified Founder dashboard; no partner API keys or credentials are displayed.</p></div>
+          <button type="button" class="btn" onclick="loadFounderPartnerSecurityAlerts()">Refresh partner alerts</button>
+        </div>
+        <div id="founderPartnerSecurityAlertsMessage" role="status" style="margin:10px 0;color:#aaa;font-size:12px">Open the Founder dashboard to check staging alerts.</div>
+        <div style="overflow:auto"><table style="width:100%;min-width:680px"><thead><tr><th>Occurred (UTC)</th><th>Partner</th><th>Quota metric</th><th>Limit</th><th>Attempted</th><th>Endpoint</th></tr></thead><tbody id="founderPartnerSecurityAlertsRows"><tr><td colspan="6">Partner staging alerts have not been loaded.</td></tr></tbody></table></div>
+      </section>
       <div id="founderArtistManagementPanel" class="hidden" style="margin-top:26px;padding:16px;border:1px solid #8a5a16;border-radius:12px;background:rgba(90,58,8,.12)">
       <h3 style="margin-top:0;color:#ffd27a">Founder / Owner — Artist Account Management</h3>
       <p style="color:#aaa;font-size:13px">Search any artist, upload or change their profile picture, edit their public profile, submit an authorised song, or remove an artist account for a documented rule violation. Founder-assisted songs remain under review like normal submissions. Only the verified Founder account can use these actions.</p>
@@ -6886,7 +6894,7 @@ async function showAdminTab(tab){
     if(founderPanel)founderPanel.classList.remove("hidden");
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
-    await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents(), loadFounderUploadActivity()]);
+    await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents(), loadFounderUploadActivity(), loadFounderPartnerSecurityAlerts()]);
     startFounderSecurityNotificationRefresh();
   }
 
@@ -15539,6 +15547,30 @@ function notifyFounderOfNewSecurityIncidents(newIncidents){
   toast.style.display='block';
   if(founderSecurityToastTimer)window.clearTimeout(founderSecurityToastTimer);
   founderSecurityToastTimer=window.setTimeout(()=>{toast.style.display='none';},15000);
+}
+
+async function loadFounderPartnerSecurityAlerts(){
+  const rows=document.getElementById('founderPartnerSecurityAlertsRows');
+  const message=document.getElementById('founderPartnerSecurityAlertsMessage');
+  if(message)message.textContent='Loading secure staging alerts…';
+  try{
+    const data=await founderArtistRequest('/api/admin/referrals/partner-security-alerts');
+    const alerts=Array.isArray(data.alerts)?data.alerts:[];
+    if(rows){
+      rows.innerHTML=alerts.length?alerts.map(a=>'<tr>'+
+        '<td>'+escapeHtml(String(a.occurred_at||''))+'</td>'+
+        '<td>'+escapeHtml(String(a.partner_name||a.partner_id||'Unknown partner'))+'</td>'+
+        '<td>'+escapeHtml(String(a.metric||''))+'</td>'+
+        '<td>'+escapeHtml(String(a.limit_value??''))+'</td>'+
+        '<td>'+escapeHtml(String(a.attempted_value??''))+'</td>'+
+        '<td>'+escapeHtml(String(a.endpoint||''))+'</td>'+
+        '</tr>').join(''):'<tr><td colspan="6">No partner staging quota alerts recorded.</td></tr>';
+    }
+    if(message)message.textContent='Loaded '+alerts.length+' recent staging alert'+(alerts.length===1?'':'s')+'. Production partner data is not included.';
+  }catch(e){
+    if(rows)rows.innerHTML='<tr><td colspan="6">Partner staging alerts could not be loaded.</td></tr>';
+    if(message)message.textContent=e.message||'Partner staging alerts are temporarily unavailable.';
+  }
 }
 
 async function loadFounderSecurityEvents(){
