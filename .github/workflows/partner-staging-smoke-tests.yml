@@ -142,8 +142,6 @@ jobs:
           import { randomUUID } from 'node:crypto';
           const base='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev';
           const headers={Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'};
-          const start=new Date(Date.now()-120000).toISOString();
-          const end=new Date(Date.now()+300000).toISOString();
           const rightsResponse=await fetch(base+'/api/partner/v1/rights/check',{method:'POST',headers,body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',use_type:'ai_playback',territory:'UG'})});
           const rights=await rightsResponse.json();
           console.log('Eligible synthetic rights check:',rightsResponse.status,JSON.stringify(rights));
@@ -153,6 +151,10 @@ jobs:
           console.log('Synthetic playback authorization:',playbackResponse.status,JSON.stringify({...playback,playback_token:'[REDACTED]'}));
           assert.equal(playbackResponse.status,201); assert.ok(playback.session_id);
           const occurred=new Date().toISOString();
+          // Restrict the dry-run to this run's new event, not older retained staging fixtures.
+          const occurredMs=Date.parse(occurred);
+          const start=new Date(occurredMs-5000).toISOString();
+          const end=new Date(occurredMs+5000).toISOString();
           const idem='live-usage-'+randomUUID();
           const report={report_id:'live-staging-report-'+randomUUID(),report_version:1,period_start:start,period_end:end,events:[{partner_event_id:'live-event-'+randomUUID(),song_id:'test-song-nilesoniq-20261230',playback_session_id:playback.session_id,rights_decision_id:rights.decision_id,use_type:'ai_playback',event_type:'playback_completed',occurred_at:occurred,territory:'UG',quantity:1,duration_seconds:10}]};
           const reportHeaders={...headers,'Idempotency-Key':idem};
