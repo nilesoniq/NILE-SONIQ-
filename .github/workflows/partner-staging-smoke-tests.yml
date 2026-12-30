@@ -92,11 +92,13 @@ jobs:
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
           const rights = JSON.parse(fs.readFileSync('/tmp/partner-rights.json','utf8'));
+          console.log('Rights decision:', JSON.stringify(rights));
           assert.equal(rights.eligible,false,'uncleared synthetic song must be denied');
           const search = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/v1/catalogue/search?q=Staging%20Test%20Song', {
             headers:{Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN}
           });
           assert.equal(search.status,200);
+          console.log('Catalogue HTTP:', search.status, 'body:', JSON.stringify(catalogue));
           const catalogue = await search.json();
           assert.equal(catalogue.count,0,'uncleared song must not appear in partner catalogue');
           assert.deepEqual(catalogue.results,[]);
@@ -104,6 +106,7 @@ jobs:
             method:'POST',
             headers:{Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'},
             body:JSON.stringify({song_id:'test-song-nilesoniq-20261230',client_request_id:'live-denial-check-20261230',territory:'UG'})
+          console.log('Playback HTTP:', playback.status, 'body:', await playback.clone().text());
           });
           assert.equal(playback.status,403,'uncleared synthetic song playback must be denied');
           console.log('Live staging auth, rights denial, catalogue exclusion and playback denial passed.');
