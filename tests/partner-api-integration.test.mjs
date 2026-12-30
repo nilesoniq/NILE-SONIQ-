@@ -444,6 +444,39 @@ test("partner API rejects oversized JSON bodies before parsing", async () => {
   } finally { fx.sqlite.close(); }
 });
 
+test("partner API rejects deeply nested JSON within the byte limit", async () => {
+  const fx=makeEnvironment();
+  try {
+    let nested={value:"x"};
+    for(let i=0;i<13;i++) nested={child:nested};
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,measurement:nested}
+    });
+    assert.equal(response.status,400);
+  } finally { fx.sqlite.close(); }
+});
+
+test("partner API rejects excessively wide JSON structures within the byte limit", async () => {
+  const fx=makeEnvironment();
+  try {
+    const wide=Object.fromEntries(Array.from({length:1001},(_,i)=>["k"+i,i]));
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,measurement:wide}
+    });
+    assert.equal(response.status,400);
+  } finally { fx.sqlite.close(); }
+});
+
+test("partner API rejects oversized individual JSON strings within the byte limit", async () => {
+  const fx=makeEnvironment();
+  try {
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,measurement:{note:"x".repeat(16_385)}}
+    });
+    assert.equal(response.status,400);
+  } finally { fx.sqlite.close(); }
+});
+
 test("rights check does not disclose eligibility for unpublished songs", async () => {
   const fx=makeEnvironment();
   try {
