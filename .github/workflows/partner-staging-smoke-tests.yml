@@ -224,7 +224,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
           set -euo pipefail
-          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "DELETE FROM auth_sessions WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM admins WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM auth_users WHERE id='test-staging-admin-user-20261230'; UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by='staging-smoke-cleanup' WHERE id='test-credential-nilesoniq-20261230';"
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "DELETE FROM auth_sessions WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM admins WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM auth_users WHERE id='test-staging-admin-user-20261230'; UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by='staging-smoke-cleanup' WHERE id='test-credential-nilesoniq-20261230'; DELETE FROM partner_api_quota_policies WHERE partner_id='test-partner-nilesoniq-20261230';"
           echo 'Temporary staging admin session and partner credential revoked; synthetic test records retained for traceability.'
       - name: Report test boundary
         if: ${{ always() }}
