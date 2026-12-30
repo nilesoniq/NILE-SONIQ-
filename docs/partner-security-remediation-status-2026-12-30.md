@@ -43,6 +43,19 @@ Royalty dry-runs now create a `review_required` run plus a `dry_run_started` aud
 4. **Security tests:** run staging HTTP tests for credential rotation/revocation, expiry, oversized bodies, cross-origin admin requests, token replay/range behavior, audit-store failure, and edge rate limits. Then obtain an independent penetration test.
 5. **Production rights, legal agreements, pricing, partner onboarding, production D1 migration/bindings, and operational monitoring remain separate approval gates.**
 
+
+### Playback delivery hardening and staging verification
+
+- R2 media is now fetched before the one-use playback session is consumed. If the object is missing, the valid token remains available for a retry.
+- The session consumption and a `playback_delivery_attempt` audit event are committed together in one D1 batch. The conditional session update remains the concurrency gate: only one simultaneous request can consume a token.
+- Full-file delivery and one byte-range delivery remain supported. Reusing the same bearer for a second request, including a second range, is denied. Partners requiring multiple range requests must request a fresh authorisation for each range.
+- Automated tests cover successful full-file delivery, range delivery, replay denial, missing-object retry, and simultaneous replay (exactly one request succeeds).
+- GitHub Actions code checks passed: [run 52718429316](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52718429316).
+- Isolated staging Worker deployment passed: [run 52718429246](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52718429246).
+- Live staging smoke suite passed, including authenticated rights checks, synthetic usage reporting, royalty dry-run, financial-isolation checks and cleanup: [run 52718544151](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52718544151).
+
+These tests validate the staging implementation only. They are not a production penetration test or proof that a real external partner's player supports the one-range-per-token contract.
+
 ## Safety boundary
 
 These commits change GitHub source and tests only. They do not deploy the production Worker, change production D1, issue real partner credentials, enable real partner traffic, or enable royalty settlements. Partner API must remain staging-only until the open items above are completed and the owner explicitly approves each production change.
