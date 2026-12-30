@@ -145,8 +145,8 @@ test("real Worker handler completes rights check, protected R2 playback, and ide
     assert.equal(mediaResponse.headers.get("cache-control"),"private, no-store");
     assert.deepEqual(Buffer.from(await mediaResponse.arrayBuffer()),fx.audio);
 
-    const replayResponse = await call(fx.env,new URL(auth.playback_url).pathname,{token:auth.playback_token});
-    assert.equal(replayResponse.status,403);
+    const playbackReplayResponse = await call(fx.env,new URL(auth.playback_url).pathname,{token:auth.playback_token});
+    assert.equal(playbackReplayResponse.status,403);
 
     const rangeAuthResponse = await call(fx.env,"/api/partner/v1/playback/authorize",{
       method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-playback-range-0001",territory:"UG"}
