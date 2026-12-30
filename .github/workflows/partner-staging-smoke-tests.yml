@@ -66,20 +66,22 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
-          node --input-type=module <<'NODE'
+          set -euo pipefail
+          PARTNER_TEST_TOKEN_HASH=$(node --input-type=module <<'NODE'
           import { randomBytes, createHash } from 'node:crypto';
           import fs from 'node:fs';
           const token = 'nsp_sandbox_' + randomBytes(24).toString('hex');
           const hash = createHash('sha256').update(token).digest('hex');
           console.log('::add-mask::' + token);
           fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN=' + token + '\n');
-          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN_HASH=' + hash + '\n');
+          console.log(hash);
           NODE
+          )
+          test "${#PARTNER_TEST_TOKEN_HASH}" -eq 64
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "UPDATE partner_credentials SET credential_hash='$PARTNER_TEST_TOKEN_HASH', scopes_json=json_array('catalogue:search','rights:check','playback:authorize','usage:report'), status='active' WHERE id='test-credential-nilesoniq-20261230';"
-          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
+          npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND length(credential_hash)=64 AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
           grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT c.id,c.partner_id,c.environment,c.status,length(c.credential_hash) AS hash_length,(c.credential_hash='$PARTNER_TEST_TOKEN_HASH') AS hash_matches,p.status AS partner_status FROM partner_credentials c LEFT JOIN partner_accounts p ON p.id=c.partner_id WHERE c.id='test-credential-nilesoniq-20261230';"
-
       - name: Test live staging authentication and fail-closed rights
         if: github.event_name == 'workflow_dispatch'
         run: |
