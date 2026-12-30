@@ -85,7 +85,14 @@ jobs:
           set -euo pipefail
           BASE='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev'
           unauth_code=$(curl -sS -o /tmp/partner-unauth.json -w '%{http_code}' "$BASE/api/partner/v1/catalogue/search?q=Staging%20Test%20Song")
+          echo "Unauthenticated catalogue HTTP: $unauth_code"
+          cat /tmp/partner-unauth.json
+          echo
           test "$unauth_code" = "401"
+          test "$unauth_code" = "401"
+          echo "Authenticated rights-check HTTP: $rights_code"
+          cat /tmp/partner-rights.json
+          echo
           rights_code=$(curl -sS -o /tmp/partner-rights.json -w '%{http_code}' -H "Authorization: Bearer $PARTNER_TEST_TOKEN" -H 'Content-Type: application/json' -d '{"song_id":"test-song-nilesoniq-20261230","use_type":"ai_playback","territory":"UG"}' "$BASE/api/partner/v1/rights/check")
           test "$rights_code" = "200"
           node --input-type=module <<'NODE'
