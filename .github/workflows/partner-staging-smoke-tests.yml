@@ -169,7 +169,7 @@ jobs:
           const conflict=await conflictResponse.json();
           console.log('Changed payload replay:',conflictResponse.status,JSON.stringify(conflict));
           assert.equal(conflictResponse.status,409);
-          const adminHeaders={'Content-Type':'application/json','Cookie':process.env.STAGING_ADMIN_COOKIE};
+          const adminHeaders={'Content-Type':'application/json','Cookie':process.env.STAGING_ADMIN_COOKIE,'Origin':'https://nilesoniq.com'};
           const dryRunResponse=await fetch(base+'/api/partner/admin/accounts/test-partner-nilesoniq-20261230/royalties/dry-run',{method:'POST',headers:adminHeaders,body:JSON.stringify({schedule_id:'test-schedule-nilesoniq-20261230',period_start:start,period_end:end,calculation_version:'live-staging-smoke-'+randomUUID()})});
           const dryRun=await dryRunResponse.json();
           console.log('Live royalty dry-run:',dryRunResponse.status,JSON.stringify(dryRun));
