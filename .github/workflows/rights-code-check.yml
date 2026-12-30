@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: "22"
       - name: Check Worker JavaScript syntax
-        run: node --check worker.js
+        run: node --input-type=module --check < worker.js
       - name: Check inline JavaScript in index.html
         run: |
           python3 - <<'PY'
