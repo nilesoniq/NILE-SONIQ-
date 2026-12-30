@@ -117,3 +117,38 @@ GitHub Actions run [52666149300](https://github.com/nilesoniq/NILE-SONIQ-/action
 This report does not authorize production deployment, external partner credentials, catalogue grants, commercial schedules, artist royalty posting, settlements or payouts. Before production consideration, complete legal review and execution of partner/artist rights agreements, review the production migration, add live staging HTTP coverage for usage-report ingestion and admin royalty dry-run where safe, and obtain explicit owner approval for every production migration or deployment.
 
 No artist balances, existing financial ledgers, PesaJet transactions, withdrawals, settlements or payouts were changed by these tests.
+
+
+## Live staging usage and royalty HTTP validation — 2026-12-30
+
+**Result:** Passed in GitHub Actions run [52693133368](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52693133368), commit `57e04a6d334be453403c02ea80a172396df5bd24` (the workflow changes were already present in the final run's checked-out main revision).
+
+The run exercised the deployed staging Worker over HTTPS using temporary sandbox credentials and synthetic-only records:
+
+| Live check | Observed result |
+|---|---|
+| Eligible synthetic song rights check | HTTP 200, `eligible=true` |
+| Playback authorization | HTTP 201; a short-lived session was issued for the synthetic song |
+| Usage report submission | HTTP 201; one event accepted |
+| Exact replay with same idempotency key and payload | HTTP 201; marked duplicate, same batch ID returned |
+| Reuse of idempotency key with changed payload | HTTP 409 |
+| Partner royalty dry-run | HTTP 201; one event processed, zero held, two allocations created |
+| Dry-run amount | UGX 100 gross, UGX 0 deductions, UGX 100 net; 50/50 master/composition split from the synthetic schedule |
+| Settlement and artist credits | Explicitly disabled / not created |
+
+The live royalty response returned `royalty_calculation=dry_run_only`, `settlements=disabled`, `artist_wallet_credits=not_created`, and `existing_artist_earnings_untouched=true`.
+
+### Independent post-run isolation checks
+
+The workflow queried the staging D1 database after the live requests and verified:
+
+- Synthetic artist earnings remained UGX 1,234.
+- Synthetic artist wallet balance remained UGX 4,321.
+- Synthetic song play count remained 17 and download count remained 9.
+- No partner statements, settlements or royalty adjustments were created.
+- The temporary partner sandbox credential was revoked.
+- The temporary super-admin test session, admin row and auth user were deleted (zero remaining).
+
+Only synthetic records in the isolated staging database were used. The test-only rights evidence and schedule are explicitly labelled synthetic and are not legal evidence, actual artist consent, or a commercial rate proposal. Synthetic usage and dry-run records remain in staging for audit traceability.
+
+**Final live staging status:** Authentication, fail-closed rights, catalogue exclusion, playback denial, eligible synthetic playback authorization, usage ingestion, idempotency, royalty dry-run, and financial isolation all passed against the deployed staging Worker. Production deployment remains separate and requires explicit owner approval and completed legal/rights review.
