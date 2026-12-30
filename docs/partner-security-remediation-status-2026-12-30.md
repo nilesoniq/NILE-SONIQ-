@@ -2,7 +2,7 @@
 
 ## Changes committed to GitHub main
 
-- Partner API JSON request bodies are streamed and capped at 1 MiB before parsing; oversized partner requests return HTTP 413.
+- Partner API JSON request bodies are streamed and capped at 1 MiB before parsing; oversized partner requests return HTTP 413. Parsed JSON is also bounded to depth 12, 20,000 visited nodes, 1,000 entries per object/array, and 16 KiB per string. Invalid UTF-8, malformed JSON, arrays/scalars at the root, and structures exceeding these bounds are rejected before partner business logic.
 - Partner credential issuance now sets a 90-day expiry.
 - Founder/super-admin credential lifecycle endpoints were added:
   - `POST /api/partner/admin/credentials/{credential_id}/revoke`
@@ -12,7 +12,7 @@
 - Playback bearer hashes are compared using a fixed-length comparison. A media object is fetched from R2 before the token is consumed, so a missing object does not burn the token. Delivery then atomically consumes the one-response session and writes a `playback_delivery_attempt` audit event in the same D1 batch. The same bearer cannot be replayed for another full-file or range request.
 - Rights checks now return 404 for songs that are not approved/published, matching catalogue and playback visibility.
 - CORS preflight now permits the required `Idempotency-Key` and `X-Request-ID` headers.
-- Partner API audit insert failures now throw instead of being silently swallowed. This prevents the Worker from reporting a successful response when the audit write fails, but it is not yet an atomic transaction with every preceding business write; this needs a transaction review.
+- Partner API audit insert failures now throw instead of being silently swallowed. Critical partner state changes and their audit rows are committed together in D1 batches, including credential lifecycle actions, rights decisions, playback authorisation, usage acceptance, partner/grant/schedule changes and royalty dry-run status transitions.
 
 ## Additional remediation completed on 30 December 2026
 
@@ -40,7 +40,7 @@ Royalty dry-runs now create a `review_required` run plus a `dry_run_started` aud
 1. **Cloudflare edge rate limits and partner quotas are not configured by these code commits.** Apply and test Cloudflare rate-limiting rules for `/api/partner/v1/*` at the zone edge, with separate sensible thresholds for catalogue search, rights checks, playback authorization, media delivery, and usage reports. Add per-partner quota monitoring and alerts. Do not rely on D1-only counters as a substitute for edge protection.
 2. **Playback delivery policy needs partner-client compatibility testing.** The one-response token policy remains: a client must request the complete file or one byte range per issued token. A client that needs multiple range requests must obtain a fresh authorization token for each request. The staging integration suite now also verifies that a missing R2 object does not consume the token and that successful delivery is audited. Confirm compatibility with intended partner players before production.
 3. **Audit atomicity:** critical writes and their audit rows should be committed together where supported; otherwise use a durable outbox/reconciliation pattern. Current fail-visible behavior alone does not guarantee rollback of an earlier write.
-4. **Security tests:** run staging HTTP tests for credential rotation/revocation, expiry, oversized bodies, cross-origin admin requests, token replay/range behavior, audit-store failure, and edge rate limits. Then obtain an independent penetration test.
+4. **Security tests:** complete and retain staging HTTP tests for credential rotation/revocation, expiry, oversized and structurally complex bodies, cross-origin admin requests, token replay/range behavior, audit-store failure, and edge rate limits. The new JSON complexity tests are being added to this run; obtain an independent penetration test before production.
 5. **Production rights, legal agreements, pricing, partner onboarding, production D1 migration/bindings, and operational monitoring remain separate approval gates.**
 
 
