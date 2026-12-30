@@ -1,6 +1,7 @@
 name: Partner staging alert bridge tests
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
