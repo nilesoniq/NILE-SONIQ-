@@ -34,7 +34,7 @@ jobs:
         run: npm install --omit=dev --ignore-scripts --no-audit --no-fund
 
       - name: Validate Worker syntax
-        run: node --check worker.js
+        run: cp worker.js /tmp/worker-check.mjs && node --check /tmp/worker-check.mjs
 
       - name: Run partner API contract tests
         run: node --test tests/partner-api-contract.test.mjs
