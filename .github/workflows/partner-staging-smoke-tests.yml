@@ -2,13 +2,10 @@ name: Partner API staging smoke tests
 
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ["Deploy Partner API staging"]
+    types: [completed]
     branches: [main]
-    paths:
-      - "worker.js"
-      - "tests/partner-api-*.test.mjs"
-      - "tests/fixtures/partner-integration-schema.sql"
-      - ".github/workflows/partner-staging-smoke-tests.yml"
 
 permissions:
   contents: read
@@ -20,12 +17,13 @@ concurrency:
 jobs:
   staging-smoke-tests:
     name: Isolated partner API smoke tests
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Check out main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
