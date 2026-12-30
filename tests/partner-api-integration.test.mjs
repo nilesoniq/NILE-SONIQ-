@@ -481,9 +481,9 @@ test("partner request quota returns 429 and records one abuse alert per window",
   const fx=makeEnvironment();
   try {
     fx.sqlite.prepare("INSERT INTO partner_api_quota_policies (partner_id,requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day) VALUES (?,1,1200,10000,1200)").run("partner-staging-fixture");
-    const first=await call(fx.env,"/api/partner/v1/catalogue/search?q=Staging");
+    const first=await call(fx.env,"/api/partner/v1/catalogue/search?q=Staging",{token:fx.token});
     assert.equal(first.status,200);
-    const blocked=await call(fx.env,"/api/partner/v1/catalogue/search?q=Staging");
+    const blocked=await call(fx.env,"/api/partner/v1/catalogue/search?q=Staging",{token:fx.token});
     assert.equal(blocked.status,429);
     assert.ok(Number(blocked.headers.get("retry-after"))>0);
     const alert=fx.sqlite.prepare("SELECT metric,limit_value,attempted_value FROM partner_api_quota_alerts WHERE partner_id=?").get("partner-staging-fixture");
