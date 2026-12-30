@@ -89,11 +89,11 @@ jobs:
           cat /tmp/partner-unauth.json
           echo
           test "$unauth_code" = "401"
-          test "$unauth_code" = "401"
+          rights_code=$(curl -sS -o /tmp/partner-rights.json -w '%{http_code}' -H "Authorization: Bearer $PARTNER_TEST_TOKEN" -H 'Content-Type: application/json' -d '{"song_id":"test-song-nilesoniq-20261230","use_type":"ai_playback","territory":"UG"}' "$BASE/api/partner/v1/rights/check")
           echo "Authenticated rights-check HTTP: $rights_code"
           cat /tmp/partner-rights.json
           echo
-          rights_code=$(curl -sS -o /tmp/partner-rights.json -w '%{http_code}' -H "Authorization: Bearer $PARTNER_TEST_TOKEN" -H 'Content-Type: application/json' -d '{"song_id":"test-song-nilesoniq-20261230","use_type":"ai_playback","territory":"UG"}' "$BASE/api/partner/v1/rights/check")
+          test "$rights_code" = "200"
           test "$rights_code" = "200"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
