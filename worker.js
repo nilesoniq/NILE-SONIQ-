@@ -9683,6 +9683,31 @@ async function partnerApiRoute(request, env, path) {
     return json({success:true,previous_credential_id:old.id,credential_id:newId,environment:old.environment,expires_at:expiresAt,api_key:token,warning:"The previous credential is revoked. Copy this new key now; it will not be shown again."},201,{"Cache-Control":"no-store"});
   }
 
+  const sendPartnerQuotaAlert=async alert=>{
+    if(!env.PARTNER_SECURITY_ALERT_SECRET)return;
+    const timestamp=String(Math.floor(Date.now()/1000));
+    const requestId=crypto.randomUUID().replace(/-/g,"");
+    const payload=JSON.stringify({
+      partner_id:String(alert.partner_id),
+      metric:String(alert.metric),
+      endpoint:String(alert.endpoint||path),
+      limit_value:Number(alert.limit_value),
+      attempted_value:Number(alert.attempted_value),
+      occurred_at:String(alert.occurred_at||new Date().toISOString())
+    });
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.PARTNER_SECURITY_ALERT_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const mac=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(timestamp+"."+requestId+"."+payload)));
+    const signature="v1="+[...mac].map(v=>v.toString(16).padStart(2,"0")).join("");
+    try{
+      const response=await fetch("https://mail.nilesoniq.com/api/internal/partner-security-alert",{
+        method:"POST",
+        headers:{"content-type":"application/json","x-nile-alert-timestamp":timestamp,"x-nile-alert-id":requestId,"x-nile-alert-signature":signature},
+        body:payload,
+        signal:AbortSignal.timeout(5000)
+      });
+      if(!response.ok)console.error("Partner security email alert delivery rejected",response.status);
+    }catch(e){console.error("Partner security email alert delivery failed",e?.message||"network error");}
+  };
   const defaultQuotaPolicy={requests_per_minute:120,playback_authorizations_per_day:1200,usage_events_per_day:10000,media_deliveries_per_day:1200};
   const getQuotaPolicy=async partnerId=>{
     const row=await db.prepare("SELECT requests_per_minute,playback_authorizations_per_day,usage_events_per_day,media_deliveries_per_day FROM partner_api_quota_policies WHERE partner_id=?").bind(partnerId).first();
@@ -9690,10 +9715,17 @@ async function partnerApiRoute(request, env, path) {
   };
   const reserveQuota=async(partnerId,metric,windowStart,limit,amount=1,endpoint=path)=>{
     if(!Number.isSafeInteger(amount)||amount<1)return {allowed:false,retryAfter:metric.endsWith("_minute")?60:86400};
-    if(amount>limit){await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).run();return {allowed:false,retryAfter:metric.endsWith("_minute")?60:Math.max(1,Math.ceil((Date.parse(windowStart)+86400000-Date.now())/1000))};}
+    if(amount>limit){
+      const alert=await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?) RETURNING id,partner_id,metric,window_start,limit_value,attempted_value,endpoint,occurred_at")
+        .bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).first();
+      if(alert)await sendPartnerQuotaAlert(alert);
+      return {allowed:false,retryAfter:metric.endsWith("_minute")?60:Math.max(1,Math.ceil((Date.parse(windowStart)+86400000-Date.now())/1000))};
+    }
     const row=await db.prepare("INSERT INTO partner_api_quota_counters (partner_id,metric,window_start,count,updated_at) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(partner_id,metric) DO UPDATE SET window_start=excluded.window_start,count=CASE WHEN partner_api_quota_counters.window_start=excluded.window_start THEN partner_api_quota_counters.count+excluded.count ELSE excluded.count END,updated_at=datetime('now') WHERE partner_api_quota_counters.window_start<>excluded.window_start OR partner_api_quota_counters.count+excluded.count<=? RETURNING count").bind(partnerId,metric,windowStart,amount,limit).first();
     if(row)return {allowed:true,count:Number(row.count)};
-    await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).run();
+    const alert=await db.prepare("INSERT OR IGNORE INTO partner_api_quota_alerts (id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES (?,?,?,?,?,?,?) RETURNING id,partner_id,metric,window_start,limit_value,attempted_value,endpoint,occurred_at")
+      .bind(crypto.randomUUID(),partnerId,metric,windowStart,limit,amount,endpoint).first();
+    if(alert)await sendPartnerQuotaAlert(alert);
     const retryAfter=metric.endsWith("_minute")?Math.max(1,60-new Date().getUTCSeconds()):Math.max(1,Math.ceil((Date.parse(windowStart)+86400000-Date.now())/1000));
     return {allowed:false,retryAfter};
   };
