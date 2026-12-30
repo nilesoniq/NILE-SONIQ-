@@ -9671,7 +9671,7 @@ async function partnerApiRoute(request, env, path) {
     const range=request.headers.get("Range");
     let obj,status=200,contentLength=meta.size,contentRange=null;
     if(range){
-      const m=/^bytes=(\\d*)-(\\d*)$/.exec(range.trim());
+      const m=/^bytes=(\d*)-(\d*)$/.exec(range.trim());
       if(!m||(!m[1]&&!m[2])||!meta.size){headers.set("Content-Range",`bytes */${meta.size}`);return new Response(null,{status:416,headers})}
       let start,end;
       if(!m[1]){const suffix=Number(m[2]);if(!Number.isSafeInteger(suffix)||suffix<=0)return new Response(null,{status:416,headers});start=Math.max(0,meta.size-suffix);end=meta.size-1}
@@ -9696,6 +9696,7 @@ async function partnerApiRoute(request, env, path) {
     headers.set("Content-Length",String(contentLength));
     if(contentRange)headers.set("Content-Range",contentRange);
     return new Response(obj.body,{status,headers});
+  }
   if (!path.startsWith("/api/partner/v1/")) return error("Partner endpoint not found",404);
   if (method!=="GET" && method!=="POST") return error("Method not allowed",405);
   const auth=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_(sandbox|production)_[A-Za-z0-9]+)$/);
