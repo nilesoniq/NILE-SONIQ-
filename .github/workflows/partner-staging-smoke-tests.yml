@@ -1,6 +1,14 @@
 name: Partner API staging smoke tests
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/partner-staging-smoke-tests.yml'
+      - 'worker.js'
+      - 'tests/**'
+      - 'migrations/**'
+      - 'wrangler.toml'
   workflow_dispatch:
   workflow_run:
     workflows: ["Deploy Partner API staging"]
