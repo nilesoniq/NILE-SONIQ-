@@ -62,7 +62,7 @@ jobs:
           NODE
 
       - name: Prepare temporary live staging credential
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
@@ -83,7 +83,7 @@ jobs:
           grep -q 'test-credential-nilesoniq-20261230' /tmp/credential-check.txt
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT c.id,c.partner_id,c.environment,c.status,length(c.credential_hash) AS hash_length,(c.credential_hash='$PARTNER_TEST_TOKEN_HASH') AS hash_matches,p.status AS partner_status FROM partner_credentials c LEFT JOIN partner_accounts p ON p.id=c.partner_id WHERE c.id='test-credential-nilesoniq-20261230';"
       - name: Test live staging authentication and fail-closed rights
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
         run: |
           set -euo pipefail
           BASE='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev'
@@ -122,7 +122,7 @@ jobs:
           NODE
 
       - name: Prepare synthetic rights, schedule and temporary staging admin fixtures
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
@@ -139,7 +139,7 @@ jobs:
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "INSERT OR IGNORE INTO artists (id,user_id,name,earnings) VALUES ('test-artist-nilesoniq-20261230','test-user-nilesoniq-staging','TEST ONLY - synthetic rights holder',1234); UPDATE songs SET artist_id='test-artist-nilesoniq-20261230',plays=17,downloads=9,approved=1,review_status='approved' WHERE id='test-song-nilesoniq-20261230'; INSERT OR IGNORE INTO rights_evidence (id,song_id,artist_id,evidence_type,submitted_by,verification_status,verified_by,verified_at,notes) VALUES ('test-evidence-master-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','master_ownership','staging-test-fixture','verified','staging-test-fixture',datetime('now'),'SYNTHETIC TEST FIXTURE ONLY - NOT LEGAL EVIDENCE'),('test-evidence-composition-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','composition_ownership','staging-test-fixture','verified','staging-test-fixture',datetime('now'),'SYNTHETIC TEST FIXTURE ONLY - NOT LEGAL EVIDENCE'); INSERT OR IGNORE INTO song_rights (id,song_id,rights_category,verification_status,verified_by,verified_at,evidence_id,verification_notes) VALUES ('test-right-master-nilesoniq-20261230','test-song-nilesoniq-20261230','master','verified','staging-test-fixture',datetime('now'),'test-evidence-master-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY'),('test-right-composition-nilesoniq-20261230','test-song-nilesoniq-20261230','composition','verified','staging-test-fixture',datetime('now'),'test-evidence-composition-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY'); INSERT OR IGNORE INTO song_rightsholders (id,song_right_id,holder_type,holder_artist_id,holder_name,ownership_percentage,verification_status,evidence_id) VALUES ('test-holder-master-nilesoniq-20261230','test-right-master-nilesoniq-20261230','artist','test-artist-nilesoniq-20261230','TEST ONLY - synthetic master holder',100,'verified','test-evidence-master-nilesoniq-20261230'),('test-holder-composition-nilesoniq-20261230','test-right-composition-nilesoniq-20261230','songwriter','test-artist-nilesoniq-20261230','TEST ONLY - synthetic composition holder',100,'verified','test-evidence-composition-nilesoniq-20261230'); INSERT OR IGNORE INTO song_permissions (id,song_id,artist_id,permission_type,permission_status,master_rights_verified,composition_rights_verified,permission_version,consented_at,territory,evidence_id,evidence_notes) VALUES ('test-permission-nilesoniq-20261230','test-song-nilesoniq-20261230','test-artist-nilesoniq-20261230','ai_playback','granted',1,1,'staging-fixture-only',datetime('now'),'UG','test-evidence-master-nilesoniq-20261230','SYNTHETIC TEST FIXTURE ONLY - NOT REAL CONSENT'); INSERT OR IGNORE INTO artist_wallets (artist_id,balance) VALUES ('test-artist-nilesoniq-20261230',4321); INSERT OR IGNORE INTO partner_commercial_schedules (id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,deduction_rules_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES ('test-schedule-nilesoniq-20261230','test-partner-nilesoniq-20261230','test-agreement-nilesoniq-20261230','staging-test-v1','per_event','UGX',datetime('now','-5 minutes'),'active','{\"deduction_bps\":0}','nearest','test','staging-test-fixture',datetime('now')); INSERT OR IGNORE INTO partner_schedule_rules (id,schedule_id,use_type,event_type,rate_amount_minor,rate_basis,allocation_rule_json,effective_at) VALUES ('test-rule-nilesoniq-20261230','test-schedule-nilesoniq-20261230','ai_playback','playback_completed',100,'per_event','{\"master_share_bps\":5000,\"composition_share_bps\":5000}',datetime('now','-5 minutes')); INSERT OR IGNORE INTO auth_users (id,email) VALUES ('test-staging-admin-user-20261230','staging-test-admin@example.invalid'); INSERT OR IGNORE INTO admins (id,user_id,email,role,rank,active) VALUES ('test-staging-admin-20261230','test-staging-admin-user-20261230','staging-test-admin@example.invalid','super_admin','super_admin',1); INSERT OR REPLACE INTO auth_sessions (token,user_id,created_at,expires_at) VALUES ('$ADMIN_TOKEN','test-staging-admin-user-20261230',datetime('now'),datetime('now','+10 minutes'));"
           echo 'Synthetic-only eligible rights, schedule and temporary admin fixtures prepared in isolated staging D1.'
       - name: Test live staging usage reporting and royalty dry-run
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -182,7 +182,7 @@ jobs:
           console.log('Live staging usage reporting, idempotency, royalty dry-run and financial-isolation response checks passed.');
           NODE
       - name: Verify live staging financial isolation
-if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
@@ -194,7 +194,7 @@ if: always() && (github.event_name == 'workflow_dispatch' || github.event_name =
           cat /tmp/no-settlements.txt
           grep -q 'NO_SETTLEMENTS_OR_STATEMENTS' /tmp/no-settlements.txt
       - name: Revoke temporary staging auth fixtures
-if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
         run: |
@@ -202,7 +202,7 @@ if: always() && (github.event_name == 'workflow_dispatch' || github.event_name =
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "DELETE FROM auth_sessions WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM admins WHERE user_id='test-staging-admin-user-20261230'; DELETE FROM auth_users WHERE id='test-staging-admin-user-20261230'; UPDATE partner_credentials SET status='revoked',revoked_at=datetime('now'),revoked_by='staging-smoke-cleanup' WHERE id='test-credential-nilesoniq-20261230';"
           echo 'Temporary staging admin session and partner credential revoked; synthetic test records retained for traceability.'
       - name: Report test boundary
-        if: always()
+        if: ${{ always() }}
         run: |
           echo "These tests execute the real Worker fetch handler with isolated SQLite/D1 and mock R2 fixtures."
           echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
