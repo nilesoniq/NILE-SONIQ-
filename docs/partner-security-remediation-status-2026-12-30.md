@@ -40,7 +40,7 @@ Royalty dry-runs now create a `review_required` run plus a `dry_run_started` aud
 1. **Cloudflare edge rate limits and partner quotas are not configured by these code commits.** Apply and test Cloudflare rate-limiting rules for `/api/partner/v1/*` at the zone edge, with separate sensible thresholds for catalogue search, rights checks, playback authorization, media delivery, and usage reports. Add per-partner quota monitoring and alerts. Do not rely on D1-only counters as a substitute for edge protection.
 2. **Playback delivery policy needs partner-client compatibility testing.** The one-response token policy remains: a client must request the complete file or one byte range per issued token. A client that needs multiple range requests must obtain a fresh authorization token for each request. The staging integration suite now also verifies that a missing R2 object does not consume the token and that successful delivery is audited. Confirm compatibility with intended partner players before production.
 3. **Audit atomicity:** critical writes and their audit rows should be committed together where supported; otherwise use a durable outbox/reconciliation pattern. Current fail-visible behavior alone does not guarantee rollback of an earlier write.
-4. **Security tests:** complete and retain staging HTTP tests for credential rotation/revocation, expiry, oversized and structurally complex bodies, cross-origin admin requests, token replay/range behavior, audit-store failure, and edge rate limits. The new JSON complexity tests are being added to this run; obtain an independent penetration test before production.
+4. **Security tests:** complete and retain staging HTTP tests for credential rotation/revocation, expiry, oversized and structurally complex bodies, cross-origin admin requests, token replay/range behavior, audit-store failure, and edge rate limits. The new JSON complexity tests have passed; obtain an independent penetration test before production.
 5. **Production rights, legal agreements, pricing, partner onboarding, production D1 migration/bindings, and operational monitoring remain separate approval gates.**
 
 
@@ -54,7 +54,7 @@ Royalty dry-runs now create a `review_required` run plus a `dry_run_started` aud
 - Isolated staging Worker deployment passed: [run 52718429246](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52718429246).
 - Live staging smoke suite passed, including authenticated rights checks, synthetic usage reporting, royalty dry-run, financial-isolation checks and cleanup: [run 52718544151](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52718544151).
 
-These tests validate the staging implementation only. They are not a production penetration test or proof that a real external partner's player supports the one-range-per-token contract.
+Additional request-body validation tests now pass in GitHub Actions: [run 52719586444](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52719586444). They cover deep nesting, excessive object width and oversized individual strings within the overall 1 MiB request limit. These tests validate the staging implementation only. They are not a production penetration test or proof that a real external partner's player supports the one-range-per-token contract.
 
 ## Safety boundary
 
