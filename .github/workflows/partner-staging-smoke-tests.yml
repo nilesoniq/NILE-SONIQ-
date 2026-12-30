@@ -72,8 +72,8 @@ jobs:
           const token = 'nsp_sandbox_' + randomBytes(24).toString('hex');
           const hash = createHash('sha256').update(token).digest('hex');
           console.log('::add-mask::' + token);
-          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN=' + token + '\\n');
-          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN_HASH=' + hash + '\\n');
+          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN=' + token + '\n');
+          fs.appendFileSync(process.env.GITHUB_ENV, 'PARTNER_TEST_TOKEN_HASH=' + hash + '\n');
           NODE
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "UPDATE partner_credentials SET credential_hash='$PARTNER_TEST_TOKEN_HASH', scopes_json='[\\"catalogue:search\\",\\"rights:check\\",\\"playback:authorize\\",\\"usage:report\\"]', status='active' WHERE id='test-credential-nilesoniq-20261230';"
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT id FROM partner_credentials WHERE id='test-credential-nilesoniq-20261230' AND credential_hash='$PARTNER_TEST_TOKEN_HASH' AND status='active';" > /tmp/credential-check.txt
@@ -114,4 +114,5 @@ jobs:
         run: |
           echo "These tests execute the real Worker fetch handler with isolated SQLite/D1 and mock R2 fixtures."
           echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
-          echo "SQLite integration tests use mock R2; workflow_dispatch additionally tests live staging auth and fail-closed rights/catalogue/playback using a temporary staging-only credential."\n          echo "No production routes, catalogue, balances, settlements or payouts are changed."
+          echo "SQLite integration tests use mock R2; workflow_dispatch additionally tests live staging auth and fail-closed rights/catalogue/playback using a temporary staging-only credential."
+          echo "No production routes, catalogue, balances, settlements or payouts are changed."
