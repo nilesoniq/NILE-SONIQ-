@@ -145,6 +145,7 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
+          import { randomUUID } from 'node:crypto';
           const base='https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev';
           const headers={Authorization:'Bearer '+process.env.PARTNER_TEST_TOKEN,'Content-Type':'application/json'};
           const start=new Date(Date.now()-120000).toISOString();
@@ -190,9 +191,6 @@ jobs:
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT CASE WHEN a.earnings=1234 AND w.balance=4321 AND s.plays=17 AND s.downloads=9 THEN 'FINANCIAL_ISOLATION_OK' ELSE 'FINANCIAL_ISOLATION_FAILED' END AS result FROM artists a JOIN artist_wallets w ON w.artist_id=a.id JOIN songs s ON s.artist_id=a.id WHERE a.id='test-artist-nilesoniq-20261230';" > /tmp/financial-isolation.txt
           cat /tmp/financial-isolation.txt
           grep -q 'FINANCIAL_ISOLATION_OK' /tmp/financial-isolation.txt
-          grep -q '4321' /tmp/financial-isolation.txt
-          grep -q '17' /tmp/financial-isolation.txt
-          grep -q '9' /tmp/financial-isolation.txt
           npx wrangler d1 execute nilesoniq-partner-integration-staging --remote --command "SELECT CASE WHEN (SELECT COUNT(*) FROM partner_settlements)=0 AND (SELECT COUNT(*) FROM partner_statements)=0 AND (SELECT COUNT(*) FROM partner_royalty_adjustments)=0 THEN 'NO_SETTLEMENTS_OR_STATEMENTS' ELSE 'UNEXPECTED_FINANCIAL_ROWS' END AS result;" > /tmp/no-settlements.txt
           cat /tmp/no-settlements.txt
           grep -q 'NO_SETTLEMENTS_OR_STATEMENTS' /tmp/no-settlements.txt
@@ -211,4 +209,3 @@ jobs:
           echo "They validate token authentication, rights fail-closed behavior, protected playback, usage idempotency, and royalty dry-run."
           echo "workflow_dispatch also tests live staging usage ingestion, idempotency, super-admin royalty dry-run and synthetic financial isolation using temporary staging-only fixtures."
           echo "No production routes, catalogue, balances, settlements or payouts are changed."
-          import { randomUUID } from 'node:crypto';
