@@ -140,7 +140,6 @@ jobs:
           echo 'Synthetic-only eligible rights, schedule and temporary admin fixtures prepared in isolated staging D1.'
       - name: Test live staging usage reporting and royalty dry-run
         if: github.event_name == 'workflow_dispatch'
-        env:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
