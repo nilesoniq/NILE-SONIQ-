@@ -69,5 +69,5 @@ These commits change GitHub source and tests only. They do not deploy the produc
 - Founder/super-admin endpoints: `POST /api/partner/admin/accounts/{partner_id}/quotas` and `GET /api/partner/admin/accounts/{partner_id}/quota-status`.
 - Unit/integration tests passed for request throttling, playback authorisation, usage-event batch size, media delivery, alert creation and quota configuration/status: [run 52720376788](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52720376788).
 - The quota migration is applied only to the isolated partner staging D1 by the staging deployment workflow. No production D1 migration or production Worker deployment was performed.
-- Full staging smoke run is in progress: [run 52720373634](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52720373634).
+- Full staging smoke run passed, including authenticated rights checks, usage reporting, royalty dry-run, financial isolation and cleanup: [run 52720373634](https://github.com/nilesoniq/NILE-SONIQ-/actions/runs/52720373634).
 - Details: [Partner quota controls](partner-quota-controls-2026-12-30.md).
