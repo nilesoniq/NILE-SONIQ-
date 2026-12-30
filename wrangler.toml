@@ -5,7 +5,16 @@ main = "worker.js"
 account_id = "ba3c67de5e57e912aafb48b471f70a33"
 compatibility_date = "2026-10-05"
 workers_dev = false
-usage_model = "standard"
+
+# Workers observability: sampled to limit log volume; redact URL query values.
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+redact_query_string = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.05
 
 
 routes = [
@@ -61,6 +70,10 @@ bucket_name = "nilesoniq-media"
 name = "nile-soniq-auth-partner-staging"
 workers_dev = true
 routes = []
+
+# Do not inherit/call the production AI detector from isolated staging.
+[env.partner_staging.vars]
+NILESONIQ_AI_DETECTOR_URL = ""
 
 [[env.partner_staging.d1_databases]]
 binding = "DB"
