@@ -220,6 +220,32 @@ test("AI download authorisation delivers one protected MP3 and records the contr
   }finally{fx.sqlite.close();}
 });
 
+test("AI download authorisation denies a song when any rightsholder has not opted in", async () => {
+  const fx=makeEnvironment();
+  try{
+    fx.sqlite.prepare("DELETE FROM song_rightsholder_ai_consents WHERE song_rightsholder_id='holder-composition' AND use_type='ai_download'").run();
+    const response=await call(fx.env,"/api/partner/v1/download/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-download-denied-01",territory:"UG"}
+    });
+    assert.equal(response.status,403);
+    assert.match((await response.json()).error,/explicitly consent/);
+  }finally{fx.sqlite.close();}
+});
+
+test("revoking the partner API credential invalidates an outstanding AI download token", async () => {
+  const fx=makeEnvironment();
+  try{
+    const authResponse=await call(fx.env,"/api/partner/v1/download/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-download-revoke-01",territory:"UG"}
+    });
+    assert.equal(authResponse.status,201);
+    const auth=await authResponse.json();
+    fx.sqlite.prepare("UPDATE partner_credentials SET status='revoked' WHERE id='credential-staging-fixture'").run();
+    const delivery=await call(fx.env,new URL(auth.download_url).pathname,{token:auth.download_token});
+    assert.equal(delivery.status,403);
+  }finally{fx.sqlite.close();}
+});
+
 test("real Worker handler completes rights check, protected R2 playback, and idempotent usage reporting", async () => {
   const fx = makeEnvironment();
   try {
