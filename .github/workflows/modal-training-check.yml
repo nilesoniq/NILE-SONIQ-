@@ -36,7 +36,7 @@ jobs:
           import subprocess
 
           html = Path("index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>", html, re.I)
+          scripts = re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", html, re.I)
           target = next((block for block in scripts if "createNileSoniqAiTrainingManifest" in block), None)
           if target is None:
               print("No inline AI Training Centre script in index.html; skipping this optional check.")
