@@ -9755,10 +9755,10 @@ async function partnerApiRoute(request, env, path) {
           AND c.consent_status='granted'
           AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
           AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
-          AND (c.territory IN (session.territory, 'WORLDWIDE', '*'))
+          AND (c.territory IN (?, 'WORLDWIDE', '*'))
       ) THEN 1 ELSE 0 END) AS consented
       FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
-      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(session.song_id).first();
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(session.territory,session.song_id).first();
     const rr=rights.results||[];
     if(!agreement||!grant||!permission||!["master","composition"].every(c=>rr.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))||!holders||!holders.total||Number(holders.total)!==Number(holders.verified)||!consents||!consents.total||Number(consents.consented)!==Number(consents.total)){
       await db.prepare("UPDATE partner_playback_sessions SET status='revoked',revoked_at=datetime('now') WHERE id=? AND status='authorised'").bind(session.id).run();
