@@ -791,3 +791,67 @@ test("partner AI royalty posting requires confirmed cash, paid invoice and appro
     assert.throws(()=>fx.sqlite.prepare("DELETE FROM partner_ai_royalty_postings WHERE id='posting-post-gate'").run(),/cannot be deleted/);
   } finally { fx.sqlite.close(); }
 });
+
+
+test("AI artist finance endpoint is limited to the signed-in artist and is read-only", async () => {
+  const fx=makeEnvironment();
+  try{
+    const otherArtistId="artist-other-fixture";
+    fx.sqlite.prepare("INSERT INTO artists(id,user_id,name,earnings) VALUES(?,?,?,?)").run(otherArtistId,"other-user-fixture","Other Artist",9999);
+    fx.sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run("user-staging-fixture","artist@example.test");
+    fx.sqlite.prepare("INSERT INTO auth_sessions(token,user_id,expires_at) VALUES(?,?,?)").run(
+      "artist-session-fixture","user-staging-fixture",new Date(Date.now()+3600000).toISOString()
+    );
+    fx.sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run("other-user-fixture","other@example.test");
+    fx.sqlite.prepare("INSERT INTO partner_ai_artist_balances(artist_id,currency,available_amount_minor,lifetime_earned_minor) VALUES(?,?,?,?)").run(fx.sqlite.prepare("SELECT id FROM artists WHERE user_id=?").get("user-staging-fixture").id,"USD",2500,2500);
+    fx.sqlite.prepare("INSERT INTO partner_ai_artist_balances(artist_id,currency,available_amount_minor,lifetime_earned_minor) VALUES(?,?,?,?)").run(otherArtistId,"USD",9900,9900);
+    const before=fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_ledger").get().n;
+    const response=await call(fx.env,"/api/partner/finance/artist",{
+      headers:{Cookie:"nile_session=artist-session-fixture",Origin:"https://nilesoniq.com"}
+    });
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.equal(result.success,true);
+    assert.equal(result.balances.length,1);
+    assert.equal(result.balances[0].available_amount_minor,2500);
+    assert.equal(result.artist_id,"artist-staging-fixture");
+    assert.equal(JSON.stringify(result).includes(otherArtistId),false);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_ledger").get().n,before);
+  }finally{fx.sqlite.close();}
+});
+
+test("AI finance admin endpoint denies a non-Founder even when the account is super-admin", async () => {
+  const fx=makeEnvironment();
+  try{
+    fx.sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run("non-founder-user-fixture","admin@example.test");
+    fx.sqlite.prepare("INSERT INTO auth_sessions(token,user_id,expires_at) VALUES(?,?,?)").run(
+      "non-founder-session-fixture","non-founder-user-fixture",new Date(Date.now()+3600000).toISOString()
+    );
+    fx.sqlite.prepare("INSERT INTO admins(id,user_id,email,role,rank,active) VALUES(?,?,?,'super_admin','super_admin',1)").run(
+      "non-founder-admin-fixture","non-founder-user-fixture","admin@example.test"
+    );
+    const response=await call(fx.env,"/api/partner/finance/admin",{
+      headers:{Cookie:"nile_session=non-founder-session-fixture",Origin:"https://nilesoniq.com"}
+    });
+    assert.equal(response.status,403);
+    assert.match((await response.json()).error,/Founder access required/);
+  }finally{fx.sqlite.close();}
+});
+
+test("Founder AI finance overview is read-only and requires an exact NileSoniq origin", async () => {
+  const fx=makeEnvironment();
+  try{
+    const before=fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_finance_audit_events").get().n;
+    const denied=await call(fx.env,"/api/partner/finance/admin",{
+      headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://attacker.example"}
+    });
+    assert.equal(denied.status,403);
+    const allowed=await call(fx.env,"/api/partner/finance/admin",{
+      headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://www.nilesoniq.com"}
+    });
+    assert.equal(allowed.status,200);
+    const result=await allowed.json();
+    assert.equal(result.success,true);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_finance_audit_events").get().n,before);
+  }finally{fx.sqlite.close();}
+});
