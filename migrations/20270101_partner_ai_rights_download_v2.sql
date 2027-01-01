@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS partner_ai_download_quota_counters (
 CREATE TABLE IF NOT EXISTS partner_ai_download_sessions (
   id TEXT PRIMARY KEY NOT NULL,
   partner_id TEXT NOT NULL REFERENCES partner_accounts(id) ON DELETE RESTRICT,
+  credential_id TEXT NOT NULL REFERENCES partner_credentials(id) ON DELETE RESTRICT,
   song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE RESTRICT,
   grant_id TEXT NOT NULL REFERENCES partner_ai_download_grants(id) ON DELETE RESTRICT,
   client_request_id TEXT NOT NULL,
