@@ -10485,15 +10485,28 @@ function replaceSeoHead(html, tags) {
 // paths, so fetching "/" does not re-enter this Worker route.
 async function fetchVercelSiteShell(request, url) {
   const headers = new Headers({ "Accept": "text/html" });
-  const response = await fetch(new Request(new URL("/", url.origin), {
-    method: "GET",
-    headers,
-    redirect: "follow"
-  }));
-  if (!response.ok) {
+  // A Workers preview cannot fetch its own root: PREVIEW_MODE intentionally
+  // blocks that route. Use the public production homepage as a read-only shell
+  // while keeping all catalogue data on the isolated preview database.
+  const shellOrigin = url.hostname.endsWith(".workers.dev")
+    ? "https://www.nilesoniq.com"
+    : url.origin;
+  try {
+    const response = await fetch(new Request(new URL("/", shellOrigin), {
+      method: "GET",
+      headers,
+      redirect: "follow"
+    }));
+    if (response.ok) return response;
     console.error("Vercel site shell fetch failed:", response.status);
+  } catch (e) {
+    console.error("Vercel site shell fetch error:", e?.message || e);
   }
-  return response;
+  // Keep preview pages usable even if the external shell is unavailable.
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NileSoniq</title><style>body{margin:0;background:#090909;color:#f5f5f5;font:16px Arial,sans-serif}header,footer{padding:18px 5%;background:#111;border-bottom:1px solid #292929}header a,footer a{color:#fff;text-decoration:none;font-weight:700}main{min-height:70vh}footer{border-top:1px solid #292929;border-bottom:0;color:#aaa}</style></head><body><header><a href="https://nilesoniq.com/">NILE SONIQ</a></header><main></main><footer><a href="https://nilesoniq.com/">NileSoniq</a> · The Sound of Africa</footer></body></html>`, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
 }
 
 function notFoundHtml() {
