@@ -10323,7 +10323,7 @@ async function rightsRoute(request, env, path) {
         WHERE h.id=? AND r.song_id=? AND r.rights_category IN ('master','composition') LIMIT 1`).bind(holderId,songId).first();
       if(!holder) return error("The selected rightsholder is not recorded against this song's master or composition rights.",404);
       const evidence=await env.DB.prepare("SELECT id,evidence_type,verification_status,song_id FROM rights_evidence WHERE id=? AND verification_status='verified' AND (song_id=? OR song_id IS NULL) LIMIT 1").bind(evidenceId,songId).first();
-      if(!evidence) return error("Consent evidence must be verified and linked to this song.",409);
+      if(!evidence||!["permission_consent","artist_declaration"].includes(evidence.evidence_type)) return error("Verified rightsholder consent evidence is required.",409);
       if(String(holder.holder_artist_id||"")!==artistId && evidence.evidence_type!=="permission_consent")
         return error("A signed rightsholder consent document is required when submitting on behalf of another rightsholder.",409);
       const existing=await env.DB.prepare("SELECT id,consent_status FROM song_rightsholder_ai_consents WHERE song_rightsholder_id=? AND use_type=? AND territory=? AND consent_status IN ('pending','granted') LIMIT 1").bind(holderId,useType,String(body.territory||"WORLDWIDE").toUpperCase()).first();
@@ -10437,9 +10437,9 @@ async function rightsRoute(request, env, path) {
         playback_consented_rightsholders:Number(x.playback_consented_holders||0),
         download_consented_rightsholders:Number(x.download_consented_holders||0),
         training_consented_rightsholders:Number(x.training_consented_holders||0),
-        ai_playback_rights_ready:Number(x.rightsholder_count)>0&&Number(x.playback_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_playback_permission_count)>0,
-        ai_download_rights_ready:Number(x.rightsholder_count)>0&&Number(x.download_consented_holders)===Number(x.rightsholder_count),
-        ai_training_rights_ready:Number(x.rightsholder_count)>0&&Number(x.training_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_training_permission_count)>0,
+        ai_playback_rights_ready:x.master_status==="verified"&&Boolean(x.master_evidence_id)&&x.composition_status==="verified"&&Boolean(x.composition_evidence_id)&&Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)&&Number(x.playback_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_playback_permission_count)>0,
+        ai_download_rights_ready:x.master_status==="verified"&&Boolean(x.master_evidence_id)&&x.composition_status==="verified"&&Boolean(x.composition_evidence_id)&&Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)&&Number(x.download_consented_holders)===Number(x.rightsholder_count),
+        ai_training_rights_ready:x.master_status==="verified"&&Boolean(x.master_evidence_id)&&x.composition_status==="verified"&&Boolean(x.composition_evidence_id)&&Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)&&Number(x.training_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_training_permission_count)>0,
         ai_licensing_ready:false,
         blocker:!consentSchemaReady?"RIGHTSHOLDER_CONSENT_MIGRATION_REQUIRED":
           !(Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status))?"SONG_NOT_APPROVED":
