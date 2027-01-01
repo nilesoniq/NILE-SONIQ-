@@ -9798,7 +9798,7 @@ async function partnerApiRoute(request, env, path) {
       await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
       return error("Song audio reference is invalid",404);
     }
-    const object=await env.MEDIA_BUCKET.get(objectPath);
+    const object=await env.MEDIA_BUCKET.get("audio/"+objectPath);
     if(!object){
       await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
       await db.batch([

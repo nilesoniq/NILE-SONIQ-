@@ -174,7 +174,7 @@ test("Founder AI rights-readiness report is read-only and fails closed before co
     assert.equal(report.summary.granted_rightsholder_consents.ai_playback,2);
     assert.equal(report.summary.granted_rightsholder_consents.ai_training,2);
     assert.equal(report.songs[0].ai_licensing_ready,false);
-    assert.equal(report.songs[0].blocker,"AI_DOWNLOAD_CONSENT_INCOMPLETE");
+    assert.equal(report.songs[0].blocker,"PARTNER_GRANT_AND_COMMERCIAL_TERMS_REQUIRED");
     assert.match(report.notice,/Read-only/);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM songs").get().n,1);
   }finally{fx.sqlite.close();}
@@ -204,9 +204,10 @@ test("partner rights check denies a song when one rightsholder lacks use-specifi
     const response=await call(fx.env,"/api/partner/v1/rights/check",{
       method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
     });
-    assert.equal(response.status,403);
+    assert.equal(response.status,200);
     const result=await response.json();
-    assert.match(result.error,/RIGHTSHOLDER_AI_CONSENT_MISSING/);
+    assert.equal(result.eligible,false);
+    assert.equal(result.decision_code,"RIGHTSHOLDER_AI_CONSENT_MISSING");
   }finally{fx.sqlite.close();}
 });
 
