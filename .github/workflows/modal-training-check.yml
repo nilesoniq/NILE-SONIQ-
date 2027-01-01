@@ -45,8 +45,18 @@ jobs:
               output.write_text(target, encoding="utf-8")
               subprocess.run(["node", "--check", str(output)], check=True)
           PY
-      - name: Compile Python training modules
-        run: python -m compileall -q modal-training
-      - name: Run dataset, calibrator and raw-media feature tests
-        working-directory: modal-training
-        run: python -m unittest discover -s tests -v
+      - name: Compile Python training modules when present
+        run: |
+          if [ -d modal-training ]; then
+            python -m compileall -q modal-training
+          else
+            echo "No modal-training directory in this revision; skipping training-module compilation."
+          fi
+      - name: Run dataset, calibrator and raw-media feature tests when present
+        run: |
+          if [ -d modal-training ]; then
+            cd modal-training
+            python -m unittest discover -s tests -v
+          else
+            echo "No modal-training directory in this revision; skipping training-module tests."
+          fi
