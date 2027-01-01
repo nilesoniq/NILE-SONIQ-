@@ -11078,14 +11078,6 @@ document.addEventListener(
 
 async function downloadSong(songId){
 
-  /* Smartlink is optional: VPN filters, blockers, or popup restrictions must
-     never prevent the real NileSoniq song download from continuing. */
-  try {
-    window.open("https://araplhn.org/4/aedef5708ce34bca04e2806f8cd206ae","_blank","noopener,noreferrer");
-  } catch (smartlinkError) {
-    console.warn("Adsterra Smartlink could not be opened; continuing song download.", smartlinkError);
-  }
-
   const song = findSongById(songId);
 
   if(!song){
@@ -11093,7 +11085,31 @@ async function downloadSong(songId){
     return;
   }
 
-  await downloadSongObject(song);
+  /* Reserve a tab during the user's click, but do not load the ad yet.
+     Start the real song request first; the Smartlink is optional and must
+     never block, delay, or cancel the download. */
+  let smartlinkTab = null;
+  try {
+    smartlinkTab = window.open("about:blank","_blank");
+    if (smartlinkTab) smartlinkTab.opener = null;
+  } catch (smartlinkError) {
+    console.warn("Could not reserve the optional Smartlink tab.", smartlinkError);
+  }
+
+  /* downloadSongObject starts its audio fetch synchronously before its first
+     await. Only after that request has been initiated do we navigate the ad tab. */
+  const downloadPromise = downloadSongObject(song);
+
+  if (smartlinkTab) {
+    try {
+      smartlinkTab.location.replace("https://araplhn.org/4/aedef5708ce34bca04e2806f8cd206ae");
+    } catch (smartlinkError) {
+      console.warn("Adsterra Smartlink could not be opened; song download continues.", smartlinkError);
+      try { smartlinkTab.close(); } catch (_) {}
+    }
+  }
+
+  await downloadPromise;
 }
 
 
