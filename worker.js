@@ -1,3 +1,4 @@
+import { partnerFinanceRoute, applyPesaJetPartnerInvoiceWebhook } from "./partner-finance.js";
 
 import bcrypt from "bcryptjs";
 
@@ -7951,6 +7952,27 @@ async function paymentWebhookRoute(request, env) {
   }
 
   try {
+    const eventDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody));
+    const eventHash = [...new Uint8Array(eventDigest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    // AI invoice matching is isolated; unmatched references continue through legacy handlers.
+    const aiPartnerPayment = await applyPesaJetPartnerInvoiceWebhook(env, {
+      reference,
+      status,
+      transactionId,
+      amount: webhookPayment.amount,
+      currency: webhookPayment.currency,
+      eventHash
+    });
+    if (aiPartnerPayment.matched) {
+      console.info("NileSoniq AI partner invoice webhook processed.", {
+        status,
+        applied: Boolean(aiPartnerPayment.applied),
+        duplicate: Boolean(aiPartnerPayment.duplicate),
+        reason: aiPartnerPayment.reason || null
+      });
+      return json({ received: true, aiPartnerInvoice: true, ...aiPartnerPayment }, 200);
+    }
+
     const featureResult = await applyFeaturePaymentStatus(env, reference, status, transactionId, webhookPayment.amount, webhookPayment.currency, webhookPayment.fee);
     if (featureResult.matched) return json({received:true, featurePayment:true, applied:Boolean(featureResult.changed)});
     const paidSignupResult = (reference.startsWith("NILESONIQ-SIGNUP-") || reference.startsWith("NILESONIQ-ARTIST-REGISTRATION-"))
@@ -9338,6 +9360,59 @@ async function partnerApiRoute(request, env, path) {
     }
   };
 
+  if (path.startsWith("/api/partner/finance/")) {
+    return partnerFinanceRoute(request, env, path, {
+      db, currentUser, getAdmin, isFounderUser, isFounderAdmin, error, json,
+      readBody, enforceBodyLimit
+    });
+  }
+
+  // Read-only AI finance views. These endpoints expose only the signed-in
+  // artist's own AI ledger, or finance summaries to the Founder. They do not
+  // create receipts, confirm payments, post royalties or initiate payouts.
+  if (path === "/api/partner/finance/artist") {
+    if (method !== "GET") return error("Method not allowed",405);
+    const user = await currentUser(request,env);
+    if (!user) return error("Authentication required",401);
+    const origin = request.headers.get("Origin");
+    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Finance requests must originate from NileSoniq",403);
+    const artist = await env.DB.prepare("SELECT id FROM artists WHERE user_id=? LIMIT 1").bind(user.id).first();
+    if (!artist) return error("Artist account required",403);
+    try {
+      const [balances,ledger,methods] = await Promise.all([
+        db.prepare("SELECT currency,available_amount_minor,lifetime_earned_minor,lifetime_paid_minor,updated_at FROM partner_ai_artist_balances WHERE artist_id=? ORDER BY currency").bind(artist.id).all(),
+        db.prepare("SELECT id,currency,entry_type,source_reference,amount_minor,direction,balance_after_minor,status,created_at FROM partner_ai_artist_ledger WHERE artist_id=? ORDER BY datetime(created_at) DESC LIMIT 100").bind(artist.id).all(),
+        db.prepare("SELECT id,payout_provider,method_type,country_code,currency,masked_destination,status,verified_at,created_at FROM partner_ai_payout_methods WHERE artist_id=? ORDER BY datetime(created_at) DESC").bind(artist.id).all()
+      ]);
+      return json({success:true,artist_id:artist.id,balances:balances.results||[],transactions:ledger.results||[],payout_methods:methods.results||[]},200,{"Cache-Control":"private, no-store"});
+    } catch (e) {
+      console.error("AI artist finance read failed",e?.message||e);
+      return error("AI earnings are not available until the finance migration is installed on this environment",503);
+    }
+  }
+
+  if (path === "/api/partner/finance/admin") {
+    if (method !== "GET") return error("Method not allowed",405);
+    const user = await currentUser(request,env);
+    if (!user) return error("Authentication required",401);
+    const origin = request.headers.get("Origin");
+    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Finance requests must originate from NileSoniq",403);
+    const admin = await getAdmin(env,user);
+    if (!admin || !(isFounderUser(user)&&isFounderAdmin(admin))) return error("Founder access required",403);
+    try {
+      const [invoices,receipts,payouts,totals] = await Promise.all([
+        db.prepare("SELECT i.id,i.partner_id,p.display_name AS partner_name,i.invoice_number,i.currency,i.amount_minor,i.status,i.period_start,i.period_end,i.issued_at,i.due_at,i.paid_at FROM partner_billing_invoices i JOIN partner_accounts p ON p.id=i.partner_id ORDER BY datetime(i.created_at) DESC LIMIT 100").all(),
+        db.prepare("SELECT r.id,r.partner_id,p.display_name AS partner_name,r.invoice_id,r.payment_provider,r.provider_reference,r.provider_transaction_id,r.currency,r.amount_minor,r.status,r.verified_at,r.created_at FROM partner_payment_receipts r JOIN partner_accounts p ON p.id=r.partner_id ORDER BY datetime(r.created_at) DESC LIMIT 100").all(),
+        db.prepare("SELECT id,artist_id,payout_method_id,amount_minor,currency,status,provider_reference,provider_transaction_id,reviewed_at,paid_at,failure_reason,created_at FROM partner_ai_payout_requests ORDER BY datetime(created_at) DESC LIMIT 100").all(),
+        db.prepare("SELECT (SELECT COUNT(*) FROM partner_accounts) AS partners,(SELECT COUNT(*) FROM partner_billing_invoices) AS invoices,(SELECT COUNT(*) FROM partner_payment_receipts WHERE status='confirmed') AS confirmed_receipts,(SELECT COUNT(*) FROM partner_ai_payout_requests WHERE status IN ('pending_approval','approved','processing')) AS pending_payouts").first()
+      ]);
+      return json({success:true,summary:totals||{},invoices:invoices.results||[],receipts:receipts.results||[],payout_requests:payouts.results||[]},200,{"Cache-Control":"private, no-store"});
+    } catch (e) {
+      console.error("Founder AI finance read failed",e?.message||e);
+      return error("AI partner finance is not available until the finance migration is installed on this environment",503);
+    }
+  }
+
   if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run|quotas|quota-status)$/.test(path)) {
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
@@ -9631,7 +9706,7 @@ async function partnerApiRoute(request, env, path) {
       if (bodyTooLarge) return enforceBodyLimit();
       const label=String(b?.credential_label||"").trim(), environment=String(b?.environment||"sandbox");
       const scopes=Array.isArray(b?.scopes)?b.scopes:[];
-      const allowed=["catalogue:search","rights:check","playback:authorize","usage:report"];
+      const allowed=["catalogue:search","rights:check","playback:authorize","download:authorize","usage:report"];
       if (!label || !["sandbox","production"].includes(environment) || !scopes.length || scopes.some(x=>!allowed.includes(x))) return error("Provide a label, valid environment and supported scopes",400);
       if (environment==="production") {
         const schedule=await db.prepare("SELECT id FROM partner_commercial_schedules WHERE partner_id=? AND status='active' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) LIMIT 1").bind(partnerId).first();
@@ -9735,6 +9810,101 @@ async function partnerApiRoute(request, env, path) {
   };
   const quotaExceeded=retryAfter=>json({success:false,error:"Partner usage quota exceeded",code:"PARTNER_QUOTA_EXCEEDED",retry_after_seconds:retryAfter},429,{"Retry-After":String(retryAfter),"Cache-Control":"no-store"});
   // Media delivery uses a separate opaque, short-lived token, not a partner API key.
+  const downloadMediaMatch=path.match(/^\/api\/partner\/v1\/download\/([A-Za-z0-9-]+)$/);
+  if(downloadMediaMatch&&request.method==="GET"){
+    const mediaToken=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_download_[A-Za-z0-9]+)$/)?.[1];
+    if(!mediaToken)return error("A valid AI download authorisation token is required",401);
+    const session=await db.prepare(`SELECT s.*,p.status AS partner_status,c.status AS credential_status,a.title,a.audio_url,a.file_url,a.approved,a.review_status
+      FROM partner_ai_download_sessions s
+      JOIN partner_accounts p ON p.id=s.partner_id
+      JOIN partner_credentials c ON c.id=s.credential_id
+      JOIN songs a ON a.id=s.song_id
+      WHERE s.id=? LIMIT 1`).bind(downloadMediaMatch[1]).first();
+    const presentedHash=await sha256(mediaToken);
+    if(!session||session.partner_status!=="active"||session.credential_status!=="active"||session.status!=="authorised"||
+      !session.expires_at||Date.parse(session.expires_at)<=Date.now()||
+      !constantTimeHexEqual(presentedHash,session.media_token_hash)||
+      Number(session.approved)!==1||!["approved","published",null,""].includes(session.review_status))
+      return error("AI download authorisation is invalid, expired or revoked",403);
+    const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE id=(SELECT agreement_id FROM partner_ai_download_grants WHERE id=?) AND partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(session.grant_id,session.partner_id).first();
+    const grant=await db.prepare("SELECT id FROM partner_ai_download_grants WHERE id=? AND partner_id=? AND status='active' AND territory IN (?, 'WORLDWIDE', '*') AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=(SELECT artist_id FROM songs WHERE id=?))) LIMIT 1").bind(session.grant_id,session.partner_id,session.territory,session.song_id,session.song_id).first();
+    const rights=await db.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(session.song_id).all();
+    const rightRows=rights.results||[];
+    const holders=await db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN h.verification_status='verified' AND h.evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=? AND r.rights_category IN ('master','composition')").bind(session.song_id).first();
+    const consents=await db.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type='ai_download'
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND c.territory IN (?, 'WORLDWIDE', '*')
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(session.territory,session.song_id).first();
+    const rate=await db.prepare("SELECT r.id FROM partner_ai_download_rates r JOIN partner_commercial_schedules sc ON sc.id=r.schedule_id WHERE r.schedule_id=? AND r.status='active' AND r.price_version=? AND r.currency=? AND r.price_amount_minor=? AND datetime(r.effective_at)<=datetime('now') AND (r.expires_at IS NULL OR datetime(r.expires_at)>datetime('now')) AND sc.status='active' AND datetime(sc.effective_at)<=datetime('now') AND (sc.expires_at IS NULL OR datetime(sc.expires_at)>datetime('now'))").bind(session.schedule_id,session.price_version,session.currency,session.price_amount_minor).first();
+    if(!agreement||!grant||!rate||!["master","composition"].every(c=>rightRows.some(x=>x.rights_category===c&&x.verification_status==="verified"&&x.evidence_id))||
+      !holders||!holders.total||Number(holders.total)!==Number(holders.verified)||
+      !consents||!consents.total||Number(consents.consented)!==Number(consents.total)){
+      await db.prepare("UPDATE partner_ai_download_sessions SET status='revoked' WHERE id=? AND status='authorised'").bind(session.id).run();
+      return error("Song rights, consent, partner grant or commercial terms are no longer valid",403);
+    }
+    const policy=await db.prepare("SELECT downloads_per_day FROM partner_ai_download_quota_policies WHERE partner_id=?").bind(session.partner_id).first();
+    const limit=Number(policy?.downloads_per_day||1200),day=new Date().toISOString().slice(0,10);
+    const quota=await db.prepare("INSERT INTO partner_ai_download_quota_counters(partner_id,window_start,count,updated_at) VALUES(?,?,1,datetime('now')) ON CONFLICT(partner_id,window_start) DO UPDATE SET count=partner_ai_download_quota_counters.count+1,updated_at=datetime('now') WHERE partner_ai_download_quota_counters.count<? RETURNING count").bind(session.partner_id,day,limit).first();
+    if(!quota)return json({success:false,error:"Partner AI-download daily limit reached",code:"PARTNER_DOWNLOAD_QUOTA_EXCEEDED"},429,{"Cache-Control":"no-store"});
+    if(!env.MEDIA_BUCKET){
+      await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
+      return error("Licensed media storage is not configured",503);
+    }
+    const ref=String(session.audio_url||session.file_url||"").trim();
+    let audioUrl;try{audioUrl=new URL(ref,new URL(request.url).origin)}catch{
+      await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
+      return error("Song audio reference is invalid",404);
+    }
+    const prefix=audioUrl.pathname.startsWith("/api/storage/audio/")?"/api/storage/audio/":audioUrl.pathname.startsWith("/api/storage/public/audio/")?"/api/storage/public/audio/":null;
+    if(audioUrl.origin!==new URL(request.url).origin||!prefix){
+      await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
+      return error("Song audio is not in NileSoniq managed audio storage",404);
+    }
+    let objectPath;try{objectPath=audioUrl.pathname.slice(prefix.length).split("/").map(decodeURIComponent).join("/")}catch{objectPath=""}
+    if(!objectPath||objectPath.split("/").some(x=>!x||x==="."||x==="..")){
+      await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
+      return error("Song audio reference is invalid",404);
+    }
+    const object=await env.MEDIA_BUCKET.get("audio/"+objectPath);
+    if(!object){
+      await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
+      await db.batch([
+        db.prepare("UPDATE partner_ai_download_sessions SET status='failed' WHERE id=? AND status='authorised'").bind(session.id),
+        db.prepare("INSERT INTO partner_ai_download_usage(id,partner_id,session_id,song_id,schedule_id,event_type,territory,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,delivered_at) VALUES(?,?,?,?,?,'failed',?,?,0,?,?,?,datetime('now'))")
+          .bind(crypto.randomUUID(),session.partner_id,session.id,session.song_id,session.schedule_id,session.territory,session.currency,session.rightsholder_pool_bps,session.nilesoniq_share_bps,session.price_version)
+      ]);
+      return error("Licensed MP3 file could not be retrieved",404);
+    }
+    const deliveredAt=new Date().toISOString();
+    const saved=await db.batch([
+      db.prepare("UPDATE partner_ai_download_sessions SET status='delivered',consumed_at=? WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')").bind(deliveredAt,session.id,session.media_token_hash),
+      db.prepare("INSERT INTO partner_ai_download_usage(id,partner_id,session_id,song_id,schedule_id,event_type,territory,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,delivered_at) SELECT ?,?,?,?,?, 'delivered',?,?,?,?,?,?,? WHERE changes()=1")
+        .bind(crypto.randomUUID(),session.partner_id,session.id,session.song_id,session.schedule_id,session.territory,session.currency,session.price_amount_minor,session.rightsholder_pool_bps,session.nilesoniq_share_bps,session.price_version,deliveredAt)
+    ]);
+    if(Number(saved?.[0]?.meta?.changes||0)!==1){
+      await db.prepare("UPDATE partner_ai_download_quota_counters SET count=MAX(0,count-1) WHERE partner_id=? AND window_start=?").bind(session.partner_id,day).run();
+      return error("AI download token has already been used or expired",403);
+    }
+    const safeName=String(session.title||"nilesoniq-track").normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,100)||"nilesoniq-track";
+    const headers=new Headers({
+      "Content-Type":object.httpMetadata?.contentType||"audio/mpeg",
+      "Content-Disposition":`attachment; filename="${safeName}.mp3"`,
+      "Cache-Control":"private, no-store",
+      "X-Content-Type-Options":"nosniff",
+      "Content-Length":String(object.size||"")
+    });
+    if(!object.size)headers.delete("Content-Length");
+    return new Response(object.body,{status:200,headers});
+  }
+
   const mediaMatch=path.match(/^\/api\/partner\/v1\/playback\/([A-Za-z0-9-]+)$/);
   if(mediaMatch&&request.method==="GET"){
     const mediaToken=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_play_[A-Za-z0-9]+)$/)?.[1];
@@ -9747,8 +9917,20 @@ async function partnerApiRoute(request, env, path) {
     const permission=await env.DB.prepare("SELECT id FROM song_permissions WHERE song_id=? AND permission_type='ai_playback' AND permission_status='granted' AND master_rights_verified=1 AND composition_rights_verified=1 AND (starts_at IS NULL OR datetime(starts_at)<=datetime('now')) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (territory IS NULL OR territory='' OR territory='WORLDWIDE' OR territory=?) LIMIT 1").bind(session.song_id,session.territory).first();
     const rights=await env.DB.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(session.song_id).all();
     const holders=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN verification_status='verified' AND evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders WHERE song_right_id IN (SELECT id FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition'))").bind(session.song_id).first();
+    const consents=await env.DB.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type='ai_playback'
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND (c.territory IN (?, 'WORLDWIDE', '*'))
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(session.territory,session.song_id).first();
     const rr=rights.results||[];
-    if(!agreement||!grant||!permission||!["master","composition"].every(c=>rr.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))||!holders||!holders.total||Number(holders.total)!==Number(holders.verified)){
+    if(!agreement||!grant||!permission||!["master","composition"].every(c=>rr.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))||!holders||!holders.total||Number(holders.total)!==Number(holders.verified)||!consents||!consents.total||Number(consents.consented)!==Number(consents.total)){
       await db.prepare("UPDATE partner_playback_sessions SET status='revoked',revoked_at=datetime('now') WHERE id=? AND status='authorised'").bind(session.id).run();
       return error("Song rights are no longer eligible for licensed playback",403);
     }
@@ -9804,7 +9986,7 @@ async function partnerApiRoute(request, env, path) {
   const credential=await db.prepare("SELECT c.id,c.partner_id,c.environment,c.scopes_json,p.status AS partner_status FROM partner_credentials c JOIN partner_accounts p ON p.id=c.partner_id WHERE c.credential_hash=? AND c.status='active' AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')) LIMIT 1").bind(tokenHash).first();
   if (!credential || credential.partner_status!=="active" || credential.environment!==auth[2]) return error("Partner credential is invalid, expired or inactive",401);
   const scopes=(()=>{try{return JSON.parse(credential.scopes_json)}catch{return []}})();
-  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":path.endsWith("/playback/authorize")?"playback:authorize":path.endsWith("/usage/report")?"usage:report":null;
+  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":path.endsWith("/playback/authorize")?"playback:authorize":path.endsWith("/download/authorize")?"download:authorize":path.endsWith("/usage/report")?"usage:report":null;
   if (!scope) return error("Partner endpoint not found",404);
   if (!scopes.includes(scope)) return error("Credential lacks required scope",403);
   const quotaPolicy=await getQuotaPolicy(credential.partner_id);
@@ -9834,9 +10016,82 @@ async function partnerApiRoute(request, env, path) {
     if (!["master","composition"].every(c=>rows.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))) return {eligible:false,code:"MASTER_OR_COMPOSITION_RIGHTS_UNVERIFIED"};
     const holders=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN verification_status='verified' AND evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders WHERE song_right_id IN (SELECT id FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition'))").bind(songId).first();
     if (!holders || !holders.total || Number(holders.verified)!==Number(holders.total)) return {eligible:false,code:"RIGHTSHOLDER_EVIDENCE_INCOMPLETE"};
+    const consents=await db.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type=?
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND (c.territory IN (?, 'WORLDWIDE', '*'))
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(useType,territory,songId).first();
+    if(!consents||!consents.total||Number(consents.consented)!==Number(consents.total))
+      return {eligible:false,code:"RIGHTSHOLDER_AI_CONSENT_MISSING"};
     return {eligible:true,code:"ELIGIBLE"};
   };
 
+
+  if(path==="/api/partner/v1/download/authorize"&&method==="POST"){
+    const songId=String(body?.song_id||"").trim(),clientId=String(body?.client_request_id||"").trim().slice(0,160);
+    if(!songId||clientId.length<8)return error("song_id and client_request_id (at least 8 characters) are required",400);
+    const prior=await db.prepare("SELECT id FROM partner_ai_download_sessions WHERE partner_id=? AND client_request_id=? LIMIT 1").bind(credential.partner_id,clientId).first();
+    if(prior)return error("client_request_id has already been used; submit a new identifier",409);
+    const song=await db.prepare("SELECT id,title,artist_id,audio_url,file_url FROM songs WHERE id=? AND approved=1 AND (review_status IS NULL OR review_status IN ('approved','published')) LIMIT 1").bind(songId).first();
+    if(!song)return error("Approved song not found",404);
+    const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(credential.partner_id).first();
+    if(!agreement)return error("An executed, effective partner agreement is required",403);
+    const grant=await db.prepare(`SELECT id FROM partner_ai_download_grants WHERE partner_id=? AND status='active'
+      AND agreement_id=? AND territory IN (?, 'WORLDWIDE', '*')
+      AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now'))
+      AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=?))
+      LIMIT 1`).bind(credential.partner_id,agreement.id,territory,songId,song.artist_id).first();
+    if(!grant)return error("This song is not included in the partner's active AI-download grant",403);
+    const rights=await db.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(songId).all();
+    const rightRows=rights.results||[];
+    if(!["master","composition"].every(c=>rightRows.some(x=>x.rights_category===c&&x.verification_status==="verified"&&x.evidence_id)))
+      return error("Song master or composition rights are not verified",403);
+    const holders=await db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN h.verification_status='verified' AND h.evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=? AND r.rights_category IN ('master','composition')").bind(songId).first();
+    if(!holders||!holders.total||Number(holders.total)!==Number(holders.verified))
+      return error("Every master and composition rightsholder must be verified",403);
+    const consents=await db.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type='ai_download'
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND c.territory IN (?, 'WORLDWIDE', '*')
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(territory,songId).first();
+    if(!consents||!consents.total||Number(consents.consented)!==Number(consents.total))
+      return error("Every recorded rightsholder must explicitly consent to AI downloads",403);
+    const rate=await db.prepare(`SELECT r.id,r.schedule_id,r.currency,r.price_amount_minor,r.rightsholder_pool_bps,r.nilesoniq_share_bps,r.price_version
+      FROM partner_ai_download_rates r JOIN partner_commercial_schedules s ON s.id=r.schedule_id
+      WHERE s.partner_id=? AND s.agreement_id=? AND s.status='active'
+        AND datetime(s.effective_at)<=datetime('now') AND (s.expires_at IS NULL OR datetime(s.expires_at)>datetime('now'))
+        AND r.status='active' AND datetime(r.effective_at)<=datetime('now')
+        AND (r.expires_at IS NULL OR datetime(r.expires_at)>datetime('now'))
+      ORDER BY datetime(r.effective_at) DESC LIMIT 1`).bind(credential.partner_id,agreement.id).first();
+    if(!rate)return error("An active approved AI-download price is required before production downloads",409);
+    const sessionId=crypto.randomUUID(),token="nsp_download_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
+    const tokenHash=await sha256(token),issued=new Date(),expires=new Date(issued.getTime()+300000);
+    await db.batch([
+      db.prepare("INSERT INTO partner_ai_download_sessions (id,partner_id,credential_id,song_id,grant_id,client_request_id,territory,status,media_token_hash,schedule_id,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,issued_at,expires_at) VALUES (?,?,?,?,?,?,?,'authorised',?,?,?,?,?,?,?,?,?)")
+        .bind(sessionId,credential.partner_id,credential.id,songId,grant.id,clientId,territory,tokenHash,rate.schedule_id,rate.currency,rate.price_amount_minor,rate.rightsholder_pool_bps,rate.nilesoniq_share_bps,rate.price_version,issued.toISOString(),expires.toISOString()),
+      auditStatement(credential.partner_id,credential.id,"ai_download_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,price_version:rate.price_version,currency:rate.currency,price_amount_minor:rate.price_amount_minor})
+    ]);
+    return json({success:true,song_id:songId,session_id:sessionId,permission:"ai_download",territory,
+      download_url:new URL("/api/partner/v1/download/"+sessionId,request.url).toString(),
+      download_token:token,token_type:"Bearer",expires_at:expires.toISOString(),
+      price:{currency:rate.currency,amount_minor:rate.price_amount_minor,price_version:rate.price_version},
+      instruction:"Send download_token as the Authorization Bearer token. The token is one-use and expires in five minutes. Billing is recorded only after successful media delivery."
+    },201,{"Cache-Control":"no-store"});
+  }
 
   if(path==="/api/partner/v1/playback/authorize"&&method==="POST"){
     const songId=String(body?.song_id||"").trim(),clientId=String(body?.client_request_id||"").trim().slice(0,160);
@@ -9952,6 +10207,7 @@ async function rightsRoute(request, env, path) {
     const isArtist = Boolean(artistId);
     const admin = await getAdmin(env, user);
     const canReview = Boolean(admin && ((isFounderUser(user) && isFounderAdmin(admin)) || adminHasRank(admin, "senior_admin")));
+    const isFounder = Boolean(admin && isFounderUser(user) && isFounderAdmin(admin));
 
     if (path === "/api/rights/artist" && request.method === "GET") {
       if (!isArtist) return error("Artist account required",403);
@@ -10126,6 +10382,152 @@ async function rightsRoute(request, env, path) {
         await rightsAuditEvent(env,{songId:old.song_id,artistId,entityType:"song_permission",entityId:old.id,eventType:"song_permission_revoked_by_artist",previousStatus:old.permission_status,newStatus:"revoked",performedBy:user.id});
       }
       return json({success:true,status:"revoked"},200,{"Cache-Control":"no-store"});
+    }
+
+    if(path==="/api/rights/ai-consents"&&request.method==="POST"){
+      if(!isArtist) return error("Artist account required",403);
+      const body=await readBody(request);
+      const songId=String(body?.song_id||"").trim();
+      const holderId=String(body?.rightsholder_id||"").trim();
+      const useType=String(body?.use_type||"");
+      const evidenceId=String(body?.evidence_id||"").trim();
+      if(!songId||!holderId||!evidenceId||!["ai_playback","ai_download","ai_training"].includes(useType)||body?.consent!==true)
+        return error("Song, rightsholder, evidence, exact AI use and explicit consent are required.",422);
+      const holder=await env.DB.prepare(`SELECT h.id,h.holder_artist_id,h.song_right_id,r.song_id
+        FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+        WHERE h.id=? AND r.song_id=? AND r.rights_category IN ('master','composition') LIMIT 1`).bind(holderId,songId).first();
+      if(!holder) return error("The selected rightsholder is not recorded against this song's master or composition rights.",404);
+      const evidence=await env.DB.prepare("SELECT id,evidence_type,verification_status,song_id FROM rights_evidence WHERE id=? AND verification_status='verified' AND (song_id=? OR song_id IS NULL) LIMIT 1").bind(evidenceId,songId).first();
+      if(!evidence||!["permission_consent","artist_declaration"].includes(evidence.evidence_type)) return error("Verified rightsholder consent evidence is required.",409);
+      if(String(holder.holder_artist_id||"")!==artistId && evidence.evidence_type!=="permission_consent")
+        return error("A signed rightsholder consent document is required when submitting on behalf of another rightsholder.",409);
+      const existing=await env.DB.prepare("SELECT id,consent_status FROM song_rightsholder_ai_consents WHERE song_rightsholder_id=? AND use_type=? AND territory=? AND consent_status IN ('pending','granted') LIMIT 1").bind(holderId,useType,String(body.territory||"WORLDWIDE").toUpperCase()).first();
+      if(existing) return error("A pending or active consent already exists for this rightsholder and use.",409);
+      const startsAt=String(body.starts_at||new Date().toISOString()).slice(0,40);
+      const expiresAt=String(body.expires_at||"").trim().slice(0,40)||null;
+      if(expiresAt&&(!Number.isFinite(Date.parse(expiresAt))||Date.parse(expiresAt)<=Date.parse(startsAt))) return error("Consent expiry must be later than its start date.",422);
+      const id=crypto.randomUUID(),territory=String(body.territory||"WORLDWIDE").toUpperCase();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO song_rightsholder_ai_consents (id,song_id,song_rightsholder_id,use_type,consent_status,territory,starts_at,expires_at,evidence_id,submitted_by) VALUES (?,?,?,?,'pending',?,?,?,?,?)").bind(id,songId,holderId,useType,territory,startsAt,expiresAt,evidenceId,user.id),
+        env.DB.prepare("INSERT INTO song_ai_consent_events (id,consent_id,song_id,song_rightsholder_id,use_type,event_type,previous_status,new_status,actor_user_id,note) VALUES (?,?,?,?,?,'submitted',NULL,'pending',?,?)").bind(crypto.randomUUID(),id,songId,holderId,useType,user.id,String(body.note||"").trim().slice(0,1000)||null)
+      ]);
+      return json({success:true,consent_id:id,status:"pending",message:"Consent submitted for Founder review."},201,{"Cache-Control":"no-store"});
+    }
+
+    if(path==="/api/rights/admin/ai-consents"&&request.method==="GET"){
+      if(!isFounder) return error("Founder access required.",403);
+      const consentStatus=new URL(request.url).searchParams.get("status")||"pending";
+      if(!["pending","granted"].includes(consentStatus)) return error("Consent status filter is not supported.",400);
+      const rows=await env.DB.prepare(`SELECT c.*,s.title AS song_title,h.holder_name,h.holder_type,h.holder_artist_id,
+        r.rights_category,e.evidence_type,e.verification_status AS evidence_status
+        FROM song_rightsholder_ai_consents c
+        JOIN songs s ON s.id=c.song_id
+        JOIN song_rightsholders h ON h.id=c.song_rightsholder_id
+        JOIN song_rights r ON r.id=h.song_right_id
+        JOIN rights_evidence e ON e.id=c.evidence_id
+        WHERE c.consent_status=?
+        ORDER BY datetime(c.submitted_at) ASC LIMIT 500`).bind(consentStatus).all();
+      return json({success:true,status:consentStatus,consents:rows.results||[]},200,{"Cache-Control":"no-store"});
+    }
+
+    const aiConsentReview=path.match(/^\/api\/rights\/admin\/ai-consents\/([^/]+)\/review$/);
+    if(aiConsentReview&&request.method==="POST"){
+      if(!isFounder) return error("Founder access required.",403);
+      const body=await readBody(request),decision=String(body?.decision||"").toLowerCase();
+      if(!["grant","reject","revoke"].includes(decision)) return error("Choose grant, reject or revoke.",422);
+      const consent=await env.DB.prepare("SELECT * FROM song_rightsholder_ai_consents WHERE id=? LIMIT 1").bind(aiConsentReview[1]).first();
+      if(!consent) return error("AI consent record not found.",404);
+      if(consent.consent_status==="revoked"||consent.consent_status==="expired") return error("This consent is no longer reviewable.",409);
+      if(decision==="grant"){
+        const holder=await env.DB.prepare(`SELECT h.id,h.verification_status,h.evidence_id,r.verification_status AS right_status,r.evidence_id AS right_evidence_id
+          FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+          WHERE h.id=? AND r.song_id=? AND r.rights_category IN ('master','composition') LIMIT 1`).bind(consent.song_rightsholder_id,consent.song_id).first();
+        if(!holder||holder.verification_status!=="verified"||!holder.evidence_id||holder.right_status!=="verified"||!holder.right_evidence_id)
+          return error("The rightsholder and the relevant master/composition ownership must both be verified with evidence.",409);
+        const evidence=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' AND (song_id=? OR song_id IS NULL) LIMIT 1").bind(consent.evidence_id,consent.song_id).first();
+        if(!evidence) return error("Consent evidence is not verified.",409);
+      }
+      const next=decision==="grant"?"granted":decision==="revoke"?"revoked":"rejected";
+      const now=new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE song_rightsholder_ai_consents SET consent_status=?,reviewed_by=?,reviewed_at=?,review_note=?,revoked_at=CASE WHEN ?='revoked' THEN datetime('now') ELSE revoked_at END,updated_at=datetime('now') WHERE id=?").bind(next,admin.id,now,String(body.review_note||"").trim().slice(0,2000)||null,next,consent.id),
+        env.DB.prepare("INSERT INTO song_ai_consent_events (id,consent_id,song_id,song_rightsholder_id,use_type,event_type,previous_status,new_status,actor_user_id,note) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),consent.id,consent.song_id,consent.song_rightsholder_id,consent.use_type,next,consent.consent_status,next,user.id,String(body.review_note||"").trim().slice(0,1000)||null)
+      ]);
+      await writeAdminAudit(env,admin.id,"rights_ai_rightsholder_consent_reviewed",{consent_id:consent.id,song_id:consent.song_id,use_type:consent.use_type,decision});
+      return json({success:true,consent_id:consent.id,status:next});
+    }
+
+    if(path==="/api/rights/admin/ai-readiness"&&request.method==="GET"){
+      if(!isFounder) return error("Founder access required.",403);
+      const result=await env.DB.prepare(`
+        SELECT
+          s.id,s.title,s.artist,s.artist_id,s.approved,s.review_status,
+          (SELECT r.verification_status FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='master' LIMIT 1) AS master_status,
+          (SELECT r.evidence_id FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='master' LIMIT 1) AS master_evidence_id,
+          (SELECT r.verification_status FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='composition' LIMIT 1) AS composition_status,
+          (SELECT r.evidence_id FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='composition' LIMIT 1) AS composition_evidence_id,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition')) AS rightsholder_count,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND h.verification_status='verified' AND h.evidence_id IS NOT NULL) AS verified_rightsholder_count,
+          (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_playback' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_playback_permission_count,
+          (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_training' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_training_permission_count,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND EXISTS (SELECT 1 FROM song_rightsholder_ai_consents c JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified' WHERE c.song_rightsholder_id=h.id AND c.use_type='ai_playback' AND c.consent_status='granted' AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now')) AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')))) AS playback_consented_holders,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND EXISTS (SELECT 1 FROM song_rightsholder_ai_consents c JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified' WHERE c.song_rightsholder_id=h.id AND c.use_type='ai_download' AND c.consent_status='granted' AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now')) AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')))) AS download_consented_holders,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND EXISTS (SELECT 1 FROM song_rightsholder_ai_consents c JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified' WHERE c.song_rightsholder_id=h.id AND c.use_type='ai_training' AND c.consent_status='granted' AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now')) AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')))) AS training_consented_holders
+        FROM songs s
+        ORDER BY datetime(COALESCE(s.created_at,'1970-01-01')) DESC
+        LIMIT 500
+      `).all();
+      const songs=result.results||[];
+      let consentSchemaReady=false,consentRecordCount=0,grantedPlaybackConsents=0,grantedDownloadConsents=0,grantedTrainingConsents=0;
+      try{
+        const c=await env.DB.prepare(`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN use_type='ai_playback' AND consent_status='granted' THEN 1 ELSE 0 END) AS playback,
+          SUM(CASE WHEN use_type='ai_download' AND consent_status='granted' THEN 1 ELSE 0 END) AS downloads,
+          SUM(CASE WHEN use_type='ai_training' AND consent_status='granted' THEN 1 ELSE 0 END) AS training
+          FROM song_rightsholder_ai_consents`).first();
+        consentSchemaReady=true;consentRecordCount=Number(c?.total||0);
+        grantedPlaybackConsents=Number(c?.playback||0);
+        grantedDownloadConsents=Number(c?.downloads||0);
+        grantedTrainingConsents=Number(c?.training||0);
+      }catch(_){/* Migration has not been applied in this environment. Fail closed. */}
+      const summary={
+        songs_reviewed:songs.length,
+        approved_songs:songs.filter(x=>Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status)).length,
+        master_verified:songs.filter(x=>x.master_status==="verified"&&Boolean(x.master_evidence_id)).length,
+        composition_verified:songs.filter(x=>x.composition_status==="verified"&&Boolean(x.composition_evidence_id)).length,
+        all_recorded_rightsholders_verified:songs.filter(x=>Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)).length,
+        ai_playback_permission_records:songs.filter(x=>Number(x.ai_playback_permission_count)>0).length,
+        ai_training_permission_records:songs.filter(x=>Number(x.ai_training_permission_count)>0).length,
+        consent_schema_ready:consentSchemaReady,
+        rightsholder_consent_records:consentRecordCount,
+        granted_rightsholder_consents:{ai_playback:grantedPlaybackConsents,ai_download:grantedDownloadConsents,ai_training:grantedTrainingConsents}
+      };
+      const data=songs.map(x=>({
+        song_id:x.id,title:x.title,artist:x.artist,artist_id:x.artist_id,
+        publication_approved:Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status),
+        master_rights_verified:x.master_status==="verified"&&Boolean(x.master_evidence_id),
+        composition_rights_verified:x.composition_status==="verified"&&Boolean(x.composition_evidence_id),
+        rightsholder_count:Number(x.rightsholder_count||0),
+        verified_rightsholder_count:Number(x.verified_rightsholder_count||0),
+        ai_playback_permission:Number(x.ai_playback_permission_count||0)>0,
+        ai_training_permission:Number(x.ai_training_permission_count||0)>0,
+        playback_consented_rightsholders:Number(x.playback_consented_holders||0),
+        download_consented_rightsholders:Number(x.download_consented_holders||0),
+        training_consented_rightsholders:Number(x.training_consented_holders||0),
+        ai_playback_rights_ready:x.master_status==="verified"&&Boolean(x.master_evidence_id)&&x.composition_status==="verified"&&Boolean(x.composition_evidence_id)&&Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)&&Number(x.playback_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_playback_permission_count)>0,
+        ai_download_rights_ready:x.master_status==="verified"&&Boolean(x.master_evidence_id)&&x.composition_status==="verified"&&Boolean(x.composition_evidence_id)&&Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)&&Number(x.download_consented_holders)===Number(x.rightsholder_count),
+        ai_training_rights_ready:x.master_status==="verified"&&Boolean(x.master_evidence_id)&&x.composition_status==="verified"&&Boolean(x.composition_evidence_id)&&Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)&&Number(x.training_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_training_permission_count)>0,
+        ai_licensing_ready:false,
+        blocker:!consentSchemaReady?"RIGHTSHOLDER_CONSENT_MIGRATION_REQUIRED":
+          !(Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status))?"SONG_NOT_APPROVED":
+          !(x.master_status==="verified"&&x.master_evidence_id)?"MASTER_RIGHTS_UNVERIFIED":
+          !(x.composition_status==="verified"&&x.composition_evidence_id)?"COMPOSITION_RIGHTS_UNVERIFIED":
+          !(Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count))?"RIGHTSHOLDER_VERIFICATION_INCOMPLETE":
+          Number(x.download_consented_holders)!==Number(x.rightsholder_count)?"AI_DOWNLOAD_CONSENT_INCOMPLETE":
+          "PARTNER_GRANT_AND_COMMERCIAL_TERMS_REQUIRED"
+      }));
+      await writeAdminAudit(env,admin.id,"rights_ai_readiness_report_viewed",{song_count:data.length,consent_schema_ready:consentSchemaReady});
+      return json({success:true,summary,songs:data,limit:500,notice:"Read-only report. No song permissions or rights records were changed."},200,{"Cache-Control":"no-store"});
     }
 
     if(path==="/api/rights/admin/queue"&&request.method==="GET"){

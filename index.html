@@ -3542,6 +3542,34 @@ Manage your profile, music and earnings.
 
 <div id="dashboardContent" class="hidden">
 
+<div id="artistAiFinancePanel" class="dashboard-card" style="margin:16px 0;border:1px solid #59451f;">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div><h2 style="margin:0 0 5px;color:#ffd27a">AI Music Earnings</h2><p style="margin:0;color:#aaa;font-size:12px">Earnings from licensed AI partner use. This balance is separate from your normal NileSoniq wallet.</p></div>
+    <button class="btn btn-orange" type="button" onclick="loadArtistAiFinance()">Refresh</button>
+  </div>
+  <div id="artistAiFinanceStatus" role="status" style="margin:12px 0;color:#aaa">Loading your AI earnings…</div>
+  <div id="artistAiFinanceBalances" class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px;margin:12px 0"></div>
+  <h3 style="margin:16px 0 8px">Payout methods</h3>
+  <div id="artistAiPayoutMethods" style="color:#aaa;font-size:12px">No payout methods loaded.</div>
+  <details style="margin:12px 0"><summary style="cursor:pointer;color:#ffd27a">Add a payout method</summary>
+    <p style="font-size:12px;color:#aaa">Enter a recipient reference issued by the payout provider. Do not enter your PIN, password or full card details. New methods remain pending verification.</p>
+    <div class="field"><label for="artistAiPayoutProvider">Provider</label><select id="artistAiPayoutProvider"><option value="pesajet">PesaJet (Uganda)</option><option value="bank_transfer">Bank transfer (provider onboarding required)</option></select></div>
+    <div class="field"><label for="artistAiPayoutType">Method</label><select id="artistAiPayoutType"><option value="ug_mobile_money">Uganda mobile money</option><option value="bank_account">Bank account</option><option value="international_transfer">International transfer</option></select></div>
+    <div class="field"><label for="artistAiPayoutCountry">Country code</label><input id="artistAiPayoutCountry" value="UG" maxlength="2"></div>
+    <div class="field"><label for="artistAiPayoutCurrency">Currency</label><input id="artistAiPayoutCurrency" value="UGX" maxlength="3"></div>
+    <div class="field"><label for="artistAiPayoutRecipient">Provider recipient reference</label><input id="artistAiPayoutRecipient" autocomplete="off"></div>
+    <div class="field"><label for="artistAiPayoutMasked">Masked destination (example: ******1234)</label><input id="artistAiPayoutMasked" maxlength="100"></div>
+    <button class="btn btn-orange" type="button" onclick="submitArtistAiPayoutMethod()">Submit for verification</button>
+  </details>
+  <h3 style="margin:16px 0 8px">Request a payout</h3>
+  <div class="field"><label for="artistAiPayoutMethodSelect">Verified payout method</label><select id="artistAiPayoutMethodSelect"><option value="">Load a verified method</option></select></div>
+  <div class="field"><label for="artistAiPayoutAmount">Amount (minor currency units)</label><input id="artistAiPayoutAmount" type="number" min="1" step="1" placeholder="For UGX, enter the UGX amount"></div>
+  <button class="btn btn-orange" type="button" onclick="submitArtistAiPayoutRequest()">Request payout</button>
+  <h3 style="margin:16px 0 8px">AI earnings history</h3>
+  <div style="overflow:auto"><table style="width:100%;min-width:560px"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead><tbody id="artistAiFinanceLedger"><tr><td colspan="4">No transactions loaded.</td></tr></tbody></table></div>
+</div>
+
+
 
 
 <script>
@@ -4453,9 +4481,55 @@ Banner Ads
     <button class="btn btn-orange" type="button" onclick="saveAdminSongRights()">Save verified rights</button>
   </div>
 
+  <div id="founderAiRightsSection" class="dashboard-card hidden" style="margin-top:16px;border:1px solid #5a4520;">
+    <h2 style="color:#ffd27a">Founder AI Licensing Readiness</h2>
+    <p style="color:#aaa;font-size:13px">This report checks master rights, composition rights, every recorded rightsholder and consent for each AI use. A song is not available to a partner until its rights and that partner's commercial grant are approved.</p>
+    <button class="btn btn-orange" type="button" onclick="loadFounderAiRightsDashboard()">Refresh rights audit</button>
+    <div id="founderAiRightsSummary" style="margin:14px 0">Open the report to load the current catalogue status.</div>
+    <h3 style="margin:18px 0 8px">Pending rightsholder AI consents</h3>
+    <div id="founderAiConsentQueue" style="color:#aaa">Refresh the report to load pending consents.</div>
+    <h3 style="margin:18px 0 8px">Active AI consents</h3>
+    <div id="founderAiActiveConsents" style="color:#aaa">Refresh the report to load active consents.</div>
+    <h3 style="margin:18px 0 8px">Song-by-song licensing readiness</h3>
+    <div id="founderAiRightsSongs" style="color:#aaa">Refresh the report to load song readiness.</div>
+  </div>
+
 </div>
 
 <div id="adminFounderPanel" class="dashboard-card hidden">
+
+  <section id="founderAiFinanceSection" style="margin:20px 0;padding:16px;border:1px solid #59451f;border-radius:12px;background:#14110d">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><h2 style="margin:0 0 5px;color:#ffd27a">AI Partner Finance &amp; Settlements</h2><p style="margin:0;color:#aaa;font-size:12px">Founder-only control of AI partner invoices, confirmed receipts, artist royalties and payout evidence.</p></div>
+      <button class="btn btn-orange" type="button" onclick="loadFounderAiFinance()">Refresh finance</button>
+    </div>
+    <div id="founderAiFinanceStatus" role="status" style="margin:12px 0;color:#aaa">Open this dashboard to load finance records.</div>
+    <div id="founderAiFinanceSummary" class="analytics-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px;margin:12px 0"></div>
+    <h3 style="margin:16px 0 8px">Invoices</h3><div id="founderAiFinanceInvoices" style="overflow:auto;color:#aaa">No invoices loaded.</div>
+    <h3 style="margin:16px 0 8px">Payment receipts</h3><div id="founderAiFinanceReceipts" style="overflow:auto;color:#aaa">No receipts loaded.</div>
+    <h3 style="margin:16px 0 8px">Artist payout requests</h3><div id="founderAiFinancePayouts" style="overflow:auto;color:#aaa">No payout requests loaded.</div>
+    <details style="margin-top:18px"><summary style="cursor:pointer;color:#ffd27a">Create an AI partner invoice</summary>
+      <p style="font-size:12px;color:#aaa">An approved production royalty calculation is required. Invoice amounts are taken from that calculation, not typed manually.</p>
+      <div class="field"><label for="founderFinanceInvoicePartner">Partner account ID</label><input id="founderFinanceInvoicePartner"></div>
+      <div class="field"><label for="founderFinanceInvoiceRun">Approved production calculation run ID</label><input id="founderFinanceInvoiceRun"></div>
+      <div class="field"><label for="founderFinanceInvoiceNumber">Invoice number</label><input id="founderFinanceInvoiceNumber"></div>
+      <div class="field"><label for="founderFinanceInvoiceStart">Billing period start</label><input id="founderFinanceInvoiceStart" type="date"></div>
+      <div class="field"><label for="founderFinanceInvoiceEnd">Billing period end</label><input id="founderFinanceInvoiceEnd" type="date"></div>
+      <div class="field"><label for="founderFinanceInvoiceDue">Due date</label><input id="founderFinanceInvoiceDue" type="date"></div>
+      <button class="btn btn-orange" type="button" onclick="createFounderAiInvoice()">Create invoice</button>
+    </details>
+    <details style="margin-top:18px"><summary style="cursor:pointer;color:#ffd27a">Register a partner payment receipt</summary>
+      <p style="font-size:12px;color:#aaa">Use only after checking the real provider/bank transaction. Registration alone does not confirm payment.</p>
+      <div class="field"><label for="founderFinanceReceiptInvoice">Invoice ID</label><input id="founderFinanceReceiptInvoice"></div>
+      <div class="field"><label for="founderFinanceReceiptProvider">Provider</label><select id="founderFinanceReceiptProvider"><option value="pesajet">PesaJet</option><option value="bank_transfer">Bank transfer</option><option value="manual_reconciliation">Manual reconciliation</option></select></div>
+      <div class="field"><label for="founderFinanceReceiptReference">Provider reference</label><input id="founderFinanceReceiptReference"></div>
+      <div class="field"><label for="founderFinanceReceiptAmount">Amount (minor units)</label><input id="founderFinanceReceiptAmount" type="number" min="1" step="1"></div>
+      <div class="field"><label for="founderFinanceReceiptIdem">Unique idempotency key</label><input id="founderFinanceReceiptIdem"></div>
+      <div class="field"><label for="founderFinanceReceiptEvidence">Evidence reference</label><input id="founderFinanceReceiptEvidence"></div>
+      <button class="btn btn-orange" type="button" onclick="registerFounderAiReceipt()">Register pending receipt</button>
+    </details>
+  </section>
+
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <div><h2 style="color:#ffd27a;margin-bottom:5px">CEO / FOUNDER CONTROL CENTRE</h2>
     <p style="color:#aaa;font-size:13px;margin:0">Exclusive platform controls for the verified NileSoniq Founder / Owner account.</p></div>
@@ -6437,6 +6511,7 @@ async function updateUI(){
       await refreshArtistUploadAllowance();
       await loadMySongs();
       await loadArtistRights();
+      await loadArtistAiFinance();
       await loadMyWithdrawals();
       await updateAmountWithdrawn();
     }
@@ -6776,11 +6851,169 @@ async function saveAdminSongRights(){
   if(!confirm("Record "+category+" rights as verified? Only continue after checking the evidence and rights holder."))return;
   try{const data=await rightsApi("/api/rights/admin/songs/"+encodeURIComponent(songId)+"/rights",{method:"POST",body:JSON.stringify({rights_category:category,verification_status:"verified",evidence_id:evidenceId,verification_notes:document.getElementById("adminRightsNotes")?.value||"",holders:[{holder_type:holderType,holder_name:holderName,ownership_percentage:percentage}]})});alert("Verified "+category+" rights saved. Record: "+data.song_right_id);await loadAdminRightsQueue();}catch(e){alert(e.message);}
 }
+async function loadFounderAiRightsDashboard(){
+  if(!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1)){
+    alert("Founder authority is required for AI licensing readiness and consent decisions.");
+    return;
+  }
+  const summaryBox=document.getElementById("founderAiRightsSummary");
+  const queueBox=document.getElementById("founderAiConsentQueue");
+  const songsBox=document.getElementById("founderAiRightsSongs");
+  if(summaryBox)summaryBox.textContent="Loading live rights and consent records…";
+  if(queueBox)queueBox.textContent="Loading pending consent requests…";
+  if(songsBox)songsBox.textContent="Loading catalogue readiness…";
+  try{
+    const [report,queue,activeQueue]=await Promise.all([
+      rightsApi("/api/rights/admin/ai-readiness"),
+      rightsApi("/api/rights/admin/ai-consents?status=pending"),
+      rightsApi("/api/rights/admin/ai-consents?status=granted")
+    ]);
+    const m=report.summary||{};
+    if(summaryBox){
+      const cards=[
+        ["Songs checked",m.songs_reviewed||0],
+        ["Approved songs",m.approved_songs||0],
+        ["Master rights verified",m.master_verified||0],
+        ["Composition rights verified",m.composition_verified||0],
+        ["All recorded holders verified",m.all_recorded_rightsholders_verified||0],
+        ["Playback consents",m.granted_rightsholder_consents?.ai_playback||0],
+        ["Download consents",m.granted_rightsholder_consents?.ai_download||0],
+        ["Training consents",m.granted_rightsholder_consents?.ai_training||0]
+      ];
+      summaryBox.innerHTML='<div class="analytics-grid">'+cards.map(x=>'<div class="analytics-card"><span>'+rightsEscape(x[0])+'</span><strong>'+Number(x[1]).toLocaleString()+'</strong></div>').join("")+'</div>'+
+        '<p style="font-size:12px;color:#aaa;margin-top:10px">Rightsholder consent schema: '+(m.consent_schema_ready?"available":"migration required")+'. This report is read-only; it does not grant permissions.</p>';
+    }
+    const pending=queue.consents||[];
+    if(queueBox){
+      queueBox.innerHTML=pending.length?pending.map(c=>{
+        const id=rightsEscape(c.id),name=rightsEscape(c.holder_name||"Unknown rightsholder"),song=rightsEscape(c.song_title||c.song_id),use=rightsEscape(c.use_type),territory=rightsEscape(c.territory);
+        return '<div style="padding:12px 0;border-bottom:1px solid #333"><strong>'+song+'</strong><div style="font-size:13px;margin-top:5px">'+name+' · '+use+' · '+territory+'</div><div style="font-size:11px;color:#999;margin-top:4px">Consent ID: '+id+' · Evidence: '+rightsEscape(c.evidence_id)+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-orange" type="button" data-ai-consent-id="'+id+'" data-ai-consent-decision="grant">Approve consent</button><button class="btn" type="button" data-ai-consent-id="'+id+'" data-ai-consent-decision="reject">Reject</button></div></div>';
+      }).join(""):'<p style="color:#888">No pending AI consent requests.</p>';
+      queueBox.querySelectorAll("[data-ai-consent-id]").forEach(button=>button.addEventListener("click",()=>reviewFounderAiConsent(button.dataset.aiConsentId,button.dataset.aiConsentDecision)));
+    }
+    const activeBox=document.getElementById("founderAiActiveConsents");
+    const active=activeQueue.consents||[];
+    if(activeBox){
+      activeBox.innerHTML=active.length?active.map(c=>{
+        const id=rightsEscape(c.id),name=rightsEscape(c.holder_name||"Unknown rightsholder"),song=rightsEscape(c.song_title||c.song_id),use=rightsEscape(c.use_type),territory=rightsEscape(c.territory);
+        return '<div style="padding:12px 0;border-bottom:1px solid #333"><strong>'+song+'</strong><div style="font-size:13px;margin-top:5px">'+name+' · '+use+' · '+territory+'</div><div style="font-size:11px;color:#999;margin-top:4px">Consent ID: '+id+' · Expires: '+rightsEscape(c.expires_at||"No expiry")+'</div><button class="btn" type="button" style="margin-top:8px" data-ai-consent-id="'+id+'" data-ai-consent-decision="revoke">Revoke AI consent</button></div>';
+      }).join(""):'<p style="color:#888">No active AI consents.</p>';
+      activeBox.querySelectorAll("[data-ai-consent-id]").forEach(button=>button.addEventListener("click",()=>reviewFounderAiConsent(button.dataset.aiConsentId,button.dataset.aiConsentDecision)));
+    }
+    const songs=report.songs||[];
+    if(songsBox){
+      songsBox.innerHTML=songs.length?'<div class="table-wrap"><table><thead><tr><th>Song</th><th>Master</th><th>Composition</th><th>Rightsholders</th><th>AI playback</th><th>AI download</th><th>AI training</th><th>Current blocker</th></tr></thead><tbody>'+
+        songs.map(song=>'<tr><td><strong>'+rightsEscape(song.title||"Untitled")+'</strong><div style="font-size:11px;color:#999">'+rightsEscape(song.artist||"Unknown artist")+'</div><div style="font-size:10px;color:#777">'+rightsEscape(song.song_id)+'</div></td><td>'+(song.master_rights_verified?"Verified":"Missing")+'</td><td>'+(song.composition_rights_verified?"Verified":"Missing")+'</td><td>'+Number(song.verified_rightsholder_count||0)+' / '+Number(song.rightsholder_count||0)+'</td><td>'+(song.ai_playback_rights_ready?"Ready":"Not ready")+'</td><td>'+(song.ai_download_rights_ready?"Ready":"Not ready")+'</td><td>'+(song.ai_training_rights_ready?"Ready":"Not ready")+'</td><td style="font-size:11px">'+rightsEscape(song.blocker||"Review required")+'</td></tr>').join("")+
+        '</tbody></table></div>':'<p style="color:#888">No catalogue songs were returned.</p>';
+    }
+  }catch(e){
+    if(summaryBox)summaryBox.textContent="Could not load AI rights readiness: "+e.message;
+    if(queueBox)queueBox.textContent="Consent queue unavailable.";
+    if(songsBox)songsBox.textContent="Song readiness unavailable.";
+  }
+}
+async function reviewFounderAiConsent(id,decision){
+  if(!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1))return alert("Founder authority is required.");
+  const promptText=decision==="grant"?"Confirm that you checked the signed rightsholder consent evidence. Add a review note (optional):":decision==="revoke"?"Explain why this previously granted AI consent is being revoked:":"Why are you rejecting this AI consent request? (Optional)";
+  const note=prompt(promptText);
+  if(note===null)return;
+  try{
+    const result=await rightsApi("/api/rights/admin/ai-consents/"+encodeURIComponent(id)+"/review",{
+      method:"POST",body:JSON.stringify({decision,review_note:note})
+    });
+    alert("AI consent "+result.status+".");
+    await loadFounderAiRightsDashboard();
+    await loadAdminRightsQueue();
+  }catch(e){alert(e.message);}
+}
+
 async function reviewAdminRight(kind,id,decision){
   const note=prompt("Optional review note:")||"";
   const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
   const body=kind==="claim"?{status:decision,review_notes:note}:kind==="evidence"?{status:decision,notes:note}:{decision,review_note:note};
   try{await rightsApi(url,{method:"POST",body:JSON.stringify(body)});await loadAdminRightsQueue();alert("Rights review saved.");}
+  catch(e){alert(e.message);}
+}
+
+
+function financeEscape(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function nileFinanceRequest(path,options={}){
+  const response=await fetch(path,{method:options.method||"GET",credentials:"same-origin",headers:{"Accept":"application/json",...(options.body?{"Content-Type":"application/json"}:{}),...(options.idempotencyKey?{"Idempotency-Key":options.idempotencyKey}:{})},body:options.body?JSON.stringify(options.body):undefined,cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||data.message||("Request failed ("+response.status+")"));
+  return data;
+}
+function financeMoney(amount,currency){const code=String(currency||"UGX").toUpperCase();const n=Number(amount||0);let digits=2;try{digits=new Intl.NumberFormat(undefined,{style:"currency",currency:code}).resolvedOptions().maximumFractionDigits;}catch(e){digits=2;}const value=n/Math.pow(10,digits);try{return new Intl.NumberFormat(undefined,{style:"currency",currency:code,minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value);}catch(e){return code+" "+value.toLocaleString(undefined,{minimumFractionDigits:digits,maximumFractionDigits:digits});}}
+async function loadArtistAiFinance(){
+  const status=document.getElementById("artistAiFinanceStatus");if(!status)return;
+  status.textContent="Loading your AI earnings…";
+  try{
+    const data=await nileFinanceRequest("/api/partner/finance/artist");
+    const balances=data.balances||[],methods=data.payout_methods||[],ledger=data.transactions||[];
+    document.getElementById("artistAiFinanceBalances").innerHTML=balances.length?balances.map(b=>'<div class="analytics-card"><span>'+financeEscape(b.currency)+' available</span><strong>'+financeEscape(financeMoney(b.available_amount_minor,b.currency))+'</strong><small>Lifetime earned: '+financeEscape(financeMoney(b.lifetime_earned_minor,b.currency))+'</small></div>').join(""):'<p style="color:#aaa">No AI partner earnings have been credited yet.</p>';
+    document.getElementById("artistAiPayoutMethods").innerHTML=methods.length?methods.map(m=>'<div style="padding:9px 0;border-bottom:1px solid #333">'+financeEscape(m.payout_provider)+' · '+financeEscape(m.method_type)+' · '+financeEscape(m.masked_destination)+' · <strong>'+financeEscape(m.status)+'</strong></div>').join(""):'No payout methods registered.';
+    const select=document.getElementById("artistAiPayoutMethodSelect");select.innerHTML='<option value="">Choose a verified active method</option>'+methods.filter(m=>m.status==="active").map(m=>'<option value="'+financeEscape(m.id)+'">'+financeEscape(m.payout_provider)+' · '+financeEscape(m.masked_destination)+' · '+financeEscape(m.currency)+'</option>').join("");
+    document.getElementById("artistAiFinanceLedger").innerHTML=ledger.length?ledger.map(x=>'<tr><td>'+financeEscape(x.created_at)+'</td><td>'+financeEscape(x.entry_type)+'</td><td>'+financeEscape(financeMoney(x.amount_minor,x.currency))+'</td><td>'+financeEscape(x.status)+'</td></tr>').join(""):'<tr><td colspan="4">No AI earnings transactions yet.</td></tr>';
+    status.textContent="AI earnings loaded. Payout methods marked pending verification cannot receive payouts.";
+  }catch(e){status.textContent=e.message;}
+}
+async function submitArtistAiPayoutMethod(){
+  const value=id=>document.getElementById(id)?.value.trim()||"";
+  try{
+    const data=await nileFinanceRequest("/api/partner/finance/artist/payout-methods",{method:"POST",body:{payout_provider:value("artistAiPayoutProvider"),method_type:value("artistAiPayoutType"),country_code:value("artistAiPayoutCountry"),currency:value("artistAiPayoutCurrency"),provider_recipient_reference:value("artistAiPayoutRecipient"),masked_destination:value("artistAiPayoutMasked")}});
+    alert("Payout method submitted. Status: "+data.status+". It must be verified before payouts are enabled.");await loadArtistAiFinance();
+  }catch(e){alert(e.message);}
+}
+async function submitArtistAiPayoutRequest(){
+  const method=document.getElementById("artistAiPayoutMethodSelect")?.value,amount=Number(document.getElementById("artistAiPayoutAmount")?.value);
+  if(!method||!Number.isSafeInteger(amount)||amount<=0)return alert("Choose a verified payout method and enter a valid amount in minor units.");
+  try{const data=await nileFinanceRequest("/api/partner/finance/artist/payout-requests",{method:"POST",idempotencyKey:crypto.randomUUID(),body:{payout_method_id:method,amount_minor:amount,idempotency_key:crypto.randomUUID()}});alert("Payout request submitted: "+data.status+". Your balance is not debited until a payout is actually confirmed.");await loadArtistAiFinance();}
+  catch(e){alert(e.message);}
+}
+async function loadFounderAiFinance(){
+  const status=document.getElementById("founderAiFinanceStatus");if(!status)return;
+  status.textContent="Loading Founder finance records…";
+  try{
+    const data=await nileFinanceRequest("/api/partner/finance/admin"),summary=data.summary||{};
+    document.getElementById("founderAiFinanceSummary").innerHTML=[["Partners",summary.partners],["Invoices",summary.invoices],["Confirmed receipts",summary.confirmed_receipts],["Pending payouts",summary.pending_payouts]].map(x=>'<div class="analytics-card"><span>'+x[0]+'</span><strong>'+Number(x[1]||0).toLocaleString()+'</strong></div>').join("");
+    const table=(headers,rows)=>'<table style="width:100%;min-width:650px;border-collapse:collapse"><thead><tr>'+headers.map(h=>'<th style="text-align:left;padding:8px">'+h+'</th>').join("")+'</tr></thead><tbody>'+rows+'</tbody></table>';
+    document.getElementById("founderAiFinanceInvoices").innerHTML=table(["Invoice","Partner","Amount","Status","Actions"],(data.invoices||[]).map(i=>'<tr><td>'+financeEscape(i.invoice_number)+'<br><small>'+financeEscape(i.id)+'</small></td><td>'+financeEscape(i.partner_name)+'</td><td>'+financeEscape(financeMoney(i.amount_minor,i.currency))+'</td><td>'+financeEscape(i.status)+'</td><td><button class="btn" onclick="reconcileFounderAiInvoice(\''+financeEscape(i.id)+'\')">Reconcile</button> <button class="btn btn-orange" onclick="postFounderAiRoyalties(\''+financeEscape(i.id)+'\')">Post royalties</button></td></tr>').join("")||'<tr><td colspan="5">No invoices yet.</td></tr>');
+    document.getElementById("founderAiFinanceReceipts").innerHTML=table(["Receipt","Invoice","Amount","Status","Actions"],(data.receipts||[]).map(r=>'<tr><td>'+financeEscape(r.payment_provider)+'<br><small>'+financeEscape(r.provider_reference)+'</small></td><td>'+financeEscape(r.invoice_id)+'</td><td>'+financeEscape(financeMoney(r.amount_minor,r.currency))+'</td><td>'+financeEscape(r.status)+'</td><td>'+(r.status==="pending"?'<button class="btn btn-orange" onclick="confirmFounderAiReceipt(\''+financeEscape(r.id)+'\')">Confirm checked payment</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="5">No receipts yet.</td></tr>');
+    document.getElementById("founderAiFinancePayouts").innerHTML=table(["Artist","Amount","Status","Actions"],(data.payout_requests||[]).map(p=>'<tr><td>'+financeEscape(p.artist_id)+'</td><td>'+financeEscape(financeMoney(p.amount_minor,p.currency))+'</td><td>'+financeEscape(p.status)+'</td><td>'+(p.status==="pending_approval"?'<button class="btn" onclick="reviewFounderAiPayout(\''+financeEscape(p.id)+'\',\'approved\')">Approve</button> <button class="btn" onclick="reviewFounderAiPayout(\''+financeEscape(p.id)+'\',\'cancelled\')">Cancel</button>':p.status==="approved"?'<button class="btn btn-orange" onclick="confirmFounderAiPayout(\''+financeEscape(p.id)+'\')">Confirm completed payout</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="4">No payout requests yet.</td></tr>');
+    status.textContent="Finance records loaded. Confirm only real payments and completed payouts after checking provider evidence.";
+  }catch(e){status.textContent=e.message;}
+}
+async function createFounderAiInvoice(){
+  const v=id=>document.getElementById(id)?.value.trim()||"";
+  if(!v("founderFinanceInvoicePartner")||!v("founderFinanceInvoiceRun")||!v("founderFinanceInvoiceNumber")||!v("founderFinanceInvoiceStart")||!v("founderFinanceInvoiceEnd"))return alert("Partner, approved calculation run, invoice number and billing dates are required.");
+  if(v("founderFinanceInvoiceEnd")<=v("founderFinanceInvoiceStart"))return alert("Billing period end must be after the start date.");
+  try{
+    const data=await nileFinanceRequest("/api/partner/finance/invoices",{method:"POST",body:{partner_id:v("founderFinanceInvoicePartner"),calculation_run_id:v("founderFinanceInvoiceRun"),invoice_number:v("founderFinanceInvoiceNumber"),period_start:v("founderFinanceInvoiceStart"),period_end:v("founderFinanceInvoiceEnd"),due_at:v("founderFinanceInvoiceDue")||null}});
+    alert("Invoice created: "+data.invoice_id+" · "+financeMoney(data.amount_minor,data.currency));await loadFounderAiFinance();
+  }catch(e){alert(e.message);}
+}
+async function registerFounderAiReceipt(){
+  const v=id=>document.getElementById(id)?.value.trim()||"";
+  const amount=Number(v("founderFinanceReceiptAmount"));
+  if(!v("founderFinanceReceiptInvoice")||!Number.isSafeInteger(amount)||amount<=0||!v("founderFinanceReceiptReference")||!v("founderFinanceReceiptIdem"))return alert("Invoice, provider reference, valid amount and unique idempotency key are required.");
+  try{const data=await nileFinanceRequest("/api/partner/finance/receipts",{method:"POST",body:{invoice_id:v("founderFinanceReceiptInvoice"),payment_provider:v("founderFinanceReceiptProvider"),provider_reference:v("founderFinanceReceiptReference"),amount_minor:amount,idempotency_key:v("founderFinanceReceiptIdem"),evidence_reference:v("founderFinanceReceiptEvidence")}});alert("Receipt registered as "+data.status+". It is not yet counted as cash.");await loadFounderAiFinance();}
+  catch(e){alert(e.message);}
+}
+async function confirmFounderAiReceipt(id){
+  const tx=prompt("Enter the exact provider transaction ID after checking the real payment:");if(!tx)return;
+  const evidence=prompt("Enter the evidence/reference used to verify receipt of funds:");if(!evidence)return;
+  if(!confirm("Confirm that NileSoniq actually received this payment?"))return;
+  try{await nileFinanceRequest("/api/partner/finance/receipts/"+encodeURIComponent(id)+"/confirm",{method:"POST",body:{provider_transaction_id:tx,evidence_reference:evidence}});await loadFounderAiFinance();}
+  catch(e){alert(e.message);}
+}
+async function reconcileFounderAiInvoice(id){try{const r=await nileFinanceRequest("/api/partner/finance/invoices/"+encodeURIComponent(id)+"/reconcile",{method:"POST",body:{}});alert("Invoice status: "+r.status);await loadFounderAiFinance();}catch(e){alert(e.message);}}
+async function postFounderAiRoyalties(id){if(!confirm("Post artist AI earnings now? This is allowed only after confirmed receipts cover the full invoice."))return;try{const r=await nileFinanceRequest("/api/partner/finance/invoices/"+encodeURIComponent(id)+"/post-royalties",{method:"POST",body:{}});alert(r.duplicate?"Already posted.":"Artist royalty credits posted.");await loadFounderAiFinance();}catch(e){alert(e.message);}}
+async function reviewFounderAiPayout(id,status){if(!confirm("Set payout request to "+status+"?"))return;try{await nileFinanceRequest("/api/partner/finance/payout-requests/"+encodeURIComponent(id)+"/review",{method:"POST",body:{status}});await loadFounderAiFinance();}catch(e){alert(e.message);}}
+async function confirmFounderAiPayout(id){
+  const tx=prompt("Enter the exact payout provider transaction ID after the money has actually been sent:");if(!tx)return;
+  const evidence=prompt("Enter the payout evidence reference:");if(!evidence)return;
+  if(!confirm("Confirm this payout was completed by the provider?"))return;
+  try{await nileFinanceRequest("/api/partner/finance/payout-requests/"+encodeURIComponent(id)+"/confirm",{method:"POST",body:{provider_transaction_id:tx,evidence_reference:evidence}});await loadFounderAiFinance();}
   catch(e){alert(e.message);}
 }
 
@@ -6887,6 +7120,7 @@ async function showAdminTab(tab){
     if(founderTab)founderTab.classList.add("active");
     await loadAdminReferralDashboard();
     await Promise.all([loadFounderOverview(), loadFounderAuditLog(), loadFounderSecurityEvents(), loadFounderUploadActivity()]);
+    await loadFounderAiFinance();
     startFounderSecurityNotificationRefresh();
   }
 
@@ -6938,6 +7172,8 @@ async function showAdminTab(tab){
     if(rightsPanel)rightsPanel.classList.remove("hidden");
     if(rightsTab)rightsTab.classList.add("active");
     await loadAdminRightsQueue();
+    if(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1){document.getElementById("founderAiRightsSection")?.classList.remove("hidden");await loadFounderAiRightsDashboard();}
+    else document.getElementById("founderAiRightsSection")?.classList.add("hidden");
   }
 
   if(tab === "kyc"){

@@ -604,3 +604,4 @@ CREATE TRIGGER trg_partner_quota_alerts_no_update BEFORE UPDATE ON partner_api_q
 BEGIN SELECT RAISE(ABORT, 'partner_api_quota_alerts are append-only'); END;
 CREATE TRIGGER trg_partner_quota_alerts_no_delete BEFORE DELETE ON partner_api_quota_alerts
 BEGIN SELECT RAISE(ABORT, 'partner_api_quota_alerts are append-only'); END;
+
