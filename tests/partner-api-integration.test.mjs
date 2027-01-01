@@ -67,12 +67,21 @@ function makeEnvironment({ cleared = true } = {}) {
   sqlite.prepare("INSERT INTO partner_agreements(id,partner_id,agreement_version,agreement_type,document_reference,document_hash,signed_at,effective_at,status,signed_by_partner,accepted_by_nilesoniq) VALUES(?,?,?,'master_partner',?,?,?,?,'executed',?,?)").run(
     "partner-agreement-fixture",partnerId,"test-v1","staging://executed-agreement","a".repeat(64),past,past,"Test Partner Signatory","NileSoniq Staging Test"
   );
+  sqlite.prepare("INSERT INTO partner_commercial_schedules(id,partner_id,agreement_id,schedule_version,pricing_model,currency,effective_at,status,deduction_rules_json,rounding_rule,reporting_frequency,approved_by,approved_at) VALUES(?,?,?,?,'per_event','USD',?,'active','{}','minor_unit_half_up','monthly','staging-reviewer',datetime('now'))").run(
+    "partner-schedule-fixture",partnerId,"partner-agreement-fixture","schedule-v1",past
+  );
+  sqlite.prepare("INSERT INTO partner_ai_download_rates(id,schedule_id,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,effective_at,status,approved_by,approved_at) VALUES(?,?,'USD',100,8000,2000,'download-v1',?,'active','staging-reviewer',datetime('now'))").run(
+    "partner-download-rate-fixture","partner-schedule-fixture",past
+  );
+  sqlite.prepare("INSERT INTO partner_ai_download_grants(id,partner_id,agreement_id,scope_type,song_id,territory,starts_at,status,approved_by,approved_at) VALUES(?,?,?,'song',?,'UG',?,'active','staging-reviewer',datetime('now'))").run(
+    "partner-download-grant-fixture",partnerId,"partner-agreement-fixture",songId,past
+  );
   sqlite.prepare("INSERT INTO partner_catalogue_grants(id,partner_id,agreement_id,scope_type,song_id,use_type,territory,starts_at,status,approved_by,approved_at) VALUES(?,?,?,'song',?,'ai_playback','UG',?,'active','staging-test',?)").run(
     "partner-grant-fixture",partnerId,"partner-agreement-fixture",songId,past,past
   );
   sqlite.prepare("INSERT INTO partner_credentials(id,partner_id,credential_label,credential_hash,environment,scopes_json,status) VALUES(?,?,?,?,? ,?,'active')").run(
     credentialId,partnerId,"Integration test credential",sha(token),"sandbox",
-    JSON.stringify(["catalogue:search","rights:check","playback:authorize","usage:report"])
+    JSON.stringify(["catalogue:search","rights:check","playback:authorize","download:authorize","usage:report"])
   );
   const adminUserId="staging-super-admin";
   const adminSession="staging-super-admin-session";
@@ -111,7 +120,7 @@ function makeEnvironment({ cleared = true } = {}) {
       "permission-ai-playback",songId,artistId,now.toISOString(),past
     );
     for(const [holderId,evidenceId] of [["holder-master","evidence-master"],["holder-composition","evidence-composition"]]){
-      for(const useType of ["ai_playback","ai_training"]){
+      for(const useType of ["ai_playback","ai_download","ai_training"]){
         sqlite.prepare("INSERT INTO song_rightsholder_ai_consents(id,song_id,song_rightsholder_id,use_type,consent_status,territory,starts_at,evidence_id,submitted_by,reviewed_by,reviewed_at) VALUES(?,?,?,?,'granted','UG',?,?,?,'staging-reviewer',datetime('now'))").run(
           `consent-${holderId}-${useType}`,songId,holderId,useType,past,evidenceId,"staging-test"
         );
