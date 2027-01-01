@@ -193,6 +193,33 @@ test("partner rights check denies a song when one rightsholder lacks use-specifi
   }finally{fx.sqlite.close();}
 });
 
+test("AI download authorisation delivers one protected MP3 and records the contracted price", async () => {
+  const fx=makeEnvironment();
+  try{
+    const authResponse=await call(fx.env,"/api/partner/v1/download/authorize",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,client_request_id:"staging-download-0001",territory:"UG"}
+    });
+    assert.equal(authResponse.status,201);
+    const auth=await authResponse.json();
+    assert.equal(auth.permission,"ai_download");
+    assert.equal(auth.price.amount_minor,100);
+    assert.equal(auth.price.currency,"USD");
+    assert.ok(auth.download_token.startsWith("nsp_download_"));
+    const downloadResponse=await call(fx.env,new URL(auth.download_url).pathname,{token:auth.download_token});
+    assert.equal(downloadResponse.status,200);
+    assert.match(downloadResponse.headers.get("content-disposition"),/attachment/);
+    assert.equal(downloadResponse.headers.get("cache-control"),"private, no-store");
+    assert.deepEqual(Buffer.from(await downloadResponse.arrayBuffer()),fx.audio);
+    const usage=fx.sqlite.prepare("SELECT event_type,price_amount_minor,currency,price_version FROM partner_ai_download_usage WHERE session_id=?").get(auth.session_id);
+    assert.equal(usage.event_type,"delivered");
+    assert.equal(usage.price_amount_minor,100);
+    assert.equal(usage.currency,"USD");
+    assert.equal(usage.price_version,"download-v1");
+    const replay=await call(fx.env,new URL(auth.download_url).pathname,{token:auth.download_token});
+    assert.equal(replay.status,403);
+  }finally{fx.sqlite.close();}
+});
+
 test("real Worker handler completes rights check, protected R2 playback, and idempotent usage reporting", async () => {
   const fx = makeEnvironment();
   try {
