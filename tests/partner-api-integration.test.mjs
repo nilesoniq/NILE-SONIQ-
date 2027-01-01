@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker.js";
+import { applyPesaJetPartnerInvoiceWebhook } from "../partner-finance.js";
 
 const schema = readFileSync(new URL("./fixtures/partner-integration-schema.sql", import.meta.url), "utf8");
 const aiRightsMigration = readFileSync(new URL("../migrations/20270101_partner_ai_rights_download_v2.sql", import.meta.url), "utf8");
@@ -973,17 +974,16 @@ test("PesaJet AI invoice webhook rejects amount and currency mismatches without 
   }
 });
 
-test("ordinary PesaJet webhook references still follow the existing payment path when no AI receipt matches", async () => {
-  const fx=makeEnvironment();
+test("PesaJet AI receipt lookup safely falls through when the additive finance migration is absent", async () => {
+  const sqlite=new DatabaseSync(":memory:");
   try {
-    const response=await sendPesaJetWebhook(fx,{
-      event:"payment.completed",reference:"NILESONIQ-ORDINARY-PAYMENT-UNMATCHED",transactionId:"PESA-ORDINARY-TX-001",amount:10000,currency:"UGX"
+    const db=new D1Database(sqlite);
+    const result=await applyPesaJetPartnerInvoiceWebhook({DB:db},{
+      reference:"NILESONIQ-ORDINARY-PAYMENT-001",status:"COMPLETED",transactionId:"PESA-ORDINARY-TX-001",
+      amount:10000,currency:"UGX",eventHash:"a".repeat(64)
     });
-    assert.equal(response.status,200);
-    const result=await response.json();
-    assert.equal(result.aiPartnerInvoice,undefined);
-    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_payment_receipts WHERE status='confirmed'").get().n,0);
-  } finally { fx.sqlite.close(); }
+    assert.deepEqual(result,{matched:false});
+  } finally { sqlite.close(); }
 });
 
 test("signed PesaJet failed AI invoice payment never creates confirmed cash", async () => {
