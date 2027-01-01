@@ -9338,6 +9338,52 @@ async function partnerApiRoute(request, env, path) {
     }
   };
 
+  // Read-only AI finance views. These endpoints expose only the signed-in
+  // artist's own AI ledger, or finance summaries to the Founder. They do not
+  // create receipts, confirm payments, post royalties or initiate payouts.
+  if (path === "/api/partner/finance/artist") {
+    if (method !== "GET") return error("Method not allowed",405);
+    const user = await currentUser(request,env);
+    if (!user) return error("Authentication required",401);
+    const origin = request.headers.get("Origin");
+    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Finance requests must originate from NileSoniq",403);
+    const artist = await env.DB.prepare("SELECT id FROM artists WHERE user_id=? LIMIT 1").bind(user.id).first();
+    if (!artist) return error("Artist account required",403);
+    try {
+      const [balances,ledger,methods] = await Promise.all([
+        db.prepare("SELECT currency,available_amount_minor,lifetime_earned_minor,lifetime_paid_minor,updated_at FROM partner_ai_artist_balances WHERE artist_id=? ORDER BY currency").bind(artist.id).all(),
+        db.prepare("SELECT id,currency,entry_type,source_reference,amount_minor,direction,balance_after_minor,status,created_at FROM partner_ai_artist_ledger WHERE artist_id=? ORDER BY datetime(created_at) DESC LIMIT 100").bind(artist.id).all(),
+        db.prepare("SELECT id,payout_provider,method_type,country_code,currency,masked_destination,status,verified_at,created_at FROM partner_ai_payout_methods WHERE artist_id=? ORDER BY datetime(created_at) DESC").bind(artist.id).all()
+      ]);
+      return json({success:true,artist_id:artist.id,balances:balances.results||[],transactions:ledger.results||[],payout_methods:methods.results||[]},200,{"Cache-Control":"private, no-store"});
+    } catch (e) {
+      console.error("AI artist finance read failed",e?.message||e);
+      return error("AI earnings are not available until the finance migration is installed on this environment",503);
+    }
+  }
+
+  if (path === "/api/partner/finance/admin") {
+    if (method !== "GET") return error("Method not allowed",405);
+    const user = await currentUser(request,env);
+    if (!user) return error("Authentication required",401);
+    const origin = request.headers.get("Origin");
+    if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Finance requests must originate from NileSoniq",403);
+    const admin = await getAdmin(env,user);
+    if (!admin || !((isFounderUser(user)&&isFounderAdmin(admin)) || admin.role==="super_admin" || admin.rank==="super_admin")) return error("Founder or super-admin access required",403);
+    try {
+      const [invoices,receipts,payouts,totals] = await Promise.all([
+        db.prepare("SELECT i.id,i.partner_id,p.display_name AS partner_name,i.invoice_number,i.currency,i.amount_minor,i.status,i.period_start,i.period_end,i.issued_at,i.due_at,i.paid_at FROM partner_billing_invoices i JOIN partner_accounts p ON p.id=i.partner_id ORDER BY datetime(i.created_at) DESC LIMIT 100").all(),
+        db.prepare("SELECT r.id,r.partner_id,p.display_name AS partner_name,r.invoice_id,r.payment_provider,r.provider_reference,r.provider_transaction_id,r.currency,r.amount_minor,r.status,r.verified_at,r.created_at FROM partner_payment_receipts r JOIN partner_accounts p ON p.id=r.partner_id ORDER BY datetime(r.created_at) DESC LIMIT 100").all(),
+        db.prepare("SELECT id,artist_id,payout_method_id,amount_minor,currency,status,provider_reference,provider_transaction_id,reviewed_at,paid_at,failure_reason,created_at FROM partner_ai_payout_requests ORDER BY datetime(created_at) DESC LIMIT 100").all(),
+        db.prepare("SELECT (SELECT COUNT(*) FROM partner_accounts) AS partners,(SELECT COUNT(*) FROM partner_billing_invoices) AS invoices,(SELECT COUNT(*) FROM partner_payment_receipts WHERE status='confirmed') AS confirmed_receipts,(SELECT COUNT(*) FROM partner_ai_payout_requests WHERE status IN ('pending_approval','approved','processing')) AS pending_payouts").first()
+      ]);
+      return json({success:true,summary:totals||{},invoices:invoices.results||[],receipts:receipts.results||[],payout_requests:payouts.results||[]},200,{"Cache-Control":"private, no-store"});
+    } catch (e) {
+      console.error("Founder AI finance read failed",e?.message||e);
+      return error("AI partner finance is not available until the finance migration is installed on this environment",503);
+    }
+  }
+
   if (path === "/api/partner/admin/accounts" || /^\/api\/partner\/admin\/accounts\/[^/]+\/(approve|credentials|agreements|schedules|grants|royalties\/dry-run|quotas|quota-status)$/.test(path)) {
     const user = await currentUser(request,env);
     if (!user) return error("Authentication required",401);
