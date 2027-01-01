@@ -9631,7 +9631,7 @@ async function partnerApiRoute(request, env, path) {
       if (bodyTooLarge) return enforceBodyLimit();
       const label=String(b?.credential_label||"").trim(), environment=String(b?.environment||"sandbox");
       const scopes=Array.isArray(b?.scopes)?b.scopes:[];
-      const allowed=["catalogue:search","rights:check","playback:authorize","usage:report"];
+      const allowed=["catalogue:search","rights:check","playback:authorize","download:authorize","usage:report"];
       if (!label || !["sandbox","production"].includes(environment) || !scopes.length || scopes.some(x=>!allowed.includes(x))) return error("Provide a label, valid environment and supported scopes",400);
       if (environment==="production") {
         const schedule=await db.prepare("SELECT id FROM partner_commercial_schedules WHERE partner_id=? AND status='active' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) LIMIT 1").bind(partnerId).first();
@@ -9816,7 +9816,7 @@ async function partnerApiRoute(request, env, path) {
   const credential=await db.prepare("SELECT c.id,c.partner_id,c.environment,c.scopes_json,p.status AS partner_status FROM partner_credentials c JOIN partner_accounts p ON p.id=c.partner_id WHERE c.credential_hash=? AND c.status='active' AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')) LIMIT 1").bind(tokenHash).first();
   if (!credential || credential.partner_status!=="active" || credential.environment!==auth[2]) return error("Partner credential is invalid, expired or inactive",401);
   const scopes=(()=>{try{return JSON.parse(credential.scopes_json)}catch{return []}})();
-  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":path.endsWith("/playback/authorize")?"playback:authorize":path.endsWith("/usage/report")?"usage:report":null;
+  const scope=path.endsWith("/catalogue/search")?"catalogue:search":path.endsWith("/rights/check")?"rights:check":path.endsWith("/playback/authorize")?"playback:authorize":path.endsWith("/download/authorize")?"download:authorize":path.endsWith("/usage/report")?"usage:report":null;
   if (!scope) return error("Partner endpoint not found",404);
   if (!scopes.includes(scope)) return error("Credential lacks required scope",403);
   const quotaPolicy=await getQuotaPolicy(credential.partner_id);
