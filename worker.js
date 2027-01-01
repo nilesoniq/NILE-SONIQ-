@@ -10132,6 +10132,7 @@ async function rightsRoute(request, env, path) {
     const isArtist = Boolean(artistId);
     const admin = await getAdmin(env, user);
     const canReview = Boolean(admin && ((isFounderUser(user) && isFounderAdmin(admin)) || adminHasRank(admin, "senior_admin")));
+    const isFounder = Boolean(admin && isFounderUser(user) && isFounderAdmin(admin));
 
     if (path === "/api/rights/artist" && request.method === "GET") {
       if (!isArtist) return error("Artist account required",403);
@@ -10339,7 +10340,7 @@ async function rightsRoute(request, env, path) {
     }
 
     if(path==="/api/rights/admin/ai-consents"&&request.method==="GET"){
-      if(!canReview) return error("Senior admin access required.",403);
+      if(!isFounder) return error("Founder access required.",403);
       const rows=await env.DB.prepare(`SELECT c.*,s.title AS song_title,h.holder_name,h.holder_type,h.holder_artist_id,
         r.rights_category,e.evidence_type,e.verification_status AS evidence_status
         FROM song_rightsholder_ai_consents c
