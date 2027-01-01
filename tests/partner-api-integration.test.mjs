@@ -973,6 +973,19 @@ test("PesaJet AI invoice webhook rejects amount and currency mismatches without 
   }
 });
 
+test("ordinary PesaJet webhook references still follow the existing payment path when no AI receipt matches", async () => {
+  const fx=makeEnvironment();
+  try {
+    const response=await sendPesaJetWebhook(fx,{
+      event:"payment.completed",reference:"NILESONIQ-ORDINARY-PAYMENT-UNMATCHED",transactionId:"PESA-ORDINARY-TX-001",amount:10000,currency:"UGX"
+    });
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.equal(result.aiPartnerInvoice,undefined);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_payment_receipts WHERE status='confirmed'").get().n,0);
+  } finally { fx.sqlite.close(); }
+});
+
 test("signed PesaJet failed AI invoice payment never creates confirmed cash", async () => {
   const fx=makeEnvironment();
   try {

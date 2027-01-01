@@ -29,13 +29,23 @@ export async function applyPesaJetPartnerInvoiceWebhook(env, payment) {
   const reference = String(payment?.reference || "").trim();
   const eventHash = String(payment?.eventHash || "").trim().toLowerCase();
   if (!db || !reference) return { matched: false };
-  const receipt = await db.prepare(`
-    SELECT r.*, i.status AS invoice_status, i.amount_minor AS invoice_amount_minor
-    FROM partner_payment_receipts r
-    JOIN partner_billing_invoices i ON i.id=r.invoice_id
-    WHERE r.payment_provider='pesajet' AND r.provider_reference=?
-    LIMIT 1
-  `).bind(reference).first();
+  let receipt;
+  try {
+    receipt = await db.prepare(`
+      SELECT r.*, i.status AS invoice_status, i.amount_minor AS invoice_amount_minor
+      FROM partner_payment_receipts r
+      JOIN partner_billing_invoices i ON i.id=r.invoice_id
+      WHERE r.payment_provider='pesajet' AND r.provider_reference=?
+      LIMIT 1
+    `).bind(reference).first();
+  } catch (e) {
+    // Older environments without the additive AI-finance migration must keep
+    // processing ordinary PesaJet payments exactly as before.
+    if (/no such table.*partner_(payment_receipts|billing_invoices)/i.test(String(e?.message || e))) {
+      return { matched: false };
+    }
+    throw e;
+  }
   if (!receipt) return { matched: false };
   if (!/^[a-f0-9]{64}$/.test(eventHash)) return { matched: true, applied: false, reason: "event_hash_invalid" };
 
