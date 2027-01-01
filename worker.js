@@ -9747,8 +9747,20 @@ async function partnerApiRoute(request, env, path) {
     const permission=await env.DB.prepare("SELECT id FROM song_permissions WHERE song_id=? AND permission_type='ai_playback' AND permission_status='granted' AND master_rights_verified=1 AND composition_rights_verified=1 AND (starts_at IS NULL OR datetime(starts_at)<=datetime('now')) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (territory IS NULL OR territory='' OR territory='WORLDWIDE' OR territory=?) LIMIT 1").bind(session.song_id,session.territory).first();
     const rights=await env.DB.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(session.song_id).all();
     const holders=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN verification_status='verified' AND evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders WHERE song_right_id IN (SELECT id FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition'))").bind(session.song_id).first();
+    const consents=await env.DB.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type='ai_playback'
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND (c.territory IN (session.territory, 'WORLDWIDE', '*'))
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(session.song_id).first();
     const rr=rights.results||[];
-    if(!agreement||!grant||!permission||!["master","composition"].every(c=>rr.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))||!holders||!holders.total||Number(holders.total)!==Number(holders.verified)){
+    if(!agreement||!grant||!permission||!["master","composition"].every(c=>rr.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))||!holders||!holders.total||Number(holders.total)!==Number(holders.verified)||!consents||!consents.total||Number(consents.consented)!==Number(consents.total)){
       await db.prepare("UPDATE partner_playback_sessions SET status='revoked',revoked_at=datetime('now') WHERE id=? AND status='authorised'").bind(session.id).run();
       return error("Song rights are no longer eligible for licensed playback",403);
     }
