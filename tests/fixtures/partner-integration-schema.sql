@@ -102,6 +102,28 @@ CREATE TABLE song_rightsholders (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE song_rightsholder_ai_consents (
+  id TEXT PRIMARY KEY NOT NULL,
+  song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE RESTRICT,
+  song_rightsholder_id TEXT NOT NULL REFERENCES song_rightsholders(id) ON DELETE RESTRICT,
+  use_type TEXT NOT NULL CHECK (use_type IN ('ai_playback','ai_download','ai_training')),
+  consent_status TEXT NOT NULL DEFAULT 'pending' CHECK (consent_status IN ('pending','granted','rejected','revoked','expired')),
+  territory TEXT NOT NULL DEFAULT 'WORLDWIDE', starts_at TEXT, expires_at TEXT,
+  evidence_id TEXT NOT NULL REFERENCES rights_evidence(id) ON DELETE RESTRICT,
+  submitted_by TEXT NOT NULL, submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
+  reviewed_by TEXT, reviewed_at TEXT, review_note TEXT, revoked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE song_ai_consent_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  consent_id TEXT NOT NULL REFERENCES song_rightsholder_ai_consents(id) ON DELETE RESTRICT,
+  song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE RESTRICT,
+  song_rightsholder_id TEXT NOT NULL REFERENCES song_rightsholders(id) ON DELETE RESTRICT,
+  use_type TEXT NOT NULL CHECK (use_type IN ('ai_playback','ai_download','ai_training')),
+  event_type TEXT NOT NULL, previous_status TEXT, new_status TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE song_permissions (
   id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
   song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE RESTRICT,
