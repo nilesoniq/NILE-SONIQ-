@@ -83,14 +83,14 @@ function makeEnvironment({ cleared = true } = {}) {
     credentialId,partnerId,"Integration test credential",sha(token),"sandbox",
     JSON.stringify(["catalogue:search","rights:check","playback:authorize","download:authorize","usage:report"])
   );
-  const adminUserId="staging-super-admin";
+  const adminUserId="93ed41b3-6165-4588-92ca-c4043af17cf8";
   const adminSession="staging-super-admin-session";
-  sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run(adminUserId,"staging-admin@example.test");
+  sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run(adminUserId,"nilesoniq@gmail.com");
   sqlite.prepare("INSERT INTO auth_sessions(token,user_id,expires_at) VALUES(?,?,?)").run(
     adminSession,adminUserId,new Date(now.getTime()+60*60*1000).toISOString()
   );
   sqlite.prepare("INSERT INTO admins(id,user_id,email,role,rank,active) VALUES(?,?,?,'super_admin','super_admin',1)").run(
-    "staging-admin-record",adminUserId,"staging-admin@example.test"
+    "staging-admin-record",adminUserId,"nilesoniq@gmail.com"
   );
   sqlite.prepare("INSERT INTO artist_wallets(artist_id,balance) VALUES(?,4321)").run(artistId);
 
