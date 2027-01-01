@@ -1,3 +1,4 @@
+import { partnerFinanceRoute } from "./partner-finance.js";
 
 import bcrypt from "bcryptjs";
 
@@ -9337,6 +9338,13 @@ async function partnerApiRoute(request, env, path) {
       throw new Error("Partner audit storage unavailable; operation was not confirmed");
     }
   };
+
+  if (path.startsWith("/api/partner/finance/")) {
+    return partnerFinanceRoute(request, env, path, {
+      db, currentUser, getAdmin, isFounderUser, isFounderAdmin, error, json,
+      readBody, enforceBodyLimit
+    });
+  }
 
   // Read-only AI finance views. These endpoints expose only the signed-in
   // artist's own AI ledger, or finance summaries to the Founder. They do not

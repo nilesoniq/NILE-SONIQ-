@@ -855,3 +855,90 @@ test("Founder AI finance overview is read-only and requires an exact NileSoniq o
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_finance_audit_events").get().n,before);
   }finally{fx.sqlite.close();}
 });
+
+
+test("AI partner finance confirms cash before posting artist royalties and leaves ordinary wallet untouched", async () => {
+  const fx=makeEnvironment();
+  try {
+    const now=new Date().toISOString();
+    fx.sqlite.prepare("INSERT INTO partner_royalty_calculation_runs(id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES('run-finance-live','partner-staging-fixture','partner-schedule-fixture',? ,?,'test-v1','production','approved','[]','USD',100,0,100,?)")
+      .run("2027-01-01","2027-02-01","b".repeat(64));
+    fx.sqlite.prepare("INSERT INTO partner_royalty_allocations(id,calculation_run_id,song_id,rights_category,payee_reference,ownership_bps,pool_amount_minor,gross_allocation_minor,deductions_minor,net_allocation_minor,currency,allocation_status,rights_snapshot_reference) VALUES('allocation-finance-live','run-finance-live',?,'master','artist-staging-fixture',10000,100,100,0,100,'USD','approved','verified-rights-snapshot')")
+      .run(fx.songId);
+    const invoiceResponse=await call(fx.env,"/api/partner/finance/invoices",{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},
+      body:{partner_id:"partner-staging-fixture",calculation_run_id:"run-finance-live",invoice_number:"NSQ-TEST-CASH-001",period_start:"2027-01-01",period_end:"2027-02-01"}
+    });
+    assert.equal(invoiceResponse.status,201);
+    const invoice=await invoiceResponse.json();
+    const receiptResponse=await call(fx.env,"/api/partner/finance/receipts",{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},
+      body:{invoice_id:invoice.invoice_id,payment_provider:"pesajet",provider_reference:"PESAJET-TEST-001",amount_minor:100,idempotency_key:"idem-finance-test-001"}
+    });
+    assert.equal(receiptResponse.status,201);
+    const receipt=await receiptResponse.json();
+    const premature=await call(fx.env,`/api/partner/finance/invoices/${invoice.invoice_id}/reconcile`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
+    });
+    assert.equal((await premature.json()).status,"issued");
+    const unconfirmedPost=await call(fx.env,`/api/partner/finance/invoices/${invoice.invoice_id}/post-royalties`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
+    });
+    assert.equal(unconfirmedPost.status,409);
+    const confirmed=await call(fx.env,`/api/partner/finance/receipts/${receipt.receipt_id}/confirm`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},
+      body:{provider_transaction_id:"PESAJET-TX-001",evidence_reference:"founder-reconciled-test"}
+    });
+    assert.equal(confirmed.status,200);
+    const reconciled=await call(fx.env,`/api/partner/finance/invoices/${invoice.invoice_id}/reconcile`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
+    });
+    assert.equal((await reconciled.json()).status,"paid");
+    const posted=await call(fx.env,`/api/partner/finance/invoices/${invoice.invoice_id}/post-royalties`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
+    });
+    assert.equal(posted.status,200);
+    assert.equal(fx.sqlite.prepare("SELECT available_amount_minor FROM partner_ai_artist_balances WHERE artist_id=? AND currency='USD'").get("artist-staging-fixture").available_amount_minor,100);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_ledger WHERE entry_type='royalty_credit'").get().n,1);
+    assert.equal(fx.sqlite.prepare("SELECT balance FROM artist_wallets WHERE artist_id=?").get("artist-staging-fixture").balance,4321);
+    const duplicate=await call(fx.env,`/api/partner/finance/invoices/${invoice.invoice_id}/post-royalties`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
+    });
+    assert.equal((await duplicate.json()).duplicate,true);
+  } finally { fx.sqlite.close(); }
+});
+
+test("AI finance payout requests do not debit until Founder confirms a completed provider payout", async () => {
+  const fx=makeEnvironment();
+  try {
+    fx.sqlite.prepare("INSERT INTO auth_users(id,email) VALUES(?,?)").run("user-staging-fixture","artist@example.test");
+    fx.sqlite.prepare("INSERT INTO auth_sessions(token,user_id,expires_at) VALUES(?,?,?)").run(
+      "artist-finance-session","user-staging-fixture",new Date(Date.now()+3600000).toISOString()
+    );
+    fx.sqlite.prepare("INSERT INTO partner_ai_artist_balances(artist_id,currency,available_amount_minor,lifetime_earned_minor) VALUES(?,?,1000,1000)")
+      .run("artist-staging-fixture","UGX");
+    const methodId="artist-payout-method-fixture";
+    fx.sqlite.prepare("INSERT INTO partner_ai_payout_methods(id,artist_id,payout_provider,method_type,country_code,currency,provider_recipient_reference,masked_destination,status,verified_at) VALUES(?,?,'pesajet','ug_mobile_money','UG','UGX','provider-recipient-test','******1234','active',datetime('now'))")
+      .run(methodId,"artist-staging-fixture");
+    const request=await call(fx.env,"/api/partner/finance/artist/payout-requests",{
+      method:"POST",headers:{Cookie:"nile_session=artist-finance-session",Origin:"https://nilesoniq.com"},
+      body:{payout_method_id:methodId,amount_minor:500,idempotency_key:"artist-payout-idem-001"}
+    });
+    assert.equal(request.status,201);
+    const payout=await request.json();
+    assert.equal(fx.sqlite.prepare("SELECT available_amount_minor FROM partner_ai_artist_balances WHERE artist_id=? AND currency='UGX'").get("artist-staging-fixture").available_amount_minor,1000);
+    const approved=await call(fx.env,`/api/partner/finance/payout-requests/${payout.payout_request_id}/review`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},body:{status:"approved"}
+    });
+    assert.equal(approved.status,200);
+    const paid=await call(fx.env,`/api/partner/finance/payout-requests/${payout.payout_request_id}/confirm`,{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"},
+      body:{provider_transaction_id:"PESAJET-PAYOUT-TX-1",evidence_reference:"founder-payout-reconciliation"}
+    });
+    assert.equal(paid.status,200);
+    const balance=fx.sqlite.prepare("SELECT available_amount_minor,lifetime_paid_minor FROM partner_ai_artist_balances WHERE artist_id=? AND currency='UGX'").get("artist-staging-fixture");
+    assert.equal(balance.available_amount_minor,500);
+    assert.equal(balance.lifetime_paid_minor,500);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_ledger WHERE entry_type='payout_debit'").get().n,1);
+  } finally { fx.sqlite.close(); }
+});

@@ -32,5 +32,19 @@ It does not alter the existing consumer artist wallet, normal earnings, withdraw
 ## Provider boundary
 PesaJet remains the Uganda route and should be connected to this finance ledger through a dedicated AI-partner payment reference and verified webhook mapping, without changing ordinary PesaJet flows. The international card gateway is deliberately provider-neutral until NileSoniq confirms an approved provider and obtains production credentials. Do not claim live card collection or payout support before onboarding and sandbox tests pass.
 
-## Not yet production-ready
-This is a schema foundation, not a live settlement integration. Worker endpoints, payment webhook adapters, artist-facing AI earnings UI, Founder finance UI, isolated D1 migration validation and full end-to-end tests remain required. Do not apply this migration to production or deploy production credentials without explicit approval.
+## Development API implemented on the feature branch
+- Founder-only invoice creation from an approved production royalty calculation: `POST /api/partner/finance/invoices`.
+- Founder-only receipt registration and evidence-backed manual confirmation: `POST /api/partner/finance/receipts` and `POST /api/partner/finance/receipts/{id}/confirm`.
+- Invoice reconciliation uses confirmed receipts only: `POST /api/partner/finance/invoices/{id}/reconcile`.
+- Artist royalty posting requires a paid invoice, confirmed cash, approved allocations and an exact artist-ID payee mapping: `POST /api/partner/finance/invoices/{id}/post-royalties`.
+- Artist-only payout method submission (pending verification) and payout requests: `POST /api/partner/finance/artist/payout-methods` and `POST /api/partner/finance/artist/payout-requests`.
+- Founder payout review and evidence-backed manual payout confirmation: `POST /api/partner/finance/payout-requests/{id}/review` and `POST /api/partner/finance/payout-requests/{id}/confirm`.
+- Read-only artist and Founder views remain available at the existing GET endpoints.
+
+## Provider and rollout limitations
+- PesaJet AI-partner receipts can currently be registered and manually reconciled by the Founder against a real provider transaction and evidence reference. The ordinary PesaJet webhook and consumer payment flows are not changed. Automated signed PesaJet webhook mapping remains a separate integration task.
+- International card collection is explicitly blocked until NileSoniq approves and connects a provider. No card processor or credentials are assumed.
+- Payout requests do not send money automatically. A request stays pending until Founder review; a payout is marked paid and debited only after the Founder records a real provider transaction and evidence reference. Provider-issued recipient references are required; payout methods remain pending verification until activated.
+- External rightsholders without a verified NileSoniq artist account mapping are blocked from automatic artist credit. They must be mapped through a separately reviewed process; funds are not assigned to another artist.
+
+This is still a development-branch implementation, not a live settlement integration. Artist and Founder finance UI, automated signed provider webhooks, reversals/chargebacks, provider sandbox tests, isolated D1 migration validation and full end-to-end tests remain outstanding. Do not apply this migration to production or deploy production credentials without explicit approval.
