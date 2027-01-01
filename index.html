@@ -12730,32 +12730,36 @@ async function startPlatformDeposit(){
   showMessage("platformWalletMessage","Sending merchant funding request to PesaJet...","success");
 
   try{
-    // Use the Cloudflare Worker payment route (not a Supabase Edge Function).
-    const { data, error } = await sb.functions.invoke("pesajet-collection",{
-      body:{
+    // Call the Cloudflare Worker directly. Keep the session cookie so the
+    // Worker can authenticate the Super Admin before contacting PesaJet.
+    const response = await fetch("/api/payments/pesajet-collection",{
+      method:"POST",
+      credentials:"include",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
         phone_number:phone,
         amount:amount,
         network:network,
-        provider: network.toLowerCase(),
-        reference: `PLATFORM-DEPOSIT-${Date.now()}`,
-        description: "NileSoniq PesaJet merchant account funding"
-      }
+        provider:network.toLowerCase(),
+        reference:`PLATFORM-DEPOSIT-${Date.now()}`,
+        description:"NileSoniq PesaJet merchant account funding"
+      })
     });
 
-    console.log("PesaJet collection response:",data);
-
-    if(error){
-      let detail=error.message || "The payment backend returned an error.";
-      try{
-        if(error.context){
-          const responseBody=await error.context.json();
-          detail=responseBody?.error || responseBody?.message || detail;
-        }
-      }catch(_){}
-      throw new Error(detail);
+    let data={};
+    try{
+      data=await response.json();
+    }catch(_){
+      throw new Error(`Payment backend returned an unreadable response (HTTP ${response.status}).`);
     }
 
-    if(!data){
+    console.log("Cloudflare PesaJet collection response:",data);
+
+    if(!response.ok){
+      throw new Error(data?.error || data?.message || `Payment request failed (HTTP ${response.status}).`);
+    }
+
+    if(!data || typeof data !== "object" || Object.keys(data).length===0){
       throw new Error("The payment backend returned an empty response.");
     }
 
@@ -12847,30 +12851,35 @@ async function withdrawPlatformMoney(){
       throw new Error("Your Super Admin session has expired. Please log out and log in again.");
     }
 
-    // Use the Cloudflare Worker payment route (not a Supabase Edge Function).
-    const { data, error } = await sb.functions.invoke("pesajet-disbursement",{
-      body:{
-        phone_number: phone,
-        amount: amount,
-        provider: provider,
-        network: network,
-        reference: reference,
-        description: "NileSoniq PesaJet merchant account withdrawal"
-      }
+    // Call the Cloudflare Worker directly and include the HttpOnly session cookie.
+    const response = await fetch("/api/payments/pesajet-disbursement",{
+      method:"POST",
+      credentials:"include",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        phone_number:phone,
+        amount:amount,
+        provider:provider,
+        network:network,
+        reference:reference,
+        description:"NileSoniq PesaJet merchant account withdrawal"
+      })
     });
 
-    if(error){
-      let detail = error.message || "The payment backend returned an error.";
-      try{
-        if(error.context){
-          const responseBody = await error.context.json();
-          detail = responseBody?.error || responseBody?.message || detail;
-        }
-      }catch(_){ }
-      throw new Error(detail);
+    let data={};
+    try{
+      data=await response.json();
+    }catch(_){
+      throw new Error(`Payment backend returned an unreadable response (HTTP ${response.status}).`);
     }
 
-    if(!data){
+    console.log("Cloudflare PesaJet disbursement response:",data);
+
+    if(!response.ok){
+      throw new Error(data?.error || data?.message || `Withdrawal request failed (HTTP ${response.status}).`);
+    }
+
+    if(!data || typeof data !== "object" || Object.keys(data).length===0){
       throw new Error("The payment backend returned an empty response.");
     }
 
