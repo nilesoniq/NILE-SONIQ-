@@ -4506,6 +4506,16 @@ Banner Ads
     <h3 style="margin:16px 0 8px">Invoices</h3><div id="founderAiFinanceInvoices" style="overflow:auto;color:#aaa">No invoices loaded.</div>
     <h3 style="margin:16px 0 8px">Payment receipts</h3><div id="founderAiFinanceReceipts" style="overflow:auto;color:#aaa">No receipts loaded.</div>
     <h3 style="margin:16px 0 8px">Artist payout requests</h3><div id="founderAiFinancePayouts" style="overflow:auto;color:#aaa">No payout requests loaded.</div>
+    <details style="margin-top:18px"><summary style="cursor:pointer;color:#ffd27a">Create an AI partner invoice</summary>
+      <p style="font-size:12px;color:#aaa">An approved production royalty calculation is required. Invoice amounts are taken from that calculation, not typed manually.</p>
+      <div class="field"><label for="founderFinanceInvoicePartner">Partner account ID</label><input id="founderFinanceInvoicePartner"></div>
+      <div class="field"><label for="founderFinanceInvoiceRun">Approved production calculation run ID</label><input id="founderFinanceInvoiceRun"></div>
+      <div class="field"><label for="founderFinanceInvoiceNumber">Invoice number</label><input id="founderFinanceInvoiceNumber"></div>
+      <div class="field"><label for="founderFinanceInvoiceStart">Billing period start</label><input id="founderFinanceInvoiceStart" type="date"></div>
+      <div class="field"><label for="founderFinanceInvoiceEnd">Billing period end</label><input id="founderFinanceInvoiceEnd" type="date"></div>
+      <div class="field"><label for="founderFinanceInvoiceDue">Due date</label><input id="founderFinanceInvoiceDue" type="date"></div>
+      <button class="btn btn-orange" type="button" onclick="createFounderAiInvoice()">Create invoice</button>
+    </details>
     <details style="margin-top:18px"><summary style="cursor:pointer;color:#ffd27a">Register a partner payment receipt</summary>
       <p style="font-size:12px;color:#aaa">Use only after checking the real provider/bank transaction. Registration alone does not confirm payment.</p>
       <div class="field"><label for="founderFinanceReceiptInvoice">Invoice ID</label><input id="founderFinanceReceiptInvoice"></div>
@@ -6959,6 +6969,15 @@ async function loadFounderAiFinance(){
     document.getElementById("founderAiFinancePayouts").innerHTML=table(["Artist","Amount","Status","Actions"],(data.payout_requests||[]).map(p=>'<tr><td>'+financeEscape(p.artist_id)+'</td><td>'+financeEscape(financeMoney(p.amount_minor,p.currency))+'</td><td>'+financeEscape(p.status)+'</td><td>'+(p.status==="pending_approval"?'<button class="btn" onclick="reviewFounderAiPayout(\''+financeEscape(p.id)+'\',\'approved\')">Approve</button> <button class="btn" onclick="reviewFounderAiPayout(\''+financeEscape(p.id)+'\',\'cancelled\')">Cancel</button>':p.status==="approved"?'<button class="btn btn-orange" onclick="confirmFounderAiPayout(\''+financeEscape(p.id)+'\')">Confirm completed payout</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="4">No payout requests yet.</td></tr>');
     status.textContent="Finance records loaded. Confirm only real payments and completed payouts after checking provider evidence.";
   }catch(e){status.textContent=e.message;}
+}
+async function createFounderAiInvoice(){
+  const v=id=>document.getElementById(id)?.value.trim()||"";
+  if(!v("founderFinanceInvoicePartner")||!v("founderFinanceInvoiceRun")||!v("founderFinanceInvoiceNumber")||!v("founderFinanceInvoiceStart")||!v("founderFinanceInvoiceEnd"))return alert("Partner, approved calculation run, invoice number and billing dates are required.");
+  if(v("founderFinanceInvoiceEnd")<=v("founderFinanceInvoiceStart"))return alert("Billing period end must be after the start date.");
+  try{
+    const data=await nileFinanceRequest("/api/partner/finance/invoices",{method:"POST",body:{partner_id:v("founderFinanceInvoicePartner"),calculation_run_id:v("founderFinanceInvoiceRun"),invoice_number:v("founderFinanceInvoiceNumber"),period_start:v("founderFinanceInvoiceStart"),period_end:v("founderFinanceInvoiceEnd"),due_at:v("founderFinanceInvoiceDue")||null}});
+    alert("Invoice created: "+data.invoice_id+" · "+financeMoney(data.amount_minor,data.currency));await loadFounderAiFinance();
+  }catch(e){alert(e.message);}
 }
 async function registerFounderAiReceipt(){
   const v=id=>document.getElementById(id)?.value.trim()||"";
