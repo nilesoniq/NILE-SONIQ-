@@ -106,3 +106,29 @@ redact_query_string = true
 [observability.traces]
 enabled = true
 head_sampling_rate = 0.05
+
+
+# Dedicated PR preview Worker. It uses only the isolated preview D1 and R2.
+# PREVIEW_MODE activates a strict public GET-only allowlist in worker.js.
+[env.preview]
+name = "nile-soniq-pr-preview"
+workers_dev = true
+routes = []
+
+[env.preview.vars]
+PREVIEW_MODE = "true"
+NILESONIQ_AI_DETECTOR_URL = ""
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "nilesoniq-pr-preview"
+database_id = "852c360d-f886-473c-ae77-2c1baa7b7413"
+
+[[env.preview.d1_databases]]
+binding = "PARTNER_DB"
+database_name = "nilesoniq-pr-preview"
+database_id = "852c360d-f886-473c-ae77-2c1baa7b7413"
+
+[[env.preview.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "nilesoniq-pr-preview-media"
