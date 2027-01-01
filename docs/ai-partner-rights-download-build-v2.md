@@ -58,13 +58,18 @@ The migration is deliberately separate from the earlier partner-platform migrati
 - Founder grant/reject/revoke endpoint: `POST /api/rights/admin/ai-consents/{consent_id}/review`.
 - Partner rights checks now require current consent from every recorded master/composition rightsholder for the exact requested use.
 - Protected playback delivery rechecks those consents immediately before serving media.
-- Integration tests include a fail-closed case where one rightsholder has not consented.
+- New `download:authorize` partner scope and `POST /api/partner/v1/download/authorize` endpoint.
+- Download authorisation requires an active partner agreement, an explicit AI-download catalogue grant, verified master/composition rights, verified rightsholders, consent from every recorded rightsholder and an active versioned price.
+- Download delivery uses a separate five-minute one-use token, private R2 media, attachment response headers and a daily partner download limit.
+- The download usage ledger snapshots currency, price, price version and royalty-pool shares only after successful delivery; ordinary artist earnings and consumer download ledgers are untouched.
+- Download delivery checks partner and credential status again, so credential revocation invalidates outstanding download tokens.
+- Integration tests include missing playback/download consent, successful MP3 delivery, price snapshot and replay/credential-revocation protection.
 
 These changes are branch-only. The new migration has not been applied to production. Until it is applied to an isolated test database and the code is deployed together, the production partner rights routes must not be treated as having this new consent workflow.
 
 ## Still to complete in this development batch
 - Founder dashboard UI for rights readiness and consent review.
-- Partner AI-download authorisation and protected R2 delivery.
-- Download-scope authentication, quota enforcement, idempotency and one-use token tests.
-- Commercial schedule/rate integration and immutable billing ledger tests.
+- Founder dashboard UI for rights readiness, consent review, partner download quotas and usage/balance reporting.
+- End-to-end CI execution and migration validation on an isolated D1 database.
+- Full commercial settlement integration; the current download ledger records billable usage but does not collect money or settle artist royalties.
 - End-to-end test run and review of migration against a fresh D1 clone.
