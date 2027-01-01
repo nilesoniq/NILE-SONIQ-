@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../worker.js";
 
 const schema = readFileSync(new URL("./fixtures/partner-integration-schema.sql", import.meta.url), "utf8");
+const aiRightsMigration = readFileSync(new URL("../migrations/20270101_partner_ai_rights_download_v2.sql", import.meta.url), "utf8");
 
 class D1Statement {
   constructor(database, sql) { this.database = database; this.sql = sql; this.params = []; }
@@ -45,6 +46,7 @@ function makeEnvironment({ cleared = true } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys=ON");
   sqlite.exec(schema);
+  sqlite.exec(aiRightsMigration);
   const db = new D1Database(sqlite);
   const now = new Date();
   const past = new Date(now.getTime() - 60_000).toISOString();
