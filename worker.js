@@ -9369,7 +9369,7 @@ async function partnerApiRoute(request, env, path) {
     const origin = request.headers.get("Origin");
     if (origin !== "https://nilesoniq.com" && origin !== "https://www.nilesoniq.com") return error("Finance requests must originate from NileSoniq",403);
     const admin = await getAdmin(env,user);
-    if (!admin || !((isFounderUser(user)&&isFounderAdmin(admin)) || admin.role==="super_admin" || admin.rank==="super_admin")) return error("Founder or super-admin access required",403);
+    if (!admin || !(isFounderUser(user)&&isFounderAdmin(admin))) return error("Founder access required",403);
     try {
       const [invoices,receipts,payouts,totals] = await Promise.all([
         db.prepare("SELECT i.id,i.partner_id,p.display_name AS partner_name,i.invoice_number,i.currency,i.amount_minor,i.status,i.period_start,i.period_end,i.issued_at,i.due_at,i.paid_at FROM partner_billing_invoices i JOIN partner_accounts p ON p.id=i.partner_id ORDER BY datetime(i.created_at) DESC LIMIT 100").all(),
