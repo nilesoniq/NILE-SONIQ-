@@ -7954,6 +7954,7 @@ async function paymentWebhookRoute(request, env) {
   try {
     const eventDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody));
     const eventHash = [...new Uint8Array(eventDigest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    // AI invoice matching is isolated; unmatched references continue through legacy handlers.
     const aiPartnerPayment = await applyPesaJetPartnerInvoiceWebhook(env, {
       reference,
       status,
