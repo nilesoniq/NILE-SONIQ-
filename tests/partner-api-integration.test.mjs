@@ -141,6 +141,27 @@ async function call(env, path, { method = "GET", body, token, headers = {} } = {
   return worker.fetch(request,env,{waitUntil(){}});
 }
 
+test("Founder AI rights-readiness report is read-only and fails closed before consent migration", async () => {
+  const fx=makeEnvironment();
+  try{
+    const response=await call(fx.env,"/api/rights/admin/ai-readiness",{
+      headers:{Cookie:`nile_session=${fx.adminSession}`}
+    });
+    assert.equal(response.status,200);
+    const report=await response.json();
+    assert.equal(report.success,true);
+    assert.equal(report.summary.songs_reviewed,1);
+    assert.equal(report.summary.master_verified,1);
+    assert.equal(report.summary.composition_verified,1);
+    assert.equal(report.summary.all_recorded_rightsholders_verified,1);
+    assert.equal(report.summary.consent_schema_ready,false);
+    assert.equal(report.songs[0].ai_licensing_ready,false);
+    assert.equal(report.songs[0].blocker,"RIGHTSHOLDER_CONSENT_MIGRATION_REQUIRED");
+    assert.match(report.notice,/Read-only/);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM songs").get().n,1);
+  }finally{fx.sqlite.close();}
+});
+
 test("real Worker handler completes rights check, protected R2 playback, and idempotent usage reporting", async () => {
   const fx = makeEnvironment();
   try {
