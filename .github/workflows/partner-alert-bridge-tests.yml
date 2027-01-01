@@ -1,0 +1,36 @@
+name: Partner staging alert bridge tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'worker.js'
+      - 'tests/partner-api-integration.test.mjs'
+      - 'tests/fixtures/partner-integration-schema.sql'
+      - '.github/workflows/partner-alert-bridge-tests.yml'
+  push:
+    branches: ['feature/partner-security-alert-dashboard']
+    paths:
+      - 'worker.js'
+      - 'tests/partner-api-integration.test.mjs'
+      - 'tests/fixtures/partner-integration-schema.sql'
+      - '.github/workflows/partner-alert-bridge-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-bridge-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Worker runtime dependencies
+        run: npm install --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Validate Worker syntax
+        run: cp worker.js /tmp/worker-check.mjs && node --check /tmp/worker-check.mjs
+      - name: Run isolated Worker integration tests
+        run: node --experimental-sqlite --test tests/partner-api-integration.test.mjs

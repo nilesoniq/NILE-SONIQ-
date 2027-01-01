@@ -1,0 +1,61 @@
+name: Deploy isolated NileSoniq PR preview Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/partner-security-alert-dashboard
+    paths:
+      - "worker.js"
+      - "wrangler.toml"
+      - ".github/workflows/deploy-pr-preview.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nilesoniq-pr-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy read-only preview Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out PR branch
+        uses: actions/checkout@v5
+        with:
+          ref: feature/partner-security-alert-dashboard
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Confirm preview deployment secret is configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::The existing Cloudflare deployment secret CLOUDFLARE_PARTNER_STAGING_TOKEN is not configured."
+            exit 1
+          fi
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate Worker syntax
+        run: cp worker.js /tmp/worker-check.mjs && node --check /tmp/worker-check.mjs
+
+      - name: Dry-run isolated preview configuration
+        run: npx wrangler deploy --dry-run --config wrangler.toml --env preview
+
+      - name: Deploy isolated preview Worker only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PARTNER_STAGING_TOKEN }}
+        run: npx wrangler deploy --config wrangler.toml --env preview
+
+      - name: Confirm preview endpoint
+        run: |
+          echo "Preview API: https://nile-soniq-pr-preview.<your-workers-dev-subdomain>.workers.dev"

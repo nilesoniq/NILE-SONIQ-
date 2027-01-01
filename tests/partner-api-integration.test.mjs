@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker.js";
 
@@ -581,6 +581,40 @@ test("founder can configure and inspect a partner quota policy", async () => {
     const result=await status.json();
     assert.equal(result.policy.requests_per_minute,75);
     assert.equal(result.policy.usage_events_per_day,5000);
+  } finally { fx.sqlite.close(); }
+});
+
+test("internal staging alert bridge requires a fresh valid HMAC and returns only quota alert fields", async () => {
+  const fx=makeEnvironment();
+  try {
+    const secret="staging-bridge-test-secret-".padEnd(48,"x");
+    fx.env.PARTNER_STAGING_ALERT_BRIDGE_SECRET=secret;
+    fx.sqlite.prepare("INSERT INTO partner_api_quota_alerts(id,partner_id,metric,window_start,limit_value,attempted_value,endpoint) VALUES(?,?,?,?,?,?,?)")
+      .run("bridge-alert-fixture",fx.partnerId,"usage_events_day","2026-12-30T00:00:00.000Z",1,2,"/api/partner/v1/usage/report");
+    const timestamp=String(Math.floor(Date.now()/1000));
+    const requestId="a".repeat(32);
+    const payload=JSON.stringify({limit:50});
+    const signature="v1="+createHmac("sha256",secret).update(timestamp+"."+requestId+"."+payload).digest("hex");
+    const headers={
+      "x-nile-bridge-timestamp":timestamp,
+      "x-nile-bridge-id":requestId,
+      "x-nile-bridge-signature":signature
+    };
+    const denied=await call(fx.env,"/api/partner/internal/security-alerts",{method:"POST",body:{limit:50}});
+    assert.equal(denied.status,401,"unsigned public requests must be rejected");
+    const accepted=await call(fx.env,"/api/partner/internal/security-alerts",{method:"POST",body:{limit:50},headers});
+    assert.equal(accepted.status,200);
+    const result=await accepted.json();
+    assert.equal(result.alerts.length,1);
+    assert.equal(result.alerts[0].partner_id,fx.partnerId);
+    assert.equal(result.alerts[0].metric,"usage_events_day");
+    assert.equal(result.alerts[0].attempted_value,2);
+    assert.equal(result.alerts[0].api_key,undefined);
+    const replayed=await call(fx.env,"/api/partner/internal/security-alerts",{method:"POST",body:{limit:50},headers});
+    assert.equal(replayed.status,401,"a previously accepted signed request ID must not be reusable");
+    const staleHeaders={...headers,"x-nile-bridge-timestamp":String(Number(timestamp)-120)};
+    const stale=await call(fx.env,"/api/partner/internal/security-alerts",{method:"POST",body:{limit:50},headers:staleHeaders});
+    assert.equal(stale.status,401,"stale signed requests must be rejected");
   } finally { fx.sqlite.close(); }
 });
 

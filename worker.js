@@ -634,6 +634,37 @@ async function adminReferralRoute(request, env, path) {
     }
   }
 
+  if (path === '/api/admin/referrals/partner-security-alerts') {
+    if (!founder) return error('Verified Founder / Owner access required.', 403);
+    if (request.method !== 'GET') return error('Method not allowed.', 405);
+    const secret = String(env.PARTNER_STAGING_ALERT_BRIDGE_SECRET || '');
+    if (secret.length < 32) return error('Partner staging alert connection is not configured yet.', 503);
+    try {
+      const timestamp = String(Math.floor(Date.now()/1000));
+      const requestId = crypto.randomUUID().replace(/-/g,'');
+      const payload = JSON.stringify({limit:50});
+      const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+      const mac = new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(timestamp+'.'+requestId+'.'+payload)));
+      const signature = 'v1='+[...mac].map(v=>v.toString(16).padStart(2,'0')).join('');
+      const response = await fetch('https://nile-soniq-auth-partner-staging.nilesoniq.workers.dev/api/partner/internal/security-alerts',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-nile-bridge-timestamp':timestamp,'x-nile-bridge-id':requestId,'x-nile-bridge-signature':signature},
+        body:payload,
+        signal:AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.error('Partner staging alert bridge returned',response.status);
+        return error('Partner staging alerts are temporarily unavailable.',503);
+      }
+      const result = await response.json();
+      if (!result || result.success !== true || !Array.isArray(result.alerts)) return error('Partner staging returned an invalid alert response.',502);
+      return json({success:true,alerts:result.alerts},200,{'Cache-Control':'no-store'});
+    } catch(e) {
+      console.error('Partner staging alert bridge failed:',e?.message||e);
+      return error('Could not connect to partner staging alerts.',503);
+    }
+  }
+
   if (request.method === 'POST' && path === '/api/admin/referrals/feature-email-tests') {
     if (!superAdmin) return error('Only Super Admin can run feature email tests.', 403);
     const body = await readBody(request);
@@ -9315,6 +9346,53 @@ async function partnerApiRoute(request, env, path) {
     } catch { return null; }
   };
   const enforceBodyLimit = () => bodyTooLarge ? error("Request body exceeds the 1 MB partner API limit",413) : null;
+  if (path === "/api/partner/internal/security-alerts") {
+    if (method !== "POST") return error("Method not allowed",405);
+    const secret = String(env.PARTNER_STAGING_ALERT_BRIDGE_SECRET || "");
+    if (secret.length < 32) return error("Internal alert bridge is not configured",503);
+    const timestamp = String(request.headers.get("x-nile-bridge-timestamp") || "");
+    const requestId = String(request.headers.get("x-nile-bridge-id") || "");
+    const signature = String(request.headers.get("x-nile-bridge-signature") || "");
+    const seconds = Number(timestamp);
+    if (!/^\d{10}$/.test(timestamp) || !Number.isSafeInteger(seconds) || Math.abs(Math.floor(Date.now()/1000)-seconds)>60 ||
+        !/^[a-f0-9]{32}$/i.test(requestId) || !/^v1=[a-f0-9]{64}$/i.test(signature)) {
+      return error("Invalid internal bridge authentication",401);
+    }
+    const body = await readBody();
+    if (bodyTooLarge) return enforceBodyLimit();
+    if (!body || Object.keys(body).length !== 1 || body.limit !== 50) return error("Invalid internal bridge request",400);
+    const rawBody = JSON.stringify(body);
+    const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(timestamp+"."+requestId+"."+rawBody)));
+    const expected = [...mac].map(v=>v.toString(16).padStart(2,"0")).join("");
+    const supplied = signature.slice(3);
+    let diff = 0;
+    for(let i=0;i<64;i++) diff |= expected.charCodeAt(i)^supplied.charCodeAt(i);
+    if(diff!==0) return error("Invalid internal bridge authentication",401);
+    try {
+      // Persist signed request IDs so a captured request cannot be replayed.
+      // The unique primary key makes the check atomic across concurrent requests.
+      await db.prepare(`CREATE TABLE IF NOT EXISTS partner_internal_bridge_requests (
+        request_id TEXT PRIMARY KEY NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`).run();
+      await db.prepare("DELETE FROM partner_internal_bridge_requests WHERE expires_at <= datetime('now')").run();
+      const replay = await db.prepare(`INSERT INTO partner_internal_bridge_requests (request_id,expires_at)
+        VALUES (?,datetime('now','+2 minutes')) ON CONFLICT(request_id) DO NOTHING`).bind(requestId.toLowerCase()).run();
+      if (Number(replay?.meta?.changes || 0) !== 1) {
+        return error("Internal bridge request has already been used",401);
+      }
+      const rows = await db.prepare(`SELECT a.partner_id,COALESCE(p.display_name,'Unknown partner') AS partner_name,
+        a.metric,a.window_start,a.limit_value,a.attempted_value,a.endpoint,a.occurred_at
+        FROM partner_api_quota_alerts a LEFT JOIN partner_accounts p ON p.id=a.partner_id
+        ORDER BY datetime(a.occurred_at) DESC LIMIT 50`).all();
+      return json({success:true,alerts:rows.results||[]},200,{"Cache-Control":"no-store"});
+    } catch(e) {
+      console.error("Internal partner alert read failed",e?.message||e);
+      return error("Partner alert records are unavailable",503);
+    }
+  }
   const constantTimeHexEqual = (a,b) => {
     if (!/^[a-f0-9]{64}$/i.test(String(a)) || !/^[a-f0-9]{64}$/i.test(String(b))) return false;
     let diff = 0;
@@ -10407,15 +10485,28 @@ function replaceSeoHead(html, tags) {
 // paths, so fetching "/" does not re-enter this Worker route.
 async function fetchVercelSiteShell(request, url) {
   const headers = new Headers({ "Accept": "text/html" });
-  const response = await fetch(new Request(new URL("/", url.origin), {
-    method: "GET",
-    headers,
-    redirect: "follow"
-  }));
-  if (!response.ok) {
+  // A Workers preview cannot fetch its own root: PREVIEW_MODE intentionally
+  // blocks that route. Use the public production homepage as a read-only shell
+  // while keeping all catalogue data on the isolated preview database.
+  const shellOrigin = url.hostname.endsWith(".workers.dev")
+    ? "https://www.nilesoniq.com"
+    : url.origin;
+  try {
+    const response = await fetch(new Request(new URL("/", shellOrigin), {
+      method: "GET",
+      headers,
+      redirect: "follow"
+    }));
+    if (response.ok) return response;
     console.error("Vercel site shell fetch failed:", response.status);
+  } catch (e) {
+    console.error("Vercel site shell fetch error:", e?.message || e);
   }
-  return response;
+  // Keep preview pages usable even if the external shell is unavailable.
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NileSoniq</title><style>body{margin:0;background:#090909;color:#f5f5f5;font:16px Arial,sans-serif}header,footer{padding:18px 5%;background:#111;border-bottom:1px solid #292929}header a,footer a{color:#fff;text-decoration:none;font-weight:700}main{min-height:70vh}footer{border-top:1px solid #292929;border-bottom:0;color:#aaa}</style></head><body><header><a href="https://nilesoniq.com/">NILE SONIQ</a></header><main></main><footer><a href="https://nilesoniq.com/">NileSoniq</a> · The Sound of Africa</footer></body></html>`, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
 }
 
 function notFoundHtml() {
@@ -10902,12 +10993,14 @@ async function songSharePreview(request, env, url) {
   .ns-seo-song-artist{margin:0 0 18px;color:#ff8a35;font-size:18px;font-weight:700}
   .ns-seo-song-description{margin:18px 0 0;color:#ccc;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
   .ns-seo-song-player{width:100%;margin:18px 0 8px}
+  .ns-seo-song-download{display:inline-flex;align-items:center;justify-content:center;margin:8px 0 4px;padding:12px 18px;border-radius:9px;background:#ff8a35;color:#111;font-weight:700;text-decoration:none}
+  .ns-seo-song-download:hover{filter:brightness(1.08)}
   .ns-seo-song-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.ns-seo-song-meta span{padding:8px 11px;background:#202020;border:1px solid #333;border-radius:9px;color:#ccc;font-size:13px}
   .ns-seo-song-breadcrumb{margin:0 0 18px;color:#999;font-size:14px}.ns-seo-song-breadcrumb a{color:#ff8a35;text-decoration:none}
   .ns-seo-lyrics{margin-top:28px;padding:20px;background:#151515;border:1px solid #303030;border-radius:14px}.ns-seo-lyrics h2,.ns-seo-related h2{font-size:22px;margin:0 0 14px}.ns-seo-lyrics p{white-space:pre-wrap;line-height:1.8;color:#ccc}
   .ns-seo-related{margin-top:34px}.ns-seo-related-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;list-style:none;padding:0}.ns-seo-related-item{background:#151515;border:1px solid #2b2b2b;border-radius:13px;overflow:hidden}.ns-seo-related-item a{display:flex;align-items:center;gap:12px;padding:11px;color:inherit;text-decoration:none}.ns-seo-related-item img{width:58px;height:58px;object-fit:cover;border-radius:9px}.ns-seo-related-item span{display:grid;gap:5px;min-width:0}.ns-seo-related-item small{color:#aaa}
   @media(max-width:650px){.ns-seo-song-page{padding:20px 13px 45px}.ns-seo-song-card{grid-template-columns:1fr;gap:20px;padding:18px}.ns-seo-song-cover{max-width:320px;margin:auto}}
-  </style><main class="ns-seo-song-page"><nav class="ns-seo-song-breadcrumb"><a href="/">NileSoniq</a> / <a href="/songs">Songs</a> / ${htmlEscape(songTitle)}</nav><article class="ns-seo-song-card"><img class="ns-seo-song-cover" src="${htmlEscape(image)}" alt="${htmlEscape(songTitle)} by ${htmlEscape(artistName)} cover art" fetchpriority="high"><div><h1>${htmlEscape(songTitle)}</h1><p class="ns-seo-song-artist"><a href="/artist/${artistSlugForShare(artistName)}" style="color:inherit;text-decoration:none">${htmlEscape(artistName)}</a></p>${audioUrl ? `<audio class="ns-seo-song-player" controls preload="none"><source src="${htmlEscape(audioUrl)}">Your browser does not support audio playback.</audio>` : ""}<p class="ns-seo-song-description">${htmlEscape(songDescription)}</p>${metaRows.length ? `<div class="ns-seo-song-meta">${metaRows.map(([label,value]) => `<span><strong>${htmlEscape(label)}:</strong> ${htmlEscape(value)}</span>`).join("")}</div>` : ""}</div></article>${lyrics && lyricsConfirmed ? `<section class="ns-seo-lyrics"><h2>Lyrics</h2><p>${htmlEscape(lyrics)}</p></section>` : ""}${relatedHtml ? `<section class="ns-seo-related"><h2>More songs by ${htmlEscape(artistName)}</h2><ul class="ns-seo-related-list">${relatedHtml}</ul></section>` : ""}</main>`;
+  </style><main class="ns-seo-song-page"><nav class="ns-seo-song-breadcrumb"><a href="/">NileSoniq</a> / <a href="/songs">Songs</a> / ${htmlEscape(songTitle)}</nav><article class="ns-seo-song-card"><img class="ns-seo-song-cover" src="${htmlEscape(image)}" alt="${htmlEscape(songTitle)} by ${htmlEscape(artistName)} cover art" fetchpriority="high"><div><h1>${htmlEscape(songTitle)}</h1><p class="ns-seo-song-artist"><a href="/artist/${artistSlugForShare(artistName)}" style="color:inherit;text-decoration:none">${htmlEscape(artistName)}</a></p>${audioUrl ? `<audio class="ns-seo-song-player" controls preload="none"><source src="${htmlEscape(audioUrl)}">Your browser does not support audio playback.</audio><a class="ns-seo-song-download" href="${htmlEscape(audioUrl)}" download="${htmlEscape((songTitle || "nilesoniq-song").replace(/[^a-z0-9._-]+/gi,"-"))}.mp3">Download MP3</a>` : ""}<p class="ns-seo-song-description">${htmlEscape(songDescription)}</p>${metaRows.length ? `<div class="ns-seo-song-meta">${metaRows.map(([label,value]) => `<span><strong>${htmlEscape(label)}:</strong> ${htmlEscape(value)}</span>`).join("")}</div>` : ""}</div></article>${lyrics && lyricsConfirmed ? `<section class="ns-seo-lyrics"><h2>Lyrics</h2><p>${htmlEscape(lyrics)}</p></section>` : ""}${relatedHtml ? `<section class="ns-seo-related"><h2>More songs by ${htmlEscape(artistName)}</h2><ul class="ns-seo-related-list">${relatedHtml}</ul></section>` : ""}</main>`;
   const tags = [
     `<title>${htmlEscape(title)}</title>`,
     `<meta name="description" content="${htmlEscape(description)}">`,
@@ -11315,6 +11408,35 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // Dedicated PR preview is deliberately read-only and public-catalogue-only.
+    // It must never expose authentication, admin, artist account, partner,
+    // rights, support, upload, payment, withdrawal, or financial routes.
+    if (env.PREVIEW_MODE === "true") {
+      if (request.method === "OPTIONS") {
+        return withCors(request, new Response(null, { status: 204 }));
+      }
+      const previewReadOnlyPath =
+        path === "/api/public/auth-modal" ||
+        path === "/api/public/artist-profile-visits" ||
+        path === "/api/discover" ||
+        path === "/api/artist/public-stats" ||
+        path === "/api/public/top-charts" ||
+        path === "/api/ads" ||
+        path.startsWith("/api/storage/public/") ||
+        path === "/api/health" ||
+        path === "/ads.txt" ||
+        path === "/sitemap.xml" ||
+        path === "/songs" ||
+        path === "/news" ||
+        path === "/artists" ||
+        path.startsWith("/artist/") ||
+        path.startsWith("/news/") ||
+        path.startsWith("/song/");
+      if (request.method !== "GET" || !previewReadOnlyPath) {
+        return withCors(request, error("This preview endpoint is read-only and restricted to public catalogue data.", 403));
+      }
+    }
 
     try {
       let response;
