@@ -78,6 +78,25 @@ database_id = "2d7d8eeb-2476-4c43-998c-f686da7d4c32"
 binding = "MEDIA_BUCKET"
 bucket_name = "nilesoniq-partner-staging-media"
 
+# Cloudflare Worker Builds Previews use isolated partner staging resources.
+# These are deliberately separate from the production DB and R2 bucket.
+[previews.vars]
+NILESONIQ_AI_DETECTOR_URL = ""
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "nilesoniq-partner-integration-staging"
+database_id = "2d7d8eeb-2476-4c43-998c-f686da7d4c32"
+
+[[previews.d1_databases]]
+binding = "PARTNER_DB"
+database_name = "nilesoniq-partner-integration-staging"
+database_id = "2d7d8eeb-2476-4c43-998c-f686da7d4c32"
+
+[[previews.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "nilesoniq-partner-staging-media"
+
 # Workers observability: sampled to limit log volume; redact URL query values.
 [observability]
 enabled = true
