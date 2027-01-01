@@ -57,4 +57,5 @@ jobs:
         run: npx wrangler deploy --config wrangler.toml --env preview
 
       - name: Confirm preview endpoint
-        run: echo "Preview API: https://nile-soniq-pr-preview.<your-workers-dev-subdomain>.workers.dev"
+        run: |
+          echo "Preview API: https://nile-soniq-pr-preview.<your-workers-dev-subdomain>.workers.dev"
