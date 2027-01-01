@@ -9752,7 +9752,7 @@ async function partnerApiRoute(request, env, path) {
       Number(session.approved)!==1||!["approved","published",null,""].includes(session.review_status))
       return error("AI download authorisation is invalid, expired or revoked",403);
     const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE id=(SELECT agreement_id FROM partner_ai_download_grants WHERE id=?) AND partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(session.grant_id,session.partner_id).first();
-    const grant=await db.prepare("SELECT id FROM partner_ai_download_grants WHERE id=? AND partner_id=? AND status='active' AND territory IN (?, 'WORLDWIDE', '*') AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) LIMIT 1").bind(session.grant_id,session.partner_id,session.territory).first();
+    const grant=await db.prepare("SELECT id FROM partner_ai_download_grants WHERE id=? AND partner_id=? AND status='active' AND territory IN (?, 'WORLDWIDE', '*') AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=(SELECT artist_id FROM songs WHERE id=?))) LIMIT 1").bind(session.grant_id,session.partner_id,session.territory,session.song_id,session.song_id).first();
     const rights=await db.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(session.song_id).all();
     const rightRows=rights.results||[];
     const holders=await db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN h.verification_status='verified' AND h.evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=? AND r.rights_category IN ('master','composition')").bind(session.song_id).first();
@@ -9768,7 +9768,7 @@ async function partnerApiRoute(request, env, path) {
       ) THEN 1 ELSE 0 END) AS consented
       FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
       WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(session.territory,session.song_id).first();
-    const rate=await db.prepare("SELECT id FROM partner_ai_download_rates WHERE schedule_id=? AND status='active' AND price_version=? AND currency=? AND price_amount_minor=? LIMIT 1").bind(session.schedule_id,session.price_version,session.currency,session.price_amount_minor).first();
+    const rate=await db.prepare("SELECT r.id FROM partner_ai_download_rates r JOIN partner_commercial_schedules sc ON sc.id=r.schedule_id WHERE r.schedule_id=? AND r.status='active' AND r.price_version=? AND r.currency=? AND r.price_amount_minor=? AND datetime(r.effective_at)<=datetime('now') AND (r.expires_at IS NULL OR datetime(r.expires_at)>datetime('now')) AND sc.status='active' AND datetime(sc.effective_at)<=datetime('now') AND (sc.expires_at IS NULL OR datetime(sc.expires_at)>datetime('now'))").bind(session.schedule_id,session.price_version,session.currency,session.price_amount_minor).first();
     if(!agreement||!grant||!rate||!["master","composition"].every(c=>rightRows.some(x=>x.rights_category===c&&x.verification_status==="verified"&&x.evidence_id))||
       !holders||!holders.total||Number(holders.total)!==Number(holders.verified)||
       !consents||!consents.total||Number(consents.consented)!==Number(consents.total)){
@@ -9811,7 +9811,7 @@ async function partnerApiRoute(request, env, path) {
     const deliveredAt=new Date().toISOString();
     const saved=await db.batch([
       db.prepare("UPDATE partner_ai_download_sessions SET status='delivered',consumed_at=? WHERE id=? AND status='authorised' AND media_token_hash=? AND datetime(expires_at)>datetime('now')").bind(deliveredAt,session.id,session.media_token_hash),
-      db.prepare("INSERT INTO partner_ai_download_usage(id,partner_id,session_id,song_id,schedule_id,event_type,territory,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,delivered_at) VALUES(?,?,?,?,?,'delivered',?,?,?,?,?,?,?)")
+      db.prepare("INSERT INTO partner_ai_download_usage(id,partner_id,session_id,song_id,schedule_id,event_type,territory,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,delivered_at) SELECT ?,?,?,?,?, 'delivered',?,?,?,?,?,?,? WHERE changes()=1")
         .bind(crypto.randomUUID(),session.partner_id,session.id,session.song_id,session.schedule_id,session.territory,session.currency,session.price_amount_minor,session.rightsholder_pool_bps,session.nilesoniq_share_bps,session.price_version,deliveredAt)
     ]);
     if(Number(saved?.[0]?.meta?.changes||0)!==1){
