@@ -9739,13 +9739,14 @@ async function partnerApiRoute(request, env, path) {
   if(downloadMediaMatch&&request.method==="GET"){
     const mediaToken=(request.headers.get("Authorization")||"").match(/^Bearer (nsp_download_[A-Za-z0-9]+)$/)?.[1];
     if(!mediaToken)return error("A valid AI download authorisation token is required",401);
-    const session=await db.prepare(`SELECT s.*,p.status AS partner_status,a.title,a.audio_url,a.file_url,a.approved,a.review_status
+    const session=await db.prepare(`SELECT s.*,p.status AS partner_status,c.status AS credential_status,a.title,a.audio_url,a.file_url,a.approved,a.review_status
       FROM partner_ai_download_sessions s
       JOIN partner_accounts p ON p.id=s.partner_id
+      JOIN partner_credentials c ON c.id=s.credential_id
       JOIN songs a ON a.id=s.song_id
       WHERE s.id=? LIMIT 1`).bind(downloadMediaMatch[1]).first();
     const presentedHash=await sha256(mediaToken);
-    if(!session||session.partner_status!=="active"||session.status!=="authorised"||
+    if(!session||session.partner_status!=="active"||session.credential_status!=="active"||session.status!=="authorised"||
       !session.expires_at||Date.parse(session.expires_at)<=Date.now()||
       !constantTimeHexEqual(presentedHash,session.media_token_hash)||
       Number(session.approved)!==1||!["approved","published",null,""].includes(session.review_status))
@@ -10005,8 +10006,8 @@ async function partnerApiRoute(request, env, path) {
     const sessionId=crypto.randomUUID(),token="nsp_download_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
     const tokenHash=await sha256(token),issued=new Date(),expires=new Date(issued.getTime()+300000);
     await db.batch([
-      db.prepare("INSERT INTO partner_ai_download_sessions (id,partner_id,song_id,grant_id,client_request_id,territory,status,media_token_hash,schedule_id,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,issued_at,expires_at) VALUES (?,?,?,?,?,?,'authorised',?,?,?,?,?,?,?,?,?)")
-        .bind(sessionId,credential.partner_id,songId,grant.id,clientId,territory,tokenHash,rate.schedule_id,rate.currency,rate.price_amount_minor,rate.rightsholder_pool_bps,rate.nilesoniq_share_bps,rate.price_version,issued.toISOString(),expires.toISOString()),
+      db.prepare("undefined")
+        .bind(sessionId,credential.partner_id,credential.id,songId,grant.id,clientId,territory,tokenHash,rate.schedule_id,rate.currency,rate.price_amount_minor,rate.rightsholder_pool_bps,rate.nilesoniq_share_bps,rate.price_version,issued.toISOString(),expires.toISOString()),
       auditStatement(credential.partner_id,credential.id,"ai_download_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,price_version:rate.price_version,currency:rate.currency,price_amount_minor:rate.price_amount_minor})
     ]);
     return json({success:true,song_id:songId,session_id:sessionId,permission:"ai_download",territory,
