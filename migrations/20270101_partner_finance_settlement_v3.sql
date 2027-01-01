@@ -197,6 +197,13 @@ CREATE TRIGGER IF NOT EXISTS trg_partner_receipt_matches_invoice_insert
     ) THEN RAISE(ABORT,'payment receipt does not match invoice partner/currency') END;
   END;
 
+-- Direct inserts cannot bypass the confirmed-cash requirement either.
+CREATE TRIGGER IF NOT EXISTS trg_partner_invoice_paid_requires_cash_insert
+  BEFORE INSERT ON partner_billing_invoices
+  WHEN NEW.status='paid' BEGIN
+    SELECT RAISE(ABORT,'invoice cannot be created as paid before confirmed receipts cover the full amount');
+  END;
+
 -- Marking an invoice paid requires the full invoiced amount in confirmed receipts.
 CREATE TRIGGER IF NOT EXISTS trg_partner_invoice_paid_requires_cash
   BEFORE UPDATE OF status ON partner_billing_invoices
