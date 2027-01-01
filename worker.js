@@ -9864,6 +9864,65 @@ async function partnerApiRoute(request, env, path) {
   };
 
 
+  if(path==="/api/partner/v1/download/authorize"&&method==="POST"){
+    const songId=String(body?.song_id||"").trim(),clientId=String(body?.client_request_id||"").trim().slice(0,160);
+    if(!songId||clientId.length<8)return error("song_id and client_request_id (at least 8 characters) are required",400);
+    const prior=await db.prepare("SELECT id FROM partner_ai_download_sessions WHERE partner_id=? AND client_request_id=? LIMIT 1").bind(credential.partner_id,clientId).first();
+    if(prior)return error("client_request_id has already been used; submit a new identifier",409);
+    const song=await db.prepare("SELECT id,title,artist_id,audio_url,file_url FROM songs WHERE id=? AND approved=1 AND (review_status IS NULL OR review_status IN ('approved','published')) LIMIT 1").bind(songId).first();
+    if(!song)return error("Approved song not found",404);
+    const agreement=await db.prepare("SELECT id FROM partner_agreements WHERE partner_id=? AND status='executed' AND datetime(effective_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND terminated_at IS NULL LIMIT 1").bind(credential.partner_id).first();
+    if(!agreement)return error("An executed, effective partner agreement is required",403);
+    const grant=await db.prepare(`SELECT id FROM partner_ai_download_grants WHERE partner_id=? AND status='active'
+      AND agreement_id=? AND territory IN (?, 'WORLDWIDE', '*')
+      AND datetime(starts_at)<=datetime('now') AND (expires_at IS NULL OR datetime(expires_at)>datetime('now'))
+      AND (scope_type='all_eligible' OR (scope_type='song' AND song_id=?) OR (scope_type='artist' AND artist_id=?))
+      LIMIT 1`).bind(credential.partner_id,agreement.id,territory,songId,song.artist_id).first();
+    if(!grant)return error("This song is not included in the partner's active AI-download grant",403);
+    const rights=await db.prepare("SELECT rights_category,evidence_id,verification_status FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition')").bind(songId).all();
+    const rightRows=rights.results||[];
+    if(!["master","composition"].every(c=>rightRows.some(x=>x.rights_category===c&&x.verification_status==="verified"&&x.evidence_id)))
+      return error("Song master or composition rights are not verified",403);
+    const holders=await db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN h.verification_status='verified' AND h.evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=? AND r.rights_category IN ('master','composition')").bind(songId).first();
+    if(!holders||!holders.total||Number(holders.total)!==Number(holders.verified))
+      return error("Every master and composition rightsholder must be verified",403);
+    const consents=await db.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type='ai_download'
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND c.territory IN (?, 'WORLDWIDE', '*')
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(territory,songId).first();
+    if(!consents||!consents.total||Number(consents.consented)!==Number(consents.total))
+      return error("Every recorded rightsholder must explicitly consent to AI downloads",403);
+    const rate=await db.prepare(`SELECT r.id,r.schedule_id,r.currency,r.price_amount_minor,r.rightsholder_pool_bps,r.nilesoniq_share_bps,r.price_version
+      FROM partner_ai_download_rates r JOIN partner_commercial_schedules s ON s.id=r.schedule_id
+      WHERE s.partner_id=? AND s.agreement_id=? AND s.status='active'
+        AND datetime(s.effective_at)<=datetime('now') AND (s.expires_at IS NULL OR datetime(s.expires_at)>datetime('now'))
+        AND r.status='active' AND datetime(r.effective_at)<=datetime('now')
+        AND (r.expires_at IS NULL OR datetime(r.expires_at)>datetime('now'))
+      ORDER BY datetime(r.effective_at) DESC LIMIT 1`).bind(credential.partner_id,agreement.id).first();
+    if(!rate)return error("An active approved AI-download price is required before production downloads",409);
+    const sessionId=crypto.randomUUID(),token="nsp_download_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
+    const tokenHash=await sha256(token),issued=new Date(),expires=new Date(issued.getTime()+300000);
+    await db.batch([
+      db.prepare("INSERT INTO partner_ai_download_sessions (id,partner_id,song_id,grant_id,client_request_id,territory,status,media_token_hash,schedule_id,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,issued_at,expires_at) VALUES (?,?,?,?,?,?,'authorised',?,?,?,?,?,?,?,?,?)")
+        .bind(sessionId,credential.partner_id,songId,grant.id,clientId,territory,tokenHash,rate.schedule_id,rate.currency,rate.price_amount_minor,rate.rightsholder_pool_bps,rate.nilesoniq_share_bps,rate.price_version,issued.toISOString(),expires.toISOString()),
+      auditStatement(credential.partner_id,credential.id,"ai_download_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,price_version:rate.price_version,currency:rate.currency,price_amount_minor:rate.price_amount_minor})
+    ]);
+    return json({success:true,song_id:songId,session_id:sessionId,permission:"ai_download",territory,
+      download_url:new URL("/api/partner/v1/download/"+sessionId,request.url).toString(),
+      download_token:token,token_type:"Bearer",expires_at:expires.toISOString(),
+      price:{currency:rate.currency,amount_minor:rate.price_amount_minor,price_version:rate.price_version},
+      instruction:"Send download_token as the Authorization Bearer token. The token is one-use and expires in five minutes. Billing is recorded only after successful media delivery."
+    },201,{"Cache-Control":"no-store"});
+  }
+
   if(path==="/api/partner/v1/playback/authorize"&&method==="POST"){
     const songId=String(body?.song_id||"").trim(),clientId=String(body?.client_request_id||"").trim().slice(0,160);
     if(!songId||clientId.length<8)return error("song_id and client_request_id (at least 8 characters) are required",400);
