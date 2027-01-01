@@ -180,6 +180,23 @@ test("Founder AI rights-readiness report is read-only and fails closed before co
   }finally{fx.sqlite.close();}
 });
 
+test("Founder can approve evidence-backed consent for a specific rightsholder and AI use", async () => {
+  const fx=makeEnvironment();
+  try{
+    fx.sqlite.prepare("INSERT INTO song_rightsholder_ai_consents(id,song_id,song_rightsholder_id,use_type,consent_status,territory,starts_at,evidence_id,submitted_by) VALUES('pending-consent-fixture',?,'holder-master','ai_download','pending','KE',datetime('now'),'evidence-master','staging-submitter')").run(fx.songId);
+    const response=await call(fx.env,"/api/rights/admin/ai-consents/pending-consent-fixture/review",{
+      method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`},body:{decision:"grant",review_note:"Signed consent evidence verified."}
+    });
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.equal(result.status,"granted");
+    const row=fx.sqlite.prepare("SELECT consent_status,reviewed_by FROM song_rightsholder_ai_consents WHERE id='pending-consent-fixture'").get();
+    assert.equal(row.consent_status,"granted");
+    assert.equal(row.reviewed_by,"staging-admin-record");
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM song_ai_consent_events WHERE consent_id='pending-consent-fixture' AND event_type='granted'").get().n,1);
+  }finally{fx.sqlite.close();}
+});
+
 test("partner rights check denies a song when one rightsholder lacks use-specific AI consent", async () => {
   const fx=makeEnvironment();
   try{
