@@ -9834,6 +9834,20 @@ async function partnerApiRoute(request, env, path) {
     if (!["master","composition"].every(c=>rows.some(r=>r.rights_category===c&&r.verification_status==="verified"&&r.evidence_id))) return {eligible:false,code:"MASTER_OR_COMPOSITION_RIGHTS_UNVERIFIED"};
     const holders=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN verification_status='verified' AND evidence_id IS NOT NULL THEN 1 ELSE 0 END) AS verified FROM song_rightsholders WHERE song_right_id IN (SELECT id FROM song_rights WHERE song_id=? AND rights_category IN ('master','composition'))").bind(songId).first();
     if (!holders || !holders.total || Number(holders.verified)!==Number(holders.total)) return {eligible:false,code:"RIGHTSHOLDER_EVIDENCE_INCOMPLETE"};
+    const consents=await db.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM song_rightsholder_ai_consents c
+        JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified'
+        WHERE c.song_rightsholder_id=h.id AND c.song_id=r.song_id AND c.use_type=?
+          AND c.consent_status='granted'
+          AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now'))
+          AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now'))
+          AND (c.territory IN (?, 'WORLDWIDE', '*'))
+      ) THEN 1 ELSE 0 END) AS consented
+      FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+      WHERE r.song_id=? AND r.rights_category IN ('master','composition')`).bind(useType,territory,songId).first();
+    if(!consents||!consents.total||Number(consents.consented)!==Number(consents.total))
+      return {eligible:false,code:"RIGHTSHOLDER_AI_CONSENT_MISSING"};
     return {eligible:true,code:"ELIGIBLE"};
   };
 
