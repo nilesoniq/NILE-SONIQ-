@@ -635,7 +635,7 @@ async function adminReferralRoute(request, env, path) {
   }
 
   if (path === '/api/admin/referrals/partner-security-alerts') {
-    if (!superAdmin) return error('Founder / Super Admin access required.', 403);
+    if (!founder) return error('Verified Founder / Owner access required.', 403);
     if (request.method !== 'GET') return error('Method not allowed.', 405);
     const secret = String(env.PARTNER_STAGING_ALERT_BRIDGE_SECRET || '');
     if (secret.length < 32) return error('Partner staging alert connection is not configured yet.', 503);
