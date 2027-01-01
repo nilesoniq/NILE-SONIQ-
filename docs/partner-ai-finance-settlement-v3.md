@@ -48,3 +48,13 @@ PesaJet remains the Uganda route and should be connected to this finance ledger 
 - External rightsholders without a verified NileSoniq artist account mapping are blocked from automatic artist credit. They must be mapped through a separately reviewed process; funds are not assigned to another artist.
 
 This is still a development-branch implementation, not a live settlement integration. Artist and Founder finance UI, automated signed provider webhooks, reversals/chargebacks, provider sandbox tests, isolated D1 migration validation and full end-to-end tests remain outstanding. Do not apply this migration to production or deploy production credentials without explicit approval.
+
+
+## Signed PesaJet AI invoice webhook — v4 draft
+- The existing PesaJet webhook first verifies its HMAC signature, then matches only a pre-registered `pesajet` receipt by its provider reference.
+- A success event must include a provider transaction ID and exactly match the receipt amount and ISO currency. The amount is converted to the currency's minor-unit scale before comparison.
+- The receipt update, append-only event, invoice reconciliation and finance audit record are committed together. Duplicate event hashes and provider transaction IDs are protected by unique indexes.
+- Failed/declined/expired/cancelled events mark only a pending receipt failed; they never count as cash.
+- A matched AI invoice reference is consumed by this handler and is not passed into ordinary wallet, signup, subscription or withdrawal payment handlers.
+- A successful webhook confirms cash and reconciles the invoice only. Artist royalty posting remains a separate Founder action and remains blocked until the invoice is fully paid and the production calculation/allocation checks pass.
+- Migration `20270101_partner_finance_pesajet_webhook_v4.sql` is additive and must be tested on isolated staging D1. It is not applied to production.

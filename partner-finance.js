@@ -2,6 +2,146 @@ const FINANCE_ORIGINS = new Set(["https://nilesoniq.com","https://www.nilesoniq.
 const FINANCE_ID = () => crypto.randomUUID();
 const FINANCE_NOW = () => new Date().toISOString();
 
+const PESAJET_ZERO_DECIMAL_CURRENCIES = new Set([
+  "BIF","CLP","DJF","GNF","ISK","JPY","KMF","KRW","PYG","RWF","UGX","VND","VUV","XAF","XOF","XPF"
+]);
+const PESAJET_THREE_DECIMAL_CURRENCIES = new Set(["BHD","IQD","JOD","KWD","LYD","OMR","TND"]);
+
+function pesajetAmountMinor(amount, currency) {
+  const code = String(currency || "").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code) || !Number.isFinite(Number(amount)) || Number(amount) < 0) return null;
+  let digits = 2;
+  if (PESAJET_ZERO_DECIMAL_CURRENCIES.has(code)) digits = 0;
+  else if (PESAJET_THREE_DECIMAL_CURRENCIES.has(code)) digits = 3;
+  const factor = 10 ** digits;
+  const scaled = Number(amount) * factor;
+  const rounded = Math.round(scaled);
+  if (!Number.isSafeInteger(rounded) || Math.abs(scaled - rounded) > 0.000001) return null;
+  return rounded;
+}
+
+// Called only after the outer Worker has verified the PesaJet HMAC signature.
+// It matches a pre-registered receipt by provider reference; no client-supplied
+// invoice ID is trusted. Confirmation, receipt event, invoice reconciliation and
+// audit record are committed together. It never posts artist royalties.
+export async function applyPesaJetPartnerInvoiceWebhook(env, payment) {
+  const db = env?.DB;
+  const reference = String(payment?.reference || "").trim();
+  const eventHash = String(payment?.eventHash || "").trim().toLowerCase();
+  if (!db || !reference) return { matched: false };
+  const receipt = await db.prepare(`
+    SELECT r.*, i.status AS invoice_status, i.amount_minor AS invoice_amount_minor
+    FROM partner_payment_receipts r
+    JOIN partner_billing_invoices i ON i.id=r.invoice_id
+    WHERE r.payment_provider='pesajet' AND r.provider_reference=?
+    LIMIT 1
+  `).bind(reference).first();
+  if (!receipt) return { matched: false };
+  if (!/^[a-f0-9]{64}$/.test(eventHash)) return { matched: true, applied: false, reason: "event_hash_invalid" };
+
+  const prior = await db.prepare("SELECT id FROM partner_payment_receipt_events WHERE provider_event_hash=? LIMIT 1").bind(eventHash).first();
+  if (prior) return { matched: true, applied: false, duplicate: true, reason: "event_already_processed" };
+
+  const status = String(payment?.status || "").toUpperCase();
+  const success = status === "COMPLETED";
+  const failed = ["FAILED","DECLINED","EXPIRED","CANCELLED","CANCELED","REJECTED"].includes(status);
+  if (!success && !failed) return { matched: true, applied: false, ignored: true, reason: "unsupported_payment_status" };
+
+  if (receipt.status === "confirmed") {
+    const sameTransaction = success && String(receipt.provider_transaction_id || "") === String(payment?.transactionId || "");
+    return { matched: true, applied: false, duplicate: sameTransaction, reason: sameTransaction ? "already_confirmed" : "receipt_already_terminal" };
+  }
+  if (receipt.status !== "pending") return { matched: true, applied: false, reason: "receipt_not_pending" };
+  if (["void","disputed","paid"].includes(String(receipt.invoice_status || ""))) {
+    return { matched: true, applied: false, reason: "invoice_not_open" };
+  }
+
+  const now = FINANCE_NOW();
+  const tx = String(payment?.transactionId || "").trim();
+  let nextStatus = "failed";
+  let evidence = "PesaJet signed failure event";
+  if (success) {
+    const currency = String(payment?.currency || "").toUpperCase();
+    const amountMinor = pesajetAmountMinor(payment?.amount, currency);
+    if (!tx) return { matched: true, applied: false, reason: "provider_transaction_id_missing" };
+    if (currency !== String(receipt.currency || "").toUpperCase()) return { matched: true, applied: false, reason: "currency_mismatch" };
+    if (amountMinor === null || amountMinor !== Number(receipt.amount_minor)) return { matched: true, applied: false, reason: "amount_mismatch" };
+    nextStatus = "confirmed";
+    evidence = "pesajet:webhook:" + eventHash;
+  }
+
+  const eventNote = success
+    ? "Signed PesaJet success event matched the registered receipt amount and currency."
+    : "Signed PesaJet failure event; no cash was confirmed.";
+  const statements = [
+    db.prepare(`
+      UPDATE partner_payment_receipts
+      SET status=?, provider_transaction_id=?, provider_event_hash=?, evidence_reference=?,
+          verified_by=?, verified_at=?, updated_at=?
+      WHERE id=? AND status='pending' AND NOT EXISTS (
+        SELECT 1 FROM partner_payment_receipt_events WHERE provider_event_hash=?
+      )
+    `).bind(nextStatus, success ? tx : null, eventHash, evidence,
+      success ? "pesajet_webhook" : null, success ? now : null, now, receipt.id, eventHash),
+    db.prepare(`
+      INSERT INTO partner_payment_receipt_events
+        (id,receipt_id,previous_status,new_status,provider_event_hash,actor_reference,note)
+      SELECT ?,?,'pending',?,?, 'pesajet_webhook',?
+      WHERE EXISTS (
+        SELECT 1 FROM partner_payment_receipts
+        WHERE id=? AND status=? AND provider_event_hash=?
+      ) AND NOT EXISTS (
+        SELECT 1 FROM partner_payment_receipt_events WHERE provider_event_hash=?
+      )
+    `).bind(FINANCE_ID(), receipt.id, nextStatus, eventHash, eventNote,
+      receipt.id, nextStatus, eventHash, eventHash)
+  ];
+  if (success) {
+    statements.push(db.prepare(`
+      UPDATE partner_billing_invoices
+      SET status=CASE WHEN (
+        SELECT COALESCE(SUM(amount_minor),0) FROM partner_payment_receipts
+        WHERE invoice_id=? AND status='confirmed' AND currency=?
+      ) >= amount_minor THEN 'paid' ELSE 'partially_paid' END,
+      paid_at=CASE WHEN (
+        SELECT COALESCE(SUM(amount_minor),0) FROM partner_payment_receipts
+        WHERE invoice_id=? AND status='confirmed' AND currency=?
+      ) >= amount_minor THEN COALESCE(paid_at,?) ELSE NULL END,
+      updated_at=?
+      WHERE id=? AND status NOT IN ('void','disputed')
+        AND EXISTS (SELECT 1 FROM partner_payment_receipts WHERE id=? AND status='confirmed' AND provider_event_hash=?)
+    `).bind(receipt.invoice_id,receipt.currency,receipt.invoice_id,receipt.currency,now,now,receipt.invoice_id,receipt.id,eventHash));
+  }
+  statements.push(db.prepare(`
+    INSERT INTO partner_finance_audit_events
+      (id,partner_id,entity_type,entity_id,event_type,actor_reference,details_json)
+    SELECT ?,?,'payment_receipt',?, ?, 'pesajet_webhook', ?
+    WHERE EXISTS (SELECT 1 FROM partner_payment_receipt_events WHERE provider_event_hash=?)
+  `).bind(FINANCE_ID(),receipt.partner_id,receipt.id,
+    success ? "pesajet_ai_invoice_cash_confirmed" : "pesajet_ai_invoice_payment_failed",
+    JSON.stringify({provider_reference:reference,provider_transaction_id:success?tx:null,currency:receipt.currency,amount_minor:receipt.amount_minor,event_hash:eventHash}),
+    eventHash));
+
+  try {
+    await db.batch(statements);
+  } catch (e) {
+    console.error("AI partner PesaJet receipt update failed", e?.message || e);
+    return { matched: true, applied: false, reason: "receipt_update_conflict" };
+  }
+
+  const updated = await db.prepare("SELECT status,provider_transaction_id,provider_event_hash FROM partner_payment_receipts WHERE id=?").bind(receipt.id).first();
+  if (updated?.provider_event_hash !== eventHash || updated?.status !== nextStatus) {
+    const duplicate = await db.prepare("SELECT id FROM partner_payment_receipt_events WHERE provider_event_hash=?").bind(eventHash).first();
+    return { matched: true, applied: false, duplicate: Boolean(duplicate), reason: duplicate ? "event_already_processed" : "receipt_update_conflict" };
+  }
+  let invoiceStatus = receipt.invoice_status;
+  if (success) {
+    const invoice = await db.prepare("SELECT status FROM partner_billing_invoices WHERE id=?").bind(receipt.invoice_id).first();
+    invoiceStatus = invoice?.status || invoiceStatus;
+  }
+  return { matched: true, applied: true, status: nextStatus, invoice_status: invoiceStatus, cash_confirmed: success };
+}
+
 export async function partnerFinanceRoute(request, env, path, deps) {
   const { db, currentUser, getAdmin, isFounderUser, isFounderAdmin, error, json, readBody, enforceBodyLimit } = deps;
   const method = request.method;

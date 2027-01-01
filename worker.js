@@ -1,4 +1,4 @@
-import { partnerFinanceRoute } from "./partner-finance.js";
+import { partnerFinanceRoute, applyPesaJetPartnerInvoiceWebhook } from "./partner-finance.js";
 
 import bcrypt from "bcryptjs";
 
@@ -7952,6 +7952,26 @@ async function paymentWebhookRoute(request, env) {
   }
 
   try {
+    const eventDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody));
+    const eventHash = [...new Uint8Array(eventDigest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const aiPartnerPayment = await applyPesaJetPartnerInvoiceWebhook(env, {
+      reference,
+      status,
+      transactionId,
+      amount: webhookPayment.amount,
+      currency: webhookPayment.currency,
+      eventHash
+    });
+    if (aiPartnerPayment.matched) {
+      console.info("NileSoniq AI partner invoice webhook processed.", {
+        status,
+        applied: Boolean(aiPartnerPayment.applied),
+        duplicate: Boolean(aiPartnerPayment.duplicate),
+        reason: aiPartnerPayment.reason || null
+      });
+      return json({ received: true, aiPartnerInvoice: true, ...aiPartnerPayment }, 200);
+    }
+
     const featureResult = await applyFeaturePaymentStatus(env, reference, status, transactionId, webhookPayment.amount, webhookPayment.currency, webhookPayment.fee);
     if (featureResult.matched) return json({received:true, featurePayment:true, applied:Boolean(featureResult.changed)});
     const paidSignupResult = (reference.startsWith("NILESONIQ-SIGNUP-") || reference.startsWith("NILESONIQ-ARTIST-REGISTRATION-"))

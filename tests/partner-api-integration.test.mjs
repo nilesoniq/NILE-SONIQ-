@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker.js";
 
 const schema = readFileSync(new URL("./fixtures/partner-integration-schema.sql", import.meta.url), "utf8");
 const aiRightsMigration = readFileSync(new URL("../migrations/20270101_partner_ai_rights_download_v2.sql", import.meta.url), "utf8");
 const partnerFinanceMigration = readFileSync(new URL("../migrations/20270101_partner_finance_settlement_v3.sql", import.meta.url), "utf8");
+const partnerFinanceWebhookMigration = readFileSync(new URL("../migrations/20270101_partner_finance_pesajet_webhook_v4.sql", import.meta.url), "utf8");
 
 class D1Statement {
   constructor(database, sql) { this.database = database; this.sql = sql; this.params = []; }
@@ -49,6 +50,7 @@ function makeEnvironment({ cleared = true } = {}) {
   sqlite.exec(schema);
   sqlite.exec(aiRightsMigration);
   sqlite.exec(partnerFinanceMigration);
+  sqlite.exec(partnerFinanceWebhookMigration);
   const db = new D1Database(sqlite);
   const now = new Date();
   const past = new Date(now.getTime() - 60_000).toISOString();
@@ -147,7 +149,7 @@ function makeEnvironment({ cleared = true } = {}) {
   return {
     sqlite, db, token, songId, partnerId, audio, adminSession,
     failNextMediaGet(){failNextMediaGet=true;},
-    env: { DB: db, PARTNER_DB: db, MEDIA_BUCKET: media }
+    env: { DB: db, PARTNER_DB: db, MEDIA_BUCKET: media, PESAJET_WEBHOOK_SECRET: "staging-pesajet-webhook-secret" }
   };
 }
 
@@ -905,6 +907,98 @@ test("AI partner finance confirms cash before posting artist royalties and leave
       method:"POST",headers:{Cookie:`nile_session=${fx.adminSession}`,Origin:"https://nilesoniq.com"}
     });
     assert.equal((await duplicate.json()).duplicate,true);
+  } finally { fx.sqlite.close(); }
+});
+
+function makePesaJetSignature(rawBody) {
+  return createHmac("sha256","staging-pesajet-webhook-secret").update(rawBody).digest("hex");
+}
+async function sendPesaJetWebhook(fx,payload,signatureOverride) {
+  const rawBody=JSON.stringify(payload);
+  const signature=signatureOverride || makePesaJetSignature(rawBody);
+  return worker.fetch(new Request("https://staging.example/api/payments/pesajet-webhook",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","X-Webhook-Signature":signature},
+    body:rawBody
+  }),fx.env,{waitUntil(){}});
+}
+function seedPesaJetAiInvoice(fx,{reference="NILESONIQ-AI-INVOICE-001",amount=10000,currency="UGX"}={}) {
+  const invoiceId="ai-invoice-pesajet-fixture";
+  fx.sqlite.prepare("INSERT INTO partner_billing_invoices(id,partner_id,schedule_id,invoice_number,period_start,period_end,currency,amount_minor,status,created_by) VALUES(?,?,?,'AI-PJ-001','2027-01-01','2027-02-01',?,?,'issued','staging-founder')")
+    .run(invoiceId,fx.partnerId,"partner-schedule-fixture",currency,amount);
+  const receiptId="ai-receipt-pesajet-fixture";
+  fx.sqlite.prepare("INSERT INTO partner_payment_receipts(id,partner_id,invoice_id,payment_provider,provider_reference,idempotency_key,currency,amount_minor,status) VALUES(?,?,?,'pesajet',?,?,?,?,'pending')")
+    .run(receiptId,fx.partnerId,invoiceId,reference,"ai-pesajet-idem-001",currency,amount);
+  return {invoiceId,receiptId,reference,amount,currency};
+}
+
+test("signed PesaJet AI invoice webhook confirms exact cash, reconciles invoice and is idempotent", async () => {
+  const fx=makeEnvironment();
+  try {
+    const seeded=seedPesaJetAiInvoice(fx);
+    const payload={event:"payment.completed",reference:seeded.reference,transactionId:"PESA-AI-TX-001",amount:10000,currency:"UGX"};
+    const first=await sendPesaJetWebhook(fx,payload);
+    assert.equal(first.status,200);
+    const firstBody=await first.json();
+    assert.equal(firstBody.aiPartnerInvoice,true);
+    assert.equal(firstBody.applied,true);
+    assert.equal(firstBody.cash_confirmed,true);
+    assert.equal(fx.sqlite.prepare("SELECT status,provider_transaction_id,verified_by FROM partner_payment_receipts WHERE id=?").get(seeded.receiptId).status,"confirmed");
+    const invoice=fx.sqlite.prepare("SELECT status FROM partner_billing_invoices WHERE id=?").get(seeded.invoiceId);
+    assert.equal(invoice.status,"paid");
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_payment_receipt_events WHERE receipt_id=? AND new_status='confirmed'").get(seeded.receiptId).n,1);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_ledger").get().n,0);
+    const duplicate=await sendPesaJetWebhook(fx,payload);
+    assert.equal((await duplicate.json()).duplicate,true);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_payment_receipt_events WHERE receipt_id=?").get(seeded.receiptId).n,1);
+  } finally { fx.sqlite.close(); }
+});
+
+test("PesaJet AI invoice webhook rejects amount and currency mismatches without confirming cash", async () => {
+  for (const payloadOverrides of [{amount:9999},{currency:"USD"}]) {
+    const fx=makeEnvironment();
+    try {
+      const seeded=seedPesaJetAiInvoice(fx);
+      const response=await sendPesaJetWebhook(fx,{
+        event:"payment.completed",reference:seeded.reference,transactionId:"PESA-AI-TX-MISMATCH",amount:10000,currency:"UGX",
+        ...payloadOverrides
+      });
+      const result=await response.json();
+      assert.equal(result.aiPartnerInvoice,true);
+      assert.equal(result.applied,false);
+      assert.equal(result.reason,payloadOverrides.amount?"amount_mismatch":"currency_mismatch");
+      assert.equal(fx.sqlite.prepare("SELECT status FROM partner_payment_receipts WHERE id=?").get(seeded.receiptId).status,"pending");
+      assert.equal(fx.sqlite.prepare("SELECT status FROM partner_billing_invoices WHERE id=?").get(seeded.invoiceId).status,"issued");
+    } finally { fx.sqlite.close(); }
+  }
+});
+
+test("signed PesaJet failed AI invoice payment never creates confirmed cash", async () => {
+  const fx=makeEnvironment();
+  try {
+    const seeded=seedPesaJetAiInvoice(fx);
+    const response=await sendPesaJetWebhook(fx,{
+      event:"payment.failed",reference:seeded.reference,transactionId:"PESA-AI-TX-FAILED",amount:10000,currency:"UGX"
+    });
+    const result=await response.json();
+    assert.equal(result.aiPartnerInvoice,true);
+    assert.equal(result.status,"failed");
+    assert.equal(result.cash_confirmed,false);
+    assert.equal(fx.sqlite.prepare("SELECT status FROM partner_payment_receipts WHERE id=?").get(seeded.receiptId).status,"failed");
+    assert.equal(fx.sqlite.prepare("SELECT status FROM partner_billing_invoices WHERE id=?").get(seeded.invoiceId).status,"issued");
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_ledger").get().n,0);
+  } finally { fx.sqlite.close(); }
+});
+
+test("invalid PesaJet signature cannot confirm an AI partner invoice receipt", async () => {
+  const fx=makeEnvironment();
+  try {
+    const seeded=seedPesaJetAiInvoice(fx);
+    const response=await sendPesaJetWebhook(fx,{
+      event:"payment.completed",reference:seeded.reference,transactionId:"PESA-AI-TX-BAD-SIG",amount:10000,currency:"UGX"
+    },"00".repeat(32));
+    assert.equal(response.status,401);
+    assert.equal(fx.sqlite.prepare("SELECT status FROM partner_payment_receipts WHERE id=?").get(seeded.receiptId).status,"pending");
   } finally { fx.sqlite.close(); }
 });
 
