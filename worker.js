@@ -10128,6 +10128,77 @@ async function rightsRoute(request, env, path) {
       return json({success:true,status:"revoked"},200,{"Cache-Control":"no-store"});
     }
 
+    if(path==="/api/rights/ai-consents"&&request.method==="POST"){
+      if(!isArtist) return error("Artist account required",403);
+      const body=await readBody(request);
+      const songId=String(body?.song_id||"").trim();
+      const holderId=String(body?.rightsholder_id||"").trim();
+      const useType=String(body?.use_type||"");
+      const evidenceId=String(body?.evidence_id||"").trim();
+      if(!songId||!holderId||!evidenceId||!["ai_playback","ai_download","ai_training"].includes(useType)||body?.consent!==true)
+        return error("Song, rightsholder, evidence, exact AI use and explicit consent are required.",422);
+      const holder=await env.DB.prepare(`SELECT h.id,h.holder_artist_id,h.song_right_id,r.song_id
+        FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+        WHERE h.id=? AND r.song_id=? AND r.rights_category IN ('master','composition') LIMIT 1`).bind(holderId,songId).first();
+      if(!holder) return error("The selected rightsholder is not recorded against this song's master or composition rights.",404);
+      const evidence=await env.DB.prepare("SELECT id,evidence_type,verification_status,song_id FROM rights_evidence WHERE id=? AND verification_status='verified' AND (song_id=? OR song_id IS NULL) LIMIT 1").bind(evidenceId,songId).first();
+      if(!evidence) return error("Consent evidence must be verified and linked to this song.",409);
+      if(String(holder.holder_artist_id||"")!==artistId && evidence.evidence_type!=="permission_consent")
+        return error("A signed rightsholder consent document is required when submitting on behalf of another rightsholder.",409);
+      const existing=await env.DB.prepare("SELECT id,consent_status FROM song_rightsholder_ai_consents WHERE song_rightsholder_id=? AND use_type=? AND territory=? AND consent_status IN ('pending','granted') LIMIT 1").bind(holderId,useType,String(body.territory||"WORLDWIDE").toUpperCase()).first();
+      if(existing) return error("A pending or active consent already exists for this rightsholder and use.",409);
+      const startsAt=String(body.starts_at||new Date().toISOString()).slice(0,40);
+      const expiresAt=String(body.expires_at||"").trim().slice(0,40)||null;
+      if(expiresAt&&(!Number.isFinite(Date.parse(expiresAt))||Date.parse(expiresAt)<=Date.parse(startsAt))) return error("Consent expiry must be later than its start date.",422);
+      const id=crypto.randomUUID(),territory=String(body.territory||"WORLDWIDE").toUpperCase();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO song_rightsholder_ai_consents (id,song_id,song_rightsholder_id,use_type,consent_status,territory,starts_at,expires_at,evidence_id,submitted_by) VALUES (?,?,?,?,'pending',?,?,?,?,?)").bind(id,songId,holderId,useType,territory,startsAt,expiresAt,evidenceId,user.id),
+        env.DB.prepare("INSERT INTO song_ai_consent_events (id,consent_id,song_id,song_rightsholder_id,use_type,event_type,previous_status,new_status,actor_user_id,note) VALUES (?,?,?,?,?,'submitted',NULL,'pending',?,?)").bind(crypto.randomUUID(),id,songId,holderId,useType,user.id,String(body.note||"").trim().slice(0,1000)||null)
+      ]);
+      return json({success:true,consent_id:id,status:"pending",message:"Consent submitted for Founder review."},201,{"Cache-Control":"no-store"});
+    }
+
+    if(path==="/api/rights/admin/ai-consents"&&request.method==="GET"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const rows=await env.DB.prepare(`SELECT c.*,s.title AS song_title,h.holder_name,h.holder_type,h.holder_artist_id,
+        r.rights_category,e.evidence_type,e.verification_status AS evidence_status
+        FROM song_rightsholder_ai_consents c
+        JOIN songs s ON s.id=c.song_id
+        JOIN song_rightsholders h ON h.id=c.song_rightsholder_id
+        JOIN song_rights r ON r.id=h.song_right_id
+        JOIN rights_evidence e ON e.id=c.evidence_id
+        WHERE c.consent_status='pending'
+        ORDER BY datetime(c.submitted_at) ASC LIMIT 500`).all();
+      return json({success:true,consents:rows.results||[]},200,{"Cache-Control":"no-store"});
+    }
+
+    const aiConsentReview=path.match(/^\/api\/rights\/admin\/ai-consents\/([^/]+)\/review$/);
+    if(aiConsentReview&&request.method==="POST"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const body=await readBody(request),decision=String(body?.decision||"").toLowerCase();
+      if(!["grant","reject","revoke"].includes(decision)) return error("Choose grant, reject or revoke.",422);
+      const consent=await env.DB.prepare("SELECT * FROM song_rightsholder_ai_consents WHERE id=? LIMIT 1").bind(aiConsentReview[1]).first();
+      if(!consent) return error("AI consent record not found.",404);
+      if(consent.consent_status==="revoked"||consent.consent_status==="expired") return error("This consent is no longer reviewable.",409);
+      if(decision==="grant"){
+        const holder=await env.DB.prepare(`SELECT h.id,h.verification_status,h.evidence_id,r.verification_status AS right_status,r.evidence_id AS right_evidence_id
+          FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id
+          WHERE h.id=? AND r.song_id=? AND r.rights_category IN ('master','composition') LIMIT 1`).bind(consent.song_rightsholder_id,consent.song_id).first();
+        if(!holder||holder.verification_status!=="verified"||!holder.evidence_id||holder.right_status!=="verified"||!holder.right_evidence_id)
+          return error("The rightsholder and the relevant master/composition ownership must both be verified with evidence.",409);
+        const evidence=await env.DB.prepare("SELECT id FROM rights_evidence WHERE id=? AND verification_status='verified' AND (song_id=? OR song_id IS NULL) LIMIT 1").bind(consent.evidence_id,consent.song_id).first();
+        if(!evidence) return error("Consent evidence is not verified.",409);
+      }
+      const next=decision==="grant"?"granted":decision==="revoke"?"revoked":"rejected";
+      const now=new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE song_rightsholder_ai_consents SET consent_status=?,reviewed_by=?,reviewed_at=?,review_note=?,revoked_at=CASE WHEN ?='revoked' THEN datetime('now') ELSE revoked_at END,updated_at=datetime('now') WHERE id=?").bind(next,admin.id,now,String(body.review_note||"").trim().slice(0,2000)||null,next,consent.id),
+        env.DB.prepare("INSERT INTO song_ai_consent_events (id,consent_id,song_id,song_rightsholder_id,use_type,event_type,previous_status,new_status,actor_user_id,note) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),consent.id,consent.song_id,consent.song_rightsholder_id,consent.use_type,next,consent.consent_status,next,user.id,String(body.review_note||"").trim().slice(0,1000)||null)
+      ]);
+      await writeAdminAudit(env,admin.id,"rights_ai_rightsholder_consent_reviewed",{consent_id:consent.id,song_id:consent.song_id,use_type:consent.use_type,decision});
+      return json({success:true,consent_id:consent.id,status:next});
+    }
+
     if(path==="/api/rights/admin/ai-readiness"&&request.method==="GET"){
       if(!canReview) return error("Senior admin access required.",403);
       const result=await env.DB.prepare(`
