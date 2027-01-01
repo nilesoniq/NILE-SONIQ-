@@ -10237,7 +10237,10 @@ async function rightsRoute(request, env, path) {
           (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition')) AS rightsholder_count,
           (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND h.verification_status='verified' AND h.evidence_id IS NOT NULL) AS verified_rightsholder_count,
           (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_playback' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_playback_permission_count,
-          (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_training' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_training_permission_count
+          (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_training' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_training_permission_count,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND EXISTS (SELECT 1 FROM song_rightsholder_ai_consents c JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified' WHERE c.song_rightsholder_id=h.id AND c.use_type='ai_playback' AND c.consent_status='granted' AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now')) AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')))) AS playback_consented_holders,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND EXISTS (SELECT 1 FROM song_rightsholder_ai_consents c JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified' WHERE c.song_rightsholder_id=h.id AND c.use_type='ai_download' AND c.consent_status='granted' AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now')) AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')))) AS download_consented_holders,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND EXISTS (SELECT 1 FROM song_rightsholder_ai_consents c JOIN rights_evidence e ON e.id=c.evidence_id AND e.verification_status='verified' WHERE c.song_rightsholder_id=h.id AND c.use_type='ai_training' AND c.consent_status='granted' AND (c.starts_at IS NULL OR datetime(c.starts_at)<=datetime('now')) AND (c.expires_at IS NULL OR datetime(c.expires_at)>datetime('now')))) AS training_consented_holders
         FROM songs s
         ORDER BY datetime(COALESCE(s.created_at,'1970-01-01')) DESC
         LIMIT 500
@@ -10276,13 +10279,20 @@ async function rightsRoute(request, env, path) {
         verified_rightsholder_count:Number(x.verified_rightsholder_count||0),
         ai_playback_permission:Number(x.ai_playback_permission_count||0)>0,
         ai_training_permission:Number(x.ai_training_permission_count||0)>0,
+        playback_consented_rightsholders:Number(x.playback_consented_holders||0),
+        download_consented_rightsholders:Number(x.download_consented_holders||0),
+        training_consented_rightsholders:Number(x.training_consented_holders||0),
+        ai_playback_rights_ready:Number(x.rightsholder_count)>0&&Number(x.playback_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_playback_permission_count)>0,
+        ai_download_rights_ready:Number(x.rightsholder_count)>0&&Number(x.download_consented_holders)===Number(x.rightsholder_count),
+        ai_training_rights_ready:Number(x.rightsholder_count)>0&&Number(x.training_consented_holders)===Number(x.rightsholder_count)&&Number(x.ai_training_permission_count)>0,
         ai_licensing_ready:false,
         blocker:!consentSchemaReady?"RIGHTSHOLDER_CONSENT_MIGRATION_REQUIRED":
           !(Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status))?"SONG_NOT_APPROVED":
           !(x.master_status==="verified"&&x.master_evidence_id)?"MASTER_RIGHTS_UNVERIFIED":
           !(x.composition_status==="verified"&&x.composition_evidence_id)?"COMPOSITION_RIGHTS_UNVERIFIED":
           !(Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count))?"RIGHTSHOLDER_VERIFICATION_INCOMPLETE":
-          "USE_SPECIFIC_CONSENTS_AND_PARTNER_GRANT_REQUIRED"
+          Number(x.download_consented_holders)!==Number(x.rightsholder_count)?"AI_DOWNLOAD_CONSENT_INCOMPLETE":
+          "PARTNER_GRANT_AND_COMMERCIAL_TERMS_REQUIRED"
       }));
       await writeAdminAudit(env,admin.id,"rights_ai_readiness_report_viewed",{song_count:data.length,consent_schema_ready:consentSchemaReady});
       return json({success:true,summary,songs:data,limit:500,notice:"Read-only report. No song permissions or rights records were changed."},200,{"Cache-Control":"no-store"});
