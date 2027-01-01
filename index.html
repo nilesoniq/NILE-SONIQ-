@@ -4488,6 +4488,8 @@ Banner Ads
     <div id="founderAiRightsSummary" style="margin:14px 0">Open the report to load the current catalogue status.</div>
     <h3 style="margin:18px 0 8px">Pending rightsholder AI consents</h3>
     <div id="founderAiConsentQueue" style="color:#aaa">Refresh the report to load pending consents.</div>
+    <h3 style="margin:18px 0 8px">Active AI consents</h3>
+    <div id="founderAiActiveConsents" style="color:#aaa">Refresh the report to load active consents.</div>
     <h3 style="margin:18px 0 8px">Song-by-song licensing readiness</h3>
     <div id="founderAiRightsSongs" style="color:#aaa">Refresh the report to load song readiness.</div>
   </div>
@@ -6861,9 +6863,10 @@ async function loadFounderAiRightsDashboard(){
   if(queueBox)queueBox.textContent="Loading pending consent requests…";
   if(songsBox)songsBox.textContent="Loading catalogue readiness…";
   try{
-    const [report,queue]=await Promise.all([
+    const [report,queue,activeQueue]=await Promise.all([
       rightsApi("/api/rights/admin/ai-readiness"),
-      rightsApi("/api/rights/admin/ai-consents")
+      rightsApi("/api/rights/admin/ai-consents?status=pending"),
+      rightsApi("/api/rights/admin/ai-consents?status=granted")
     ]);
     const m=report.summary||{};
     if(summaryBox){
@@ -6888,6 +6891,15 @@ async function loadFounderAiRightsDashboard(){
       }).join(""):'<p style="color:#888">No pending AI consent requests.</p>';
       queueBox.querySelectorAll("[data-ai-consent-id]").forEach(button=>button.addEventListener("click",()=>reviewFounderAiConsent(button.dataset.aiConsentId,button.dataset.aiConsentDecision)));
     }
+    const activeBox=document.getElementById("founderAiActiveConsents");
+    const active=activeQueue.consents||[];
+    if(activeBox){
+      activeBox.innerHTML=active.length?active.map(c=>{
+        const id=rightsEscape(c.id),name=rightsEscape(c.holder_name||"Unknown rightsholder"),song=rightsEscape(c.song_title||c.song_id),use=rightsEscape(c.use_type),territory=rightsEscape(c.territory);
+        return '<div style="padding:12px 0;border-bottom:1px solid #333"><strong>'+song+'</strong><div style="font-size:13px;margin-top:5px">'+name+' · '+use+' · '+territory+'</div><div style="font-size:11px;color:#999;margin-top:4px">Consent ID: '+id+' · Expires: '+rightsEscape(c.expires_at||"No expiry")+'</div><button class="btn" type="button" style="margin-top:8px" data-ai-consent-id="'+id+'" data-ai-consent-decision="revoke">Revoke AI consent</button></div>';
+      }).join(""):'<p style="color:#888">No active AI consents.</p>';
+      activeBox.querySelectorAll("[data-ai-consent-id]").forEach(button=>button.addEventListener("click",()=>reviewFounderAiConsent(button.dataset.aiConsentId,button.dataset.aiConsentDecision)));
+    }
     const songs=report.songs||[];
     if(songsBox){
       songsBox.innerHTML=songs.length?'<div class="table-wrap"><table><thead><tr><th>Song</th><th>Master</th><th>Composition</th><th>Rightsholders</th><th>AI playback</th><th>AI download</th><th>AI training</th><th>Current blocker</th></tr></thead><tbody>'+
@@ -6902,7 +6914,8 @@ async function loadFounderAiRightsDashboard(){
 }
 async function reviewFounderAiConsent(id,decision){
   if(!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1))return alert("Founder authority is required.");
-  const note=prompt(decision==="grant"?"Confirm that you checked the signed rightsholder consent evidence. Add a review note (optional):":"Why are you rejecting this AI consent request? (Optional)");
+  const promptText=decision==="grant"?"Confirm that you checked the signed rightsholder consent evidence. Add a review note (optional):":decision==="revoke"?"Explain why this previously granted AI consent is being revoked:":"Why are you rejecting this AI consent request? (Optional)";
+  const note=prompt(promptText);
   if(note===null)return;
   try{
     const result=await rightsApi("/api/rights/admin/ai-consents/"+encodeURIComponent(id)+"/review",{

@@ -10395,6 +10395,8 @@ async function rightsRoute(request, env, path) {
 
     if(path==="/api/rights/admin/ai-consents"&&request.method==="GET"){
       if(!isFounder) return error("Founder access required.",403);
+      const consentStatus=new URL(request.url).searchParams.get("status")||"pending";
+      if(!["pending","granted"].includes(consentStatus)) return error("Consent status filter is not supported.",400);
       const rows=await env.DB.prepare(`SELECT c.*,s.title AS song_title,h.holder_name,h.holder_type,h.holder_artist_id,
         r.rights_category,e.evidence_type,e.verification_status AS evidence_status
         FROM song_rightsholder_ai_consents c
@@ -10402,9 +10404,9 @@ async function rightsRoute(request, env, path) {
         JOIN song_rightsholders h ON h.id=c.song_rightsholder_id
         JOIN song_rights r ON r.id=h.song_right_id
         JOIN rights_evidence e ON e.id=c.evidence_id
-        WHERE c.consent_status='pending'
-        ORDER BY datetime(c.submitted_at) ASC LIMIT 500`).all();
-      return json({success:true,consents:rows.results||[]},200,{"Cache-Control":"no-store"});
+        WHERE c.consent_status=?
+        ORDER BY datetime(c.submitted_at) ASC LIMIT 500`).bind(consentStatus).all();
+      return json({success:true,status:consentStatus,consents:rows.results||[]},200,{"Cache-Control":"no-store"});
     }
 
     const aiConsentReview=path.match(/^\/api\/rights\/admin\/ai-consents\/([^/]+)\/review$/);
