@@ -10128,6 +10128,69 @@ async function rightsRoute(request, env, path) {
       return json({success:true,status:"revoked"},200,{"Cache-Control":"no-store"});
     }
 
+    if(path==="/api/rights/admin/ai-readiness"&&request.method==="GET"){
+      if(!canReview) return error("Senior admin access required.",403);
+      const result=await env.DB.prepare(`
+        SELECT
+          s.id,s.title,s.artist,s.artist_id,s.approved,s.review_status,
+          (SELECT r.verification_status FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='master' LIMIT 1) AS master_status,
+          (SELECT r.evidence_id FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='master' LIMIT 1) AS master_evidence_id,
+          (SELECT r.verification_status FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='composition' LIMIT 1) AS composition_status,
+          (SELECT r.evidence_id FROM song_rights r WHERE r.song_id=s.id AND r.rights_category='composition' LIMIT 1) AS composition_evidence_id,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition')) AS rightsholder_count,
+          (SELECT COUNT(*) FROM song_rightsholders h JOIN song_rights r ON r.id=h.song_right_id WHERE r.song_id=s.id AND r.rights_category IN ('master','composition') AND h.verification_status='verified' AND h.evidence_id IS NOT NULL) AS verified_rightsholder_count,
+          (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_playback' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_playback_permission_count,
+          (SELECT COUNT(*) FROM song_permissions p WHERE p.song_id=s.id AND p.permission_type='ai_training' AND p.permission_status='granted' AND p.master_rights_verified=1 AND p.composition_rights_verified=1) AS ai_training_permission_count
+        FROM songs s
+        ORDER BY datetime(COALESCE(s.created_at,'1970-01-01')) DESC
+        LIMIT 500
+      `).all();
+      const songs=result.results||[];
+      let consentSchemaReady=false,consentRecordCount=0,grantedPlaybackConsents=0,grantedDownloadConsents=0,grantedTrainingConsents=0;
+      try{
+        const c=await env.DB.prepare(`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN use_type='ai_playback' AND consent_status='granted' THEN 1 ELSE 0 END) AS playback,
+          SUM(CASE WHEN use_type='ai_download' AND consent_status='granted' THEN 1 ELSE 0 END) AS downloads,
+          SUM(CASE WHEN use_type='ai_training' AND consent_status='granted' THEN 1 ELSE 0 END) AS training
+          FROM song_rightsholder_ai_consents`).first();
+        consentSchemaReady=true;consentRecordCount=Number(c?.total||0);
+        grantedPlaybackConsents=Number(c?.playback||0);
+        grantedDownloadConsents=Number(c?.downloads||0);
+        grantedTrainingConsents=Number(c?.training||0);
+      }catch(_){/* Migration has not been applied in this environment. Fail closed. */}
+      const summary={
+        songs_reviewed:songs.length,
+        approved_songs:songs.filter(x=>Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status)).length,
+        master_verified:songs.filter(x=>x.master_status==="verified"&&Boolean(x.master_evidence_id)).length,
+        composition_verified:songs.filter(x=>x.composition_status==="verified"&&Boolean(x.composition_evidence_id)).length,
+        all_recorded_rightsholders_verified:songs.filter(x=>Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count)).length,
+        ai_playback_permission_records:songs.filter(x=>Number(x.ai_playback_permission_count)>0).length,
+        ai_training_permission_records:songs.filter(x=>Number(x.ai_training_permission_count)>0).length,
+        consent_schema_ready:consentSchemaReady,
+        rightsholder_consent_records:consentRecordCount,
+        granted_rightsholder_consents:{ai_playback:grantedPlaybackConsents,ai_download:grantedDownloadConsents,ai_training:grantedTrainingConsents}
+      };
+      const data=songs.map(x=>({
+        song_id:x.id,title:x.title,artist:x.artist,artist_id:x.artist_id,
+        publication_approved:Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status),
+        master_rights_verified:x.master_status==="verified"&&Boolean(x.master_evidence_id),
+        composition_rights_verified:x.composition_status==="verified"&&Boolean(x.composition_evidence_id),
+        rightsholder_count:Number(x.rightsholder_count||0),
+        verified_rightsholder_count:Number(x.verified_rightsholder_count||0),
+        ai_playback_permission:Number(x.ai_playback_permission_count||0)>0,
+        ai_training_permission:Number(x.ai_training_permission_count||0)>0,
+        ai_licensing_ready:false,
+        blocker:!consentSchemaReady?"RIGHTSHOLDER_CONSENT_MIGRATION_REQUIRED":
+          !(Number(x.approved)===1&&["approved","published",null,""].includes(x.review_status))?"SONG_NOT_APPROVED":
+          !(x.master_status==="verified"&&x.master_evidence_id)?"MASTER_RIGHTS_UNVERIFIED":
+          !(x.composition_status==="verified"&&x.composition_evidence_id)?"COMPOSITION_RIGHTS_UNVERIFIED":
+          !(Number(x.rightsholder_count)>0&&Number(x.rightsholder_count)===Number(x.verified_rightsholder_count))?"RIGHTSHOLDER_VERIFICATION_INCOMPLETE":
+          "USE_SPECIFIC_CONSENTS_AND_PARTNER_GRANT_REQUIRED"
+      }));
+      await writeAdminAudit(env,admin.id,"rights_ai_readiness_report_viewed",{song_count:data.length,consent_schema_ready:consentSchemaReady});
+      return json({success:true,summary,songs:data,limit:500,notice:"Read-only report. No song permissions or rights records were changed."},200,{"Cache-Control":"no-store"});
+    }
+
     if(path==="/api/rights/admin/queue"&&request.method==="GET"){
       if(!canReview) return error("Senior admin access required.",403);
       const [claims,evidence,permissions]=await Promise.all([
