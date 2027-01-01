@@ -110,6 +110,13 @@ function makeEnvironment({ cleared = true } = {}) {
     sqlite.prepare("INSERT INTO song_permissions(id,song_id,artist_id,permission_type,permission_status,master_rights_verified,composition_rights_verified,permission_version,consented_at,starts_at,territory) VALUES(?,?,?,'ai_playback','granted',1,1,'staging-v1',? ,?,'UG')").run(
       "permission-ai-playback",songId,artistId,now.toISOString(),past
     );
+    for(const [holderId,evidenceId] of [["holder-master","evidence-master"],["holder-composition","evidence-composition"]]){
+      for(const useType of ["ai_playback","ai_training"]){
+        sqlite.prepare("INSERT INTO song_rightsholder_ai_consents(id,song_id,song_rightsholder_id,use_type,consent_status,territory,starts_at,evidence_id,submitted_by,reviewed_by,reviewed_at) VALUES(?,?,?,?,'granted','UG',?,?,?,'staging-reviewer',datetime('now'))").run(
+          `consent-${holderId}-${useType}`,songId,holderId,useType,past,evidenceId,"staging-test"
+        );
+      }
+    }
   }
 
   let failNextMediaGet=false;
