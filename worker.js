@@ -10006,7 +10006,7 @@ async function partnerApiRoute(request, env, path) {
     const sessionId=crypto.randomUUID(),token="nsp_download_"+crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
     const tokenHash=await sha256(token),issued=new Date(),expires=new Date(issued.getTime()+300000);
     await db.batch([
-      db.prepare("undefined")
+      db.prepare("INSERT INTO partner_ai_download_sessions (id,partner_id,credential_id,song_id,grant_id,client_request_id,territory,status,media_token_hash,schedule_id,currency,price_amount_minor,rightsholder_pool_bps,nilesoniq_share_bps,price_version,issued_at,expires_at) VALUES (?,?,?,?,?,?,?,'authorised',?,?,?,?,?,?,?,?,?)")
         .bind(sessionId,credential.partner_id,credential.id,songId,grant.id,clientId,territory,tokenHash,rate.schedule_id,rate.currency,rate.price_amount_minor,rate.rightsholder_pool_bps,rate.nilesoniq_share_bps,rate.price_version,issued.toISOString(),expires.toISOString()),
       auditStatement(credential.partner_id,credential.id,"ai_download_authorised",path,songId,"ELIGIBLE","partner",{session_id:sessionId,price_version:rate.price_version,currency:rate.currency,price_amount_minor:rate.price_amount_minor})
     ]);
