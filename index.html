@@ -6943,7 +6943,7 @@ async function nileFinanceRequest(path,options={}){
   if(!response.ok)throw new Error(data.error||data.message||("Request failed ("+response.status+")"));
   return data;
 }
-function financeMoney(amount,currency){const n=Number(amount||0);return (currency||"")+" "+(n/100).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
+function financeMoney(amount,currency){const code=String(currency||"UGX").toUpperCase();const n=Number(amount||0);let digits=2;try{digits=new Intl.NumberFormat(undefined,{style:"currency",currency:code}).resolvedOptions().maximumFractionDigits;}catch(e){digits=2;}const value=n/Math.pow(10,digits);try{return new Intl.NumberFormat(undefined,{style:"currency",currency:code,minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value);}catch(e){return code+" "+value.toLocaleString(undefined,{minimumFractionDigits:digits,maximumFractionDigits:digits});}}
 async function loadArtistAiFinance(){
   const status=document.getElementById("artistAiFinanceStatus");if(!status)return;
   status.textContent="Loading your AI earnings…";
