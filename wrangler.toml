@@ -82,6 +82,7 @@ bucket_name = "nilesoniq-partner-staging-media"
 # Pull-request previews use dedicated non-production resources.
 # They intentionally do not bind to the production DB or production media bucket.
 [previews.vars]
+PREVIEW_MODE = "true"
 NILESONIQ_AI_DETECTOR_URL = ""
 
 [[previews.d1_databases]]
