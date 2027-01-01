@@ -161,9 +161,9 @@ test("Founder AI rights-readiness report is read-only and fails closed before co
     assert.equal(report.summary.master_verified,1);
     assert.equal(report.summary.composition_verified,1);
     assert.equal(report.summary.all_recorded_rightsholders_verified,1);
-    assert.equal(report.summary.consent_schema_ready,false);
+    assert.equal(report.summary.consent_schema_ready,true);
     assert.equal(report.songs[0].ai_licensing_ready,false);
-    assert.equal(report.songs[0].blocker,"RIGHTSHOLDER_CONSENT_MIGRATION_REQUIRED");
+    assert.equal(report.songs[0].blocker,"USE_SPECIFIC_CONSENTS_AND_PARTNER_GRANT_REQUIRED");
     assert.match(report.notice,/Read-only/);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM songs").get().n,1);
   }finally{fx.sqlite.close();}
