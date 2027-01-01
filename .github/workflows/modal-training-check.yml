@@ -4,9 +4,6 @@ on:
   pull_request:
     paths:
       - "modal-training/**"
-      - "worker.js"
-      - "index.html"
-      - ".github/workflows/modal-training-check.yml"
   push:
     branches:
       - feature/ai-training-centre

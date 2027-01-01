@@ -4453,6 +4453,17 @@ Banner Ads
     <button class="btn btn-orange" type="button" onclick="saveAdminSongRights()">Save verified rights</button>
   </div>
 
+  <div id="founderAiRightsSection" class="dashboard-card hidden" style="margin-top:16px;border:1px solid #5a4520;">
+    <h2 style="color:#ffd27a">Founder AI Licensing Readiness</h2>
+    <p style="color:#aaa;font-size:13px">This report checks master rights, composition rights, every recorded rightsholder and consent for each AI use. A song is not available to a partner until its rights and that partner's commercial grant are approved.</p>
+    <button class="btn btn-orange" type="button" onclick="loadFounderAiRightsDashboard()">Refresh rights audit</button>
+    <div id="founderAiRightsSummary" style="margin:14px 0">Open the report to load the current catalogue status.</div>
+    <h3 style="margin:18px 0 8px">Pending rightsholder AI consents</h3>
+    <div id="founderAiConsentQueue" style="color:#aaa">Refresh the report to load pending consents.</div>
+    <h3 style="margin:18px 0 8px">Song-by-song licensing readiness</h3>
+    <div id="founderAiRightsSongs" style="color:#aaa">Refresh the report to load song readiness.</div>
+  </div>
+
 </div>
 
 <div id="adminFounderPanel" class="dashboard-card hidden">
@@ -6776,6 +6787,71 @@ async function saveAdminSongRights(){
   if(!confirm("Record "+category+" rights as verified? Only continue after checking the evidence and rights holder."))return;
   try{const data=await rightsApi("/api/rights/admin/songs/"+encodeURIComponent(songId)+"/rights",{method:"POST",body:JSON.stringify({rights_category:category,verification_status:"verified",evidence_id:evidenceId,verification_notes:document.getElementById("adminRightsNotes")?.value||"",holders:[{holder_type:holderType,holder_name:holderName,ownership_percentage:percentage}]})});alert("Verified "+category+" rights saved. Record: "+data.song_right_id);await loadAdminRightsQueue();}catch(e){alert(e.message);}
 }
+async function loadFounderAiRightsDashboard(){
+  if(!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1)){
+    alert("Founder authority is required for AI licensing readiness and consent decisions.");
+    return;
+  }
+  const summaryBox=document.getElementById("founderAiRightsSummary");
+  const queueBox=document.getElementById("founderAiConsentQueue");
+  const songsBox=document.getElementById("founderAiRightsSongs");
+  if(summaryBox)summaryBox.textContent="Loading live rights and consent records…";
+  if(queueBox)queueBox.textContent="Loading pending consent requests…";
+  if(songsBox)songsBox.textContent="Loading catalogue readiness…";
+  try{
+    const [report,queue]=await Promise.all([
+      rightsApi("/api/rights/admin/ai-readiness"),
+      rightsApi("/api/rights/admin/ai-consents")
+    ]);
+    const m=report.summary||{};
+    if(summaryBox){
+      const cards=[
+        ["Songs checked",m.songs_reviewed||0],
+        ["Approved songs",m.approved_songs||0],
+        ["Master rights verified",m.master_verified||0],
+        ["Composition rights verified",m.composition_verified||0],
+        ["All recorded holders verified",m.all_recorded_rightsholders_verified||0],
+        ["Playback consents",m.granted_rightsholder_consents?.ai_playback||0],
+        ["Download consents",m.granted_rightsholder_consents?.ai_download||0],
+        ["Training consents",m.granted_rightsholder_consents?.ai_training||0]
+      ];
+      summaryBox.innerHTML='<div class="analytics-grid">'+cards.map(x=>'<div class="analytics-card"><span>'+rightsEscape(x[0])+'</span><strong>'+Number(x[1]).toLocaleString()+'</strong></div>').join("")+'</div>'+
+        '<p style="font-size:12px;color:#aaa;margin-top:10px">Rightsholder consent schema: '+(m.consent_schema_ready?"available":"migration required")+'. This report is read-only; it does not grant permissions.</p>';
+    }
+    const pending=queue.consents||[];
+    if(queueBox){
+      queueBox.innerHTML=pending.length?pending.map(c=>{
+        const id=rightsEscape(c.id),name=rightsEscape(c.holder_name||"Unknown rightsholder"),song=rightsEscape(c.song_title||c.song_id),use=rightsEscape(c.use_type),territory=rightsEscape(c.territory);
+        return '<div style="padding:12px 0;border-bottom:1px solid #333"><strong>'+song+'</strong><div style="font-size:13px;margin-top:5px">'+name+' · '+use+' · '+territory+'</div><div style="font-size:11px;color:#999;margin-top:4px">Consent ID: '+id+' · Evidence: '+rightsEscape(c.evidence_id)+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-orange" type="button" data-ai-consent-id="'+id+'" data-ai-consent-decision="grant">Approve consent</button><button class="btn" type="button" data-ai-consent-id="'+id+'" data-ai-consent-decision="reject">Reject</button></div></div>';
+      }).join(""):'<p style="color:#888">No pending AI consent requests.</p>';
+      queueBox.querySelectorAll("[data-ai-consent-id]").forEach(button=>button.addEventListener("click",()=>reviewFounderAiConsent(button.dataset.aiConsentId,button.dataset.aiConsentDecision)));
+    }
+    const songs=report.songs||[];
+    if(songsBox){
+      songsBox.innerHTML=songs.length?'<div class="table-wrap"><table><thead><tr><th>Song</th><th>Master</th><th>Composition</th><th>Rightsholders</th><th>AI playback</th><th>AI download</th><th>AI training</th><th>Current blocker</th></tr></thead><tbody>'+
+        songs.map(song=>'<tr><td><strong>'+rightsEscape(song.title||"Untitled")+'</strong><div style="font-size:11px;color:#999">'+rightsEscape(song.artist||"Unknown artist")+'</div><div style="font-size:10px;color:#777">'+rightsEscape(song.song_id)+'</div></td><td>'+(song.master_rights_verified?"Verified":"Missing")+'</td><td>'+(song.composition_rights_verified?"Verified":"Missing")+'</td><td>'+Number(song.verified_rightsholder_count||0)+' / '+Number(song.rightsholder_count||0)+'</td><td>'+(song.ai_playback_rights_ready?"Ready":"Not ready")+'</td><td>'+(song.ai_download_rights_ready?"Ready":"Not ready")+'</td><td>'+(song.ai_training_rights_ready?"Ready":"Not ready")+'</td><td style="font-size:11px">'+rightsEscape(song.blocker||"Review required")+'</td></tr>').join("")+
+        '</tbody></table></div>':'<p style="color:#888">No catalogue songs were returned.</p>';
+    }
+  }catch(e){
+    if(summaryBox)summaryBox.textContent="Could not load AI rights readiness: "+e.message;
+    if(queueBox)queueBox.textContent="Consent queue unavailable.";
+    if(songsBox)songsBox.textContent="Song readiness unavailable.";
+  }
+}
+async function reviewFounderAiConsent(id,decision){
+  if(!(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1))return alert("Founder authority is required.");
+  const note=prompt(decision==="grant"?"Confirm that you checked the signed rightsholder consent evidence. Add a review note (optional):":"Why are you rejecting this AI consent request? (Optional)");
+  if(note===null)return;
+  try{
+    const result=await rightsApi("/api/rights/admin/ai-consents/"+encodeURIComponent(id)+"/review",{
+      method:"POST",body:JSON.stringify({decision,review_note:note})
+    });
+    alert("AI consent "+result.status+".");
+    await loadFounderAiRightsDashboard();
+    await loadAdminRightsQueue();
+  }catch(e){alert(e.message);}
+}
+
 async function reviewAdminRight(kind,id,decision){
   const note=prompt("Optional review note:")||"";
   const url=kind==="claim"?"/api/rights/admin/claims/"+encodeURIComponent(id)+"/review":kind==="evidence"?"/api/rights/admin/evidence/"+encodeURIComponent(id)+"/review":"/api/rights/admin/permissions/"+encodeURIComponent(id)+"/review";
@@ -6938,6 +7014,8 @@ async function showAdminTab(tab){
     if(rightsPanel)rightsPanel.classList.remove("hidden");
     if(rightsTab)rightsTab.classList.add("active");
     await loadAdminRightsQueue();
+    if(currentAdmin?.is_founder===true||currentAdmin?.is_founder===1){document.getElementById("founderAiRightsSection")?.classList.remove("hidden");await loadFounderAiRightsDashboard();}
+    else document.getElementById("founderAiRightsSection")?.classList.add("hidden");
   }
 
   if(tab === "kyc"){
