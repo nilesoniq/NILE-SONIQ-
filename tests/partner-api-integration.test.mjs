@@ -169,6 +169,19 @@ test("Founder AI rights-readiness report is read-only and fails closed before co
   }finally{fx.sqlite.close();}
 });
 
+test("partner rights check denies a song when one rightsholder lacks use-specific AI consent", async () => {
+  const fx=makeEnvironment();
+  try{
+    fx.sqlite.prepare("DELETE FROM song_rightsholder_ai_consents WHERE song_rightsholder_id='holder-master' AND use_type='ai_playback'").run();
+    const response=await call(fx.env,"/api/partner/v1/rights/check",{
+      method:"POST",token:fx.token,body:{song_id:fx.songId,use_type:"ai_playback",territory:"UG"}
+    });
+    assert.equal(response.status,403);
+    const result=await response.json();
+    assert.match(result.error,/RIGHTSHOLDER_AI_CONSENT_MISSING/);
+  }finally{fx.sqlite.close();}
+});
+
 test("real Worker handler completes rights check, protected R2 playback, and idempotent usage reporting", async () => {
   const fx = makeEnvironment();
   try {
