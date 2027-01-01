@@ -10355,7 +10355,7 @@ async function rightsRoute(request, env, path) {
 
     const aiConsentReview=path.match(/^\/api\/rights\/admin\/ai-consents\/([^/]+)\/review$/);
     if(aiConsentReview&&request.method==="POST"){
-      if(!canReview) return error("Senior admin access required.",403);
+      if(!isFounder) return error("Founder access required.",403);
       const body=await readBody(request),decision=String(body?.decision||"").toLowerCase();
       if(!["grant","reject","revoke"].includes(decision)) return error("Choose grant, reject or revoke.",422);
       const consent=await env.DB.prepare("SELECT * FROM song_rightsholder_ai_consents WHERE id=? LIMIT 1").bind(aiConsentReview[1]).first();
@@ -10381,7 +10381,7 @@ async function rightsRoute(request, env, path) {
     }
 
     if(path==="/api/rights/admin/ai-readiness"&&request.method==="GET"){
-      if(!canReview) return error("Senior admin access required.",403);
+      if(!isFounder) return error("Founder access required.",403);
       const result=await env.DB.prepare(`
         SELECT
           s.id,s.title,s.artist,s.artist_id,s.approved,s.review_status,
