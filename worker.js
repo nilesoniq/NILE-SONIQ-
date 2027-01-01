@@ -11394,6 +11394,35 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // Dedicated PR preview is deliberately read-only and public-catalogue-only.
+    // It must never expose authentication, admin, artist account, partner,
+    // rights, support, upload, payment, withdrawal, or financial routes.
+    if (env.PREVIEW_MODE === "true") {
+      if (request.method === "OPTIONS") {
+        return withCors(request, new Response(null, { status: 204 }));
+      }
+      const previewReadOnlyPath =
+        path === "/api/public/auth-modal" ||
+        path === "/api/public/artist-profile-visits" ||
+        path === "/api/discover" ||
+        path === "/api/artist/public-stats" ||
+        path === "/api/public/top-charts" ||
+        path === "/api/ads" ||
+        path.startsWith("/api/storage/public/") ||
+        path === "/api/health" ||
+        path === "/ads.txt" ||
+        path === "/sitemap.xml" ||
+        path === "/songs" ||
+        path === "/news" ||
+        path === "/artists" ||
+        path.startsWith("/artist/") ||
+        path.startsWith("/news/") ||
+        path.startsWith("/song/");
+      if (request.method !== "GET" || !previewReadOnlyPath) {
+        return withCors(request, error("This preview endpoint is read-only and restricted to public catalogue data.", 403));
+      }
+    }
+
     try {
       let response;
       if (request.method === "OPTIONS") {
