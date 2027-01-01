@@ -7,6 +7,7 @@ import worker from "../worker.js";
 
 const schema = readFileSync(new URL("./fixtures/partner-integration-schema.sql", import.meta.url), "utf8");
 const aiRightsMigration = readFileSync(new URL("../migrations/20270101_partner_ai_rights_download_v2.sql", import.meta.url), "utf8");
+const partnerFinanceMigration = readFileSync(new URL("../migrations/20270101_partner_finance_settlement_v3.sql", import.meta.url), "utf8");
 
 class D1Statement {
   constructor(database, sql) { this.database = database; this.sql = sql; this.params = []; }
@@ -47,6 +48,7 @@ function makeEnvironment({ cleared = true } = {}) {
   sqlite.exec("PRAGMA foreign_keys=ON");
   sqlite.exec(schema);
   sqlite.exec(aiRightsMigration);
+  sqlite.exec(partnerFinanceMigration);
   const db = new D1Database(sqlite);
   const now = new Date();
   const past = new Date(now.getTime() - 60_000).toISOString();
@@ -746,5 +748,45 @@ test("partner account creation rolls back when its audit record cannot be writte
     assert.equal(response.status,500);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_accounts WHERE display_name='Atomic Audit Test'").get().n,0);
     assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_api_audit_events").get().n,0);
+  } finally { fx.sqlite.close(); }
+});
+
+
+test("partner finance migration creates cash-gated AI royalty and payout ledgers without touching ordinary artist wallet", () => {
+  const fx=makeEnvironment();
+  try {
+    const tables=fx.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x=>x.name);
+    for(const name of ["partner_billing_invoices","partner_payment_receipts","partner_ai_royalty_postings","partner_ai_artist_balances","partner_ai_artist_ledger","partner_ai_payout_methods","partner_ai_payout_requests","partner_finance_audit_events"]) {
+      assert.ok(tables.includes(name), "missing "+name);
+    }
+    assert.equal(fx.sqlite.prepare("SELECT balance FROM artist_wallets WHERE artist_id=?").get("artist-staging-fixture").balance,4321);
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_artist_balances").get().n,0);
+  } finally { fx.sqlite.close(); }
+});
+
+test("partner invoice cannot be marked paid until confirmed receipts cover its full amount", () => {
+  const fx=makeEnvironment();
+  try {
+    const now=new Date().toISOString();
+    fx.sqlite.prepare("INSERT INTO partner_billing_invoices(id,partner_id,schedule_id,invoice_number,period_start,period_end,currency,amount_minor,status,created_by) VALUES('invoice-cash-gate','partner-staging-fixture','partner-schedule-fixture','NSQ-TEST-INV-001',?,?, 'USD',1000,'issued','founder')").run("2027-01-01","2027-02-01");
+    assert.throws(()=>fx.sqlite.prepare("UPDATE partner_billing_invoices SET status='paid' WHERE id='invoice-cash-gate'").run(),/confirmed receipts cover/);
+    fx.sqlite.prepare("INSERT INTO partner_payment_receipts(id,partner_id,invoice_id,payment_provider,provider_reference,provider_transaction_id,idempotency_key,currency,amount_minor,status,verified_by,verified_at) VALUES('receipt-cash-gate','partner-staging-fixture','invoice-cash-gate','card_gateway','card-ref-1','card-tx-1','idem-cash-gate','USD',1000,'confirmed','verified-webhook',?)").run(now);
+    fx.sqlite.prepare("UPDATE partner_billing_invoices SET status='paid',paid_at=? WHERE id='invoice-cash-gate'").run(now);
+    assert.equal(fx.sqlite.prepare("SELECT status FROM partner_billing_invoices WHERE id='invoice-cash-gate'").get().status,"paid");
+  } finally { fx.sqlite.close(); }
+});
+
+test("partner AI royalty posting requires confirmed cash, paid invoice and approved production allocation", () => {
+  const fx=makeEnvironment();
+  try {
+    const now=new Date().toISOString();
+    fx.sqlite.prepare("INSERT INTO partner_billing_invoices(id,partner_id,schedule_id,calculation_run_id,invoice_number,period_start,period_end,currency,amount_minor,status,created_by) VALUES('invoice-post-gate','partner-staging-fixture','partner-schedule-fixture','run-post-gate','NSQ-TEST-INV-002',?,?, 'USD',100,'paid','founder')").run("2027-01-01","2027-02-01");
+    fx.sqlite.prepare("INSERT INTO partner_payment_receipts(id,partner_id,invoice_id,payment_provider,provider_reference,provider_transaction_id,idempotency_key,currency,amount_minor,status,verified_by,verified_at) VALUES('receipt-post-gate','partner-staging-fixture','invoice-post-gate','card_gateway','card-ref-2','card-tx-2','idem-post-gate','USD',100,'confirmed','verified-webhook',?)").run(now);
+    fx.sqlite.prepare("INSERT INTO partner_royalty_calculation_runs(id,partner_id,schedule_id,period_start,period_end,calculation_version,run_type,status,source_batch_ids_json,currency,gross_amount_minor,deductions_amount_minor,net_amount_minor,calculation_inputs_hash) VALUES('run-post-gate','partner-staging-fixture','partner-schedule-fixture',? ,?,'test-v1','production','approved','[]','USD',100,0,100,?)").run("2027-01-01","2027-02-01","a".repeat(64));
+    fx.sqlite.prepare("INSERT INTO partner_royalty_allocations(id,calculation_run_id,song_id,rights_category,pool_amount_minor,gross_allocation_minor,deductions_minor,net_allocation_minor,currency,allocation_status,rights_snapshot_reference) VALUES('allocation-post-gate','run-post-gate',?,'master',100,100,0,100,'USD','approved','verified-rights-snapshot')").run(fx.songId);
+    fx.sqlite.prepare("INSERT INTO partner_ai_royalty_postings(id,partner_id,invoice_id,payment_receipt_id,calculation_run_id,allocation_id,artist_id,amount_minor,currency) VALUES('posting-post-gate','partner-staging-fixture','invoice-post-gate','receipt-post-gate','run-post-gate','allocation-post-gate','artist-staging-fixture',100,'USD')");
+    assert.equal(fx.sqlite.prepare("SELECT COUNT(*) AS n FROM partner_ai_royalty_postings WHERE id='posting-post-gate'").get().n,1);
+    assert.throws(()=>fx.sqlite.prepare("INSERT INTO partner_ai_royalty_postings(id,partner_id,invoice_id,payment_receipt_id,calculation_run_id,allocation_id,artist_id,amount_minor,currency) VALUES('posting-duplicate','partner-staging-fixture','invoice-post-gate','receipt-post-gate','run-post-gate','allocation-post-gate','artist-staging-fixture',100,'USD')").run(),/UNIQUE constraint failed/);
+    assert.throws(()=>fx.sqlite.prepare("DELETE FROM partner_ai_royalty_postings WHERE id='posting-post-gate'").run(),/cannot be deleted/);
   } finally { fx.sqlite.close(); }
 });
