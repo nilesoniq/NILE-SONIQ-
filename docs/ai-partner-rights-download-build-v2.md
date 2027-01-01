@@ -51,10 +51,20 @@ The migration is deliberately separate from the earlier partner-platform migrati
 - Use one consolidated preview after the batch is complete, if needed.
 - Do not merge, apply D1 migrations, create production credentials, configure secrets or deploy production without explicit approval.
 
-## Not yet complete
-The schema is not a live feature. The next code batch must add and test:
-- artist/rightsholder consent submission and Founder review endpoints;
-- a Founder rights-readiness dashboard endpoint and UI;
-- partner download authorisation and protected R2 delivery;
-- download-scope authentication, quota enforcement and idempotency;
-- partner billing/ledger integration and tests for all denial/replay/expiry cases.
+## Implemented on the development branch
+- Founder-only read-only readiness report: `GET /api/rights/admin/ai-readiness`.
+- Artist-submitted, evidence-backed rightsholder consent requests: `POST /api/rights/ai-consents`.
+- Founder review queue: `GET /api/rights/admin/ai-consents`.
+- Founder grant/reject/revoke endpoint: `POST /api/rights/admin/ai-consents/{consent_id}/review`.
+- Partner rights checks now require current consent from every recorded master/composition rightsholder for the exact requested use.
+- Protected playback delivery rechecks those consents immediately before serving media.
+- Integration tests include a fail-closed case where one rightsholder has not consented.
+
+These changes are branch-only. The new migration has not been applied to production. Until it is applied to an isolated test database and the code is deployed together, the production partner rights routes must not be treated as having this new consent workflow.
+
+## Still to complete in this development batch
+- Founder dashboard UI for rights readiness and consent review.
+- Partner AI-download authorisation and protected R2 delivery.
+- Download-scope authentication, quota enforcement, idempotency and one-use token tests.
+- Commercial schedule/rate integration and immutable billing ledger tests.
+- End-to-end test run and review of migration against a fresh D1 clone.
