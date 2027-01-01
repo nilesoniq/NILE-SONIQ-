@@ -88,6 +88,20 @@ CREATE TABLE IF NOT EXISTS partner_ai_download_grants (
 CREATE INDEX IF NOT EXISTS idx_partner_ai_download_grants_partner_status
   ON partner_ai_download_grants(partner_id,status,starts_at,expires_at);
 
+CREATE TABLE IF NOT EXISTS partner_ai_download_quota_policies (
+  partner_id TEXT PRIMARY KEY NOT NULL REFERENCES partner_accounts(id) ON DELETE RESTRICT,
+  downloads_per_day INTEGER NOT NULL DEFAULT 1200 CHECK (downloads_per_day BETWEEN 1 AND 1000000),
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS partner_ai_download_quota_counters (
+  partner_id TEXT NOT NULL REFERENCES partner_accounts(id) ON DELETE RESTRICT,
+  window_start TEXT NOT NULL,
+  count INTEGER NOT NULL CHECK (count>=0),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(partner_id,window_start)
+);
+
 -- Download tokens are short-lived, one-use and independent from playback sessions.
 CREATE TABLE IF NOT EXISTS partner_ai_download_sessions (
   id TEXT PRIMARY KEY NOT NULL,
@@ -99,6 +113,12 @@ CREATE TABLE IF NOT EXISTS partner_ai_download_sessions (
   status TEXT NOT NULL DEFAULT 'authorised'
     CHECK (status IN ('authorised','delivered','expired','revoked','failed')),
   media_token_hash TEXT NOT NULL,
+  schedule_id TEXT NOT NULL REFERENCES partner_commercial_schedules(id) ON DELETE RESTRICT,
+  currency TEXT NOT NULL CHECK (length(currency)=3),
+  price_amount_minor INTEGER NOT NULL CHECK (price_amount_minor>=0),
+  rightsholder_pool_bps INTEGER NOT NULL CHECK (rightsholder_pool_bps BETWEEN 0 AND 10000),
+  nilesoniq_share_bps INTEGER NOT NULL CHECK (nilesoniq_share_bps BETWEEN 0 AND 10000),
+  price_version TEXT NOT NULL,
   issued_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   consumed_at TEXT,
